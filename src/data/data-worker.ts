@@ -5,7 +5,7 @@
 //   incident     buildings with a melding (id): adds incident = true
 // The geometry is not decoded: the shapes come from the 3D tiles. Running here keeps the decode off the main thread.
 import { VectorTile } from '@mapbox/vector-tile';
-import Pbf from 'pbf';
+import { PbfReader } from 'pbf';
 
 export type Props = Record<string, string | number | boolean>;
 export interface DataRequest { id: number; base: string; z: number; x: number; y: number }
@@ -21,7 +21,7 @@ async function layer(url: string, name: string): Promise<Props[]> {
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (!bytes.length) return [];
-  const l = new VectorTile(new Pbf(bytes)).layers[name];
+  const l = new VectorTile(new PbfReader(bytes)).layers[name];
   const out: Props[] = [];
   for (let i = 0; l && i < l.length; i++) out.push(l.feature(i).properties as Props);
   return out;
