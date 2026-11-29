@@ -17,17 +17,17 @@
   "dependencies": {
     "@better-auth/passkey": "~1.7.22",
     "@mapbox/vector-tile": "^2.0.4",
-    "@maplibre/maplibre-gl-style-spec": "^26.4.4",
+    "@maplibre/maplibre-gl-style-spec": "^26.11.0",
     "better-auth": "~1.7.22",
-    "chart.js": "^4.6.1",
-    "maplibre-gl": "^6.15.0",
+    "chart.js": "^4.6.2",
+    "maplibre-gl": "^6.19.0",
     "pbf": "^4.0.1",
-    "three": "0.186.1",
-    "vue": "^3.5.44"
+    "three": "0.187.0",
+    "vue": "^3.5.46"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
-    "@types/three": "0.186.0",
+    "@types/three": "0.187.0",
     "@vitejs/plugin-vue": "^6.0.10",
     "typescript": "^6.0.3",
     "vite": "^8.3.4",
