@@ -19,6 +19,10 @@ updates:
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
       - dependency-name: "@better-auth/*"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # The build's type check (vue-tsc) needs typescript/lib/tsc, which TypeScript 7 no longer exports.
+      # Lift this when vue-tsc runs on 7.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     # Group routine bumps so this is one pull request a week, not five.
     # Majors stay ungrouped: they get their own pull request and a real review.
     groups:
