@@ -36,7 +36,8 @@ export class BuildingData {
   /** the open mapset's fence: buildings outside it are left out, so they show and count as without data */
   private inside: ((p: Props) => boolean) | null = null;
 
-  constructor(private base: string, private onChange: () => void) {
+  /** `base`: where the data tiles are asked right now (it changes with the open mapset's tile token) */
+  constructor(private base: () => string, private onChange: () => void) {
     this.workers = Array.from({ length: 2 }, () => new Worker(new URL('./data-worker.ts', import.meta.url), { type: 'module' }));
     for (const w of this.workers) w.onmessage = (e: MessageEvent<DataReply>) => this.receive(e.data);
   }
@@ -74,7 +75,7 @@ export class BuildingData {
     const id = this.next++;
     this.tiles.set(key, { key, x, y, state: 'loading', buildings: [] });
     this.pending.set(id, key);
-    this.workers[this.turn++ % this.workers.length].postMessage({ id, base: this.base, z: Z, x, y });
+    this.workers[this.turn++ % this.workers.length].postMessage({ id, base: this.base(), z: Z, x, y });
   }
 
   private receive(reply: DataReply) {
@@ -99,6 +100,19 @@ export class BuildingData {
       .sort((a, b) => Math.hypot(b.x - cx, b.y - cy) - Math.hypot(a.x - cx, a.y - cy));
     for (const t of spare.slice(0, this.tiles.size - MAX_TILES)) this.tiles.delete(t.key);
     this.scheduleRebuild();
+  }
+
+  /** drop every tile: they were asked for another mapset's areas. The next update() loads the view again. */
+  reset() {
+    this.tiles.clear();
+    this.pending.clear();
+    this.rebuild();
+    this.onChange();
+  }
+
+  /** forget the tiles that failed, so the next update() asks for them again (after a tile token was renewed) */
+  retryFailed() {
+    for (const [key, t] of this.tiles) if (t.state === 'error') this.tiles.delete(key);
   }
 
   setFence(inside: ((p: Props) => boolean) | null) {
