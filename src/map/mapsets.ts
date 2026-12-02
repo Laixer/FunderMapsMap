@@ -21,6 +21,9 @@ export interface Mapset {
   layers: MapsetLayer[];
   /** only buildings inside it carry data on this mapset; null = the whole country */
   fence: Fence | null;
+  /** the token the mapset's data tiles are asked with (data/tile-token.ts), and when it ends (ms); null = none sent */
+  tileToken: string | null;
+  tileTokenExpires: number | null;
 }
 
 /**
@@ -73,7 +76,21 @@ function fromApi(raw: any): Mapset {
       .map((l: any) => ({ id: l.id, name: l.name ?? l.id, order: Number(l.order ?? 0), fields: l.fields ?? [] }))
       .sort((a, b) => a.order - b.order),
     fence: fence.municipality.length || fence.district.length || fence.neighborhood.length ? fence : null,
+    tileToken: typeof raw.tile_token === 'string' && raw.tile_token ? raw.tile_token : null,
+    tileTokenExpires: Number.isFinite(Date.parse(raw.tile_token_expires)) ? Date.parse(raw.tile_token_expires) : null,
   };
+}
+
+/**
+ * The same mapset asked again, for its fresh tile token: a user's own mapset comes with their list, any other by its
+ * slug. Null when it is no longer there for this visitor.
+ */
+export async function renewMapset(m: Mapset, withLogin: boolean, signal?: AbortSignal): Promise<Mapset | null> {
+  if (withLogin) {
+    const own = (await listMapsets(signal).catch(() => [] as Mapset[])).find((x) => x.id === m.id);
+    if (own) return own;
+  }
+  return loadMapset(m.slug, withLogin, signal);
 }
 
 const LEVELS = [['municipality', 'municipality_id'], ['district', 'district_id'], ['neighborhood', 'neighborhood_id']] as const;

@@ -1,7 +1,7 @@
 // The map: MapLibre draws the basemap, labels and controls; three.js draws the 3D BAG buildings in a custom layer
 // (engine/scene.ts); every building is coloured by the live map app's rules from our own `buildings` tiles. This class
 // owns everything heavy (not reactive) and writes a small, plain UI state that the Vue components render.
-import { Map as MapLibreMap, NavigationControl, ScaleControl, GeolocateControl, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
+import { Map as MapLibreMap, NavigationControl, ScaleControl, GeolocateControl, setWorkerUrl, type GeoJSONSource, type VectorTileSource } from 'maplibre-gl';
 // MapLibre 6 looks for its worker as `maplibre-gl-worker.mjs` next to its own file, a name the bundler cannot see, so
 // the worker never ends up in the build ("Worker failed to load"). Ship it as an asset and say where it is.
 import maplibreWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
@@ -19,13 +19,14 @@ import * as L from '@/engine/labels';
 import { BuildingData, type Props } from '@/data/building-data';
 import { TreeData } from '@/data/trees';
 import { bagId, buildingInfo, type BuildingInfo } from '@/search/search';
-import { fenceExpression, fenceTest, listMapsets, loadMapset, type Mapset } from '@/map/mapsets';
+import { fenceExpression, fenceTest, listMapsets, loadMapset, renewMapset, type Mapset } from '@/map/mapsets';
 import { loadPosition, savePosition, type Position } from '@/map/position';
 import { loadSession, toLogin } from '@/api/session';
 import { parseRoute, writeRoute, type Route } from '@/map/route';
 import { markdown } from '@/lib/markdown';
 import type { LeafTile } from '@/engine/bag3d-tileset';
 import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER } from '@/config';
+import { setTileToken, tileBase, tokenScope, withTileToken } from '@/data/tile-token';
 
 setWorkerUrl(maplibreWorker);
 
@@ -191,6 +192,9 @@ export class MapController {
   private catalog: { groups: string[]; themes: Theme[] } = { groups: GROUPS, themes: THEMES };
   private theme: Theme = THEMES[0];
   private mapset: Mapset | null = null;
+  /** the tile token in use (the open mapset's), and the timer that renews it */
+  private tileToken: string | null = null;
+  private renewTimer = 0;
   /** the open mapset's fence as a MapLibre filter (flat mode) */
   private fence: unknown[] | null = null;
   /** the mapset, building and panel in the address */
@@ -297,7 +301,7 @@ export class MapController {
     this.route = { ...route, building: target?.pand ?? route.building };
     this.pendingSelect = target?.pand ?? null;
     this.frame = makeFrame(start.center[0], start.center[1]);
-    this.data = new BuildingData(TILESERVER, () => this.onData());
+    this.data = new BuildingData(tileBase, () => this.onData());
     // the trees of each cell go to whichever scene is current (the scene starts over far across the country); a scene
     // that comes later gets the cells kept here
     this.trees = new TreeData((key, lonLat) => {
@@ -316,6 +320,8 @@ export class MapController {
       hash: true,
       canvasContextAttributes: { antialias: true },
       attributionControl: { compact: true, customAttribution: ATTRIBUTION },
+      // our data tiles are asked with the open mapset's tile token
+      transformRequest: (url) => ({ url: withTileToken(url) }),
     });
     this.map.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
     this.map.addControl(new GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), 'top-right');
@@ -913,9 +919,62 @@ export class MapController {
     this.ui.mapset = { id: m.id, name: m.name, note: m.note ? markdown(m.note) : '', consent: m.consent ? markdown(m.consent) : '' };
     store.set(m.public ? 'last-viewed-public-mapset' : 'last-viewed-private-mapset', m.id);
     store.set('fm-last-mapset', m.id);
+    this.useTileToken(m);
     this.applyFence();
     document.title = `${m.name} · Funderingskaart`;
     this.applyTheme(false);
+  }
+
+  /**
+   * The open mapset's tile token: the data tiles are asked with it from here on. Tiles that were loaded for other
+   * areas (another mapset's token) are dropped and asked again; a token for the same areas keeps what is loaded.
+   */
+  private useTileToken(m: Mapset) {
+    const before = tokenScope(this.tileToken);
+    this.tileToken = m.tileToken;
+    setTileToken(m.tileToken);
+    if (tokenScope(m.tileToken) !== before) this.reloadDataTiles();
+    this.scheduleTokenRenewal(m);
+  }
+
+  /** every data tile again: our own per-building data and the map's vector sources on our tile server */
+  private reloadDataTiles() {
+    this.data.reset();
+    try {
+      for (const id of Object.keys(this.map.getStyle()?.sources ?? {})) {
+        const source = this.map.getSource(id) as (VectorTileSource & { url?: string }) | undefined;
+        if (source?.type === 'vector' && typeof source.url === 'string' && source.url.startsWith(`${TILESERVER}/`) && !source.url.includes('/style/')) source.setUrl(source.url);
+      }
+      if (this.map.loaded()) this.onMoveEnd();
+    } catch { /* the map's style is not there yet: nothing is loaded that could be stale */ }
+  }
+
+  /** ask for a fresh tile token ten minutes before this one ends (and at once when it already has) */
+  private scheduleTokenRenewal(m: Mapset) {
+    clearTimeout(this.renewTimer);
+    if (!m.tileToken || !m.tileTokenExpires) return;
+    this.renewTimer = window.setTimeout(() => void this.renewTileToken(m.id), Math.max(0, m.tileTokenExpires - Date.now() - 10 * 60_000));
+  }
+
+  private async renewTileToken(id: string) {
+    if (this.mapset?.id !== id) return;
+    const fresh = await renewMapset(this.mapset, this.isUser, AbortSignal.timeout(8000)).catch(() => null);
+    if (this.mapset?.id !== id) return;
+    if (!fresh?.tileToken) {
+      // not now (offline, the API busy): the tiles already on the map stay; try again in a minute
+      this.renewTimer = window.setTimeout(() => void this.renewTileToken(id), 60_000);
+      return;
+    }
+    this.mapset.tileToken = fresh.tileToken;
+    this.mapset.tileTokenExpires = fresh.tileTokenExpires;
+    const held = this.mapsets.find((x) => x.id === id);
+    if (held) { held.tileToken = fresh.tileToken; held.tileTokenExpires = fresh.tileTokenExpires; }
+    this.tileToken = fresh.tileToken;
+    setTileToken(fresh.tileToken);
+    // tiles that were refused while the old token had ended are asked again
+    this.data.retryFailed();
+    if (this.map.loaded()) this.onMoveEnd();
+    this.scheduleTokenRenewal(this.mapset);
   }
 
   /**
