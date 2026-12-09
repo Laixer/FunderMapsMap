@@ -2,7 +2,7 @@
 // together; the panel shows as soon as the place and the analysis are in. The analysis and statistics calls are the
 // billed ones, exactly as in the current map app.
 import { reactive } from 'vue';
-import { loadAssessments, type OwnAssessment } from '@/api/assessment';
+import { loadAssessments, writeAssessment, type Letter, type OwnAssessment } from '@/api/assessment';
 import { api } from '@/api/client';
 import { API } from '@/config';
 import type { Row } from './fields';
@@ -107,4 +107,20 @@ export function save(blob: Blob | string, filename: string) {
   if (typeof blob === 'string') a.target = '_blank';
   document.body.append(a); a.click(); a.remove();
   if (typeof blob !== 'string') setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+/**
+ * Write an organisation's own assessment of this building (risk null: withdraw it) and put the answer in the building's
+ * own data. Tied to the data and not to the view: somebody who leaves the view while it is being saved still finds
+ * the new assessment there, and a building opened meanwhile never gets another building's answer.
+ */
+export async function saveAssessment(d: PanelData, organizationId: string, risk: Letter | null, reason: string): Promise<void> {
+  const entry = await writeAssessment(d.pand, organizationId, risk, reason);
+  d.assessments = d.assessments.map((x) => (x.organization.id === entry.organization.id ? entry : x));
+}
+
+/** The building's own assessments again, for when ours turned out to be out of date. A failed load leaves them as they are. */
+export async function reloadAssessments(d: PanelData): Promise<void> {
+  const list = await loadAssessments(d.pand);
+  if (list.length) d.assessments = list;
 }

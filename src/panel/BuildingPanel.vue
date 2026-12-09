@@ -9,7 +9,7 @@ import { addressLabel, documentLink, loadPanel, pdfReport, save, type PanelData 
 import { explanationOf } from './explanation';
 import { NO_DATA, RECOVERY_SAMPLE_FIELDS, SAMPLE_GROUPS, enumLabel, raw, rows, show, type Row } from './fields';
 import OwnAssessment from './OwnAssessment.vue';
-import type { OwnAssessment as OwnEntry } from '@/api/assessment';
+import { reloadAssessments, saveAssessment } from './data';
 import StatisticsDialog from './StatisticsDialog.vue';
 
 const props = defineProps<{ pand: string; info: NonNullable<UiState['info']> }>();
@@ -106,11 +106,12 @@ const riskGroups = computed(() => RISKS.map((g) => {
     why: explanation.value?.why[g.risk as keyof NonNullable<typeof explanation.value>['why']] ?? null };
 }));
 
-// an organisation's own assessment of the building, beside the model's letters (FunderMapsStudio #169)
-function ownChanged(entry: OwnEntry) {
+// an organisation's own assessment of the building, beside the model's letters (FunderMapsStudio #169): what the block
+// writes goes to the data of the building it was written for (saveAssessment), whatever the panel shows by then
+const own = computed(() => {
   const d = data.value;
-  if (d) d.assessments = d.assessments.map((x) => (x.organization.id === entry.organization.id ? entry : x));
-}
+  return d && { write: (org: string, risk: Parameters<typeof saveAssessment>[2], reason: string) => saveAssessment(d, org, risk, reason), refresh: () => reloadAssessments(d) };
+});
 const ownLetters = computed(() => (data.value?.assessments ?? []).flatMap((e) => (e.current ? [e.current.risk.toUpperCase()] : [])).join(', '));
 
 // ---- onderzoek / herstel / incidenten ----
@@ -255,7 +256,7 @@ const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : 
       <template v-else-if="view === 'foundation-risk'">
         <h3 tabindex="-1">Funderingsrisico</h3>
         <p v-if="explanation?.gate" class="gate">{{ explanation.gate }}</p>
-        <OwnAssessment v-if="data.assessments.length" :pand="pand" :analysis="a" :entries="data.assessments" @changed="ownChanged" />
+        <OwnAssessment v-if="own && data.assessments.length" :pand="pand" :analysis="a" :entries="data.assessments" :write="own.write" :refresh="own.refresh" />
         <section v-for="g in riskGroups" :key="g.title" class="risk">
           <p class="section">{{ g.title }}</p>
           <div class="letter-row"><span class="letter" :class="g.letter ? `r-${g.letter}` : 'r-none'">{{ g.letter ? g.letter.toUpperCase() : '–' }}</span><div><small>{{ g.risk.label }}</small><strong :class="{ none: g.risk.empty }">{{ g.risk.value }}</strong></div></div>
