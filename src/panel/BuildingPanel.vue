@@ -6,7 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import type { UiState } from '@/map/controller';
 import { parseRoute, writeRoute } from '@/map/route';
 import { addressLabel, documentLink, loadPanel, pdfReport, save, type PanelData } from './data';
-import { explanationOf } from './explanation';
+import { explanationOf, type Behind } from './explanation';
 import { NO_DATA, RECOVERY_SAMPLE_FIELDS, SAMPLE_GROUPS, enumLabel, raw, rows, show, type Row } from './fields';
 import StatisticsDialog from './StatisticsDialog.vue';
 
@@ -98,10 +98,22 @@ const RISKS = [
 ];
 // why each letter is what it is: the model's own record, worded (FunderMapsStudio #87)
 const explanation = computed(() => explanationOf(a.value));
+// from a letter to the record it rests on (FunderMapsStudio #168): only a record this panel shows anyway, so the
+// button never promises a page that is not there
+function behindOf(b: Behind | undefined): { label: string; what: string; open: () => void } | null {
+  const d = data.value;
+  if (!b || !d?.reportsReady) return null;
+  if (b.kind === 'recovery') return d.recoveries.length ? { label: 'Bekijk het funderingsherstel', what: '', open: () => go('recovery') } : null;
+  const index = d.inquiries.findIndex((i) => Number(i.id) === b.id);
+  if (index < 0) return null;
+  const what = rows('inquiry', d.inquiries[index], ['type', 'documentDate']).filter((r) => !r.empty).map((r) => r.value).join(', ');
+  return { label: 'Bekijk dit onderzoek', what, open: () => { page.inquiry = index; go('inquiry'); } };
+}
 const riskGroups = computed(() => RISKS.map((g) => {
   const letter = raw(a.value, g.risk);
+  const key = g.risk as keyof NonNullable<typeof explanation.value>['why'];
   return { title: g.title, letter: typeof letter === 'string' ? letter : null, risk: rows('analysis', a.value, [g.risk])[0], more: rows('analysis', a.value, g.more),
-    why: explanation.value?.why[g.risk as keyof NonNullable<typeof explanation.value>['why']] ?? null };
+    why: explanation.value?.why[key] ?? null, behind: behindOf(explanation.value?.behind[key]) };
 }));
 
 // ---- onderzoek / herstel / incidenten ----
@@ -251,6 +263,7 @@ const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : 
           <div class="letter-row"><span class="letter" :class="g.letter ? `r-${g.letter}` : 'r-none'">{{ g.letter ? g.letter.toUpperCase() : '–' }}</span><div><small>{{ g.risk.label }}</small><strong :class="{ none: g.risk.empty }">{{ g.risk.value }}</strong></div></div>
           <dl v-if="g.more.length" class="wide"><template v-for="r in g.more" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
           <p v-if="g.why" class="why"><b>Waarom deze risico-indicatie?</b> {{ g.why }}</p>
+          <p v-if="g.behind" class="behind"><button class="text" @click="g.behind.open()">{{ g.behind.label }}</button><span v-if="g.behind.what">{{ g.behind.what }}</span></p>
         </section>
       </template>
 
@@ -364,6 +377,7 @@ nav { display: grid; gap: 4px; }
 .pager .icon { font-size: 20px; }
 .pager .icon:disabled { opacity: .35; cursor: default; }
 .why { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.behind { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 12.5px; color: var(--muted); }
 .why b { display: block; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .gate { margin: 8px 0 0; padding: 9px 11px; border-radius: 10px; background: var(--raise); font-size: 13px; color: var(--ink-2); }
 .note { font-size: 13px; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
