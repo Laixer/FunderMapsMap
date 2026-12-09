@@ -6,7 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import type { UiState } from '@/map/controller';
 import { parseRoute, writeRoute } from '@/map/route';
 import { addressLabel, documentLink, loadPanel, pdfReport, save, type PanelData } from './data';
-import { explanationOf, type Behind } from './explanation';
+import { explanationOf } from './explanation';
 import { NO_DATA, RECOVERY_SAMPLE_FIELDS, SAMPLE_GROUPS, enumLabel, raw, rows, show, type Row } from './fields';
 import StatisticsDialog from './StatisticsDialog.vue';
 
@@ -100,7 +100,7 @@ const RISKS = [
 const explanation = computed(() => explanationOf(a.value));
 // from a letter to the record it rests on (FunderMapsStudio #168): only a record this panel shows anyway, so the
 // button never promises a page that is not there
-function behindOf(b: Behind | undefined): { label: string; what: string; open: () => void } | null {
+function behindOf(b: import('./explanation').Behind | undefined): { label: string; what: string; open: () => void } | null {
   const d = data.value;
   if (!b || !d?.reportsReady) return null;
   if (b.kind === 'recovery') return d.recoveries.length ? { label: 'Bekijk het funderingsherstel', what: '', open: () => go('recovery') } : null;
