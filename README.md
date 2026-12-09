@@ -35,6 +35,12 @@ pnpm build      # type check + production build into dist/
   the most buildings get a colour and a legend row each, every other owner shares the row "Overig corporatiebezit", a
   building without an owner is not in the layer, and neither is one whose owner the data only calls "Particulier". An owner keeps its colour while the map moves. The layer shows when
   a mapset's layer set contains the layer id `owner`.
+- **Candidate foundation type (layer `foundation-candidate`):** a layer for some readers only. Its tiles are a
+  source of their own (`foundation_candidate`), which the tile server gives only to a tile token that names it. The
+  map reads that from the mapset's token (`tokenSources` in `src/data/tile-token.ts`): only then is the source asked
+  for, merged per building as `candidate_type` and `candidate_grade`, and the layer listed. A colour per type and its
+  pale shade where the model's grade is "zwak"; the legend has a row for each. Rule and legend are written out in
+  `src/engine/themes.ts`, not frozen. The source has no tile list, so the 2D map names its tiles itself.
 - **Mapsets and links:** `/map/<mapset>` opens a public mapset from the API (`/api/mapset/<id or slug>`): its layer
   set, note, disclaimer, centre and fence. `/map/<mapset>/building/<pand id>(/<panel>)` opens a building on it; the
   earlier map app's old forms (`/kaart/…`, `…/gebouw/…`) and `?lat=…&lng=…` work too. The camera is in the hash

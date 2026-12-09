@@ -12,7 +12,7 @@ import type { Engine3d } from '@/engine/engine3d';
 import type { TileFeature } from '@/engine/tiles';
 import type { BuildingLayer, Mode, TileView } from '@/engine/scene';
 import { prepareStyle, restyle, LOOKS } from '@/engine/basemap';
-import { GROUPS, THEMES, NONE, countLegend, evaluateTheme, layerStyle, legendColors, legendRows, legendTitle, mapsetThemes, offExpressions, setLegends, updateOwners, type Theme, type ThemeResult } from '@/engine/themes';
+import { CANDIDATE_SOURCE, GROUPS, THEMES, NONE, countLegend, evaluateTheme, layerStyle, legendColors, legendRows, legendTitle, mapsetThemes, offExpressions, setLegends, updateOwners, type Theme, type ThemeResult } from '@/engine/themes';
 import AREA_LAYERS from '@/config/area-layers.json';
 import { toHex, type PaletteName } from '@/engine/palette';
 import * as L from '@/engine/labels';
@@ -26,7 +26,7 @@ import { parseRoute, writeRoute, type Route } from '@/map/route';
 import { markdown } from '@/lib/markdown';
 import type { LeafTile } from '@/engine/bag3d-tileset';
 import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER } from '@/config';
-import { setTileToken, tileBase, tokenScope, withTileToken } from '@/data/tile-token';
+import { namedSources, setTileToken, tileBase, tokenScope, tokenSources, withTileToken } from '@/data/tile-token';
 
 setWorkerUrl(maplibreWorker);
 
@@ -216,6 +216,8 @@ export class MapController {
   private trees: TreeData;
   private treeCells = new Map<string, Float64Array>();
   private flat = false;
+  /** the map has had its 'load': there is a view to ask data for (it stays true while tiles are on their way) */
+  private started = false;
   /** flat because it was chosen (or is this device's default), not because the 3D models cannot be reached */
   private wantFlat = false;
   private flatLayers: string[] = [];
@@ -301,7 +303,7 @@ export class MapController {
     this.route = { ...route, building: target?.pand ?? route.building };
     this.pendingSelect = target?.pand ?? null;
     this.frame = makeFrame(start.center[0], start.center[1]);
-    this.data = new BuildingData(tileBase, () => this.onData());
+    this.data = new BuildingData(tileBase, () => this.onData(), namedSources);
     // the trees of each cell go to whichever scene is current (the scene starts over far across the country); a scene
     // that comes later gets the cells kept here
     this.trees = new TreeData((key, lonLat) => {
@@ -336,6 +338,7 @@ export class MapController {
     addEventListener('popstate', () => this.followRoute(parseRoute()));
 
     this.map.on('load', () => {
+      this.started = true;
       const firstSymbol = this.firstSymbol();
       this.map.addSource('selection', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       this.map.addLayer({
@@ -688,7 +691,11 @@ export class MapController {
   private sourceFor(name: string): string {
     if (name === 'buildings') return 'fm';
     const id = `fm-${name}`;
-    if (!this.map.getSource(id)) this.map.addSource(id, { type: 'vector', url: `${TILESERVER}/${name}` });
+    if (this.map.getSource(id)) return id;
+    // a source for some readers only has no tile list to read: its tiles are named here (the address gets the token
+    // as every data tile's does, in transformRequest)
+    if (name === CANDIDATE_SOURCE) this.map.addSource(id, { type: 'vector', tiles: [`${TILESERVER}/${name}/{z}/{x}/{y}`], minzoom: 12, maxzoom: 16 });
+    else this.map.addSource(id, { type: 'vector', url: `${TILESERVER}/${name}` });
     return id;
   }
 
@@ -909,7 +916,7 @@ export class MapController {
   private setMapset(m: Mapset) {
     this.mapset = m;
     setLegends(m.layers);
-    const themes = mapsetThemes(m.name, m.layers);
+    const themes = mapsetThemes(m.name, m.layers, tokenSources(m.tileToken));
     this.catalog = themes.length ? { groups: [m.name], themes } : { groups: GROUPS, themes: THEMES };
     this.theme = this.catalog.themes[0];
     this.restoreTheme();
@@ -930,10 +937,12 @@ export class MapController {
    * areas (another mapset's token) are dropped and asked again; a token for the same areas keeps what is loaded.
    */
   private useTileToken(m: Mapset) {
-    const before = tokenScope(this.tileToken);
+    // what a token gives: its areas, and the sources for some readers only that it names
+    const gives = (t: string | null) => `${tokenScope(t)} ${tokenSources(t).join(',')}`;
+    const before = gives(this.tileToken);
     this.tileToken = m.tileToken;
     setTileToken(m.tileToken);
-    if (tokenScope(m.tileToken) !== before) this.reloadDataTiles();
+    if (gives(m.tileToken) !== before) this.reloadDataTiles();
     this.scheduleTokenRenewal(m);
   }
 
@@ -941,12 +950,24 @@ export class MapController {
   private reloadDataTiles() {
     this.data.reset();
     try {
+      // a source for some readers only that the token of now does not name leaves the map, with the layer drawn from
+      // it: asked with this token the tile server has nothing to give
+      const named = `fm-${CANDIDATE_SOURCE}`;
+      if (this.map.getSource(named) && !namedSources().includes(CANDIDATE_SOURCE)) {
+        for (const id of this.flatLayers) if (this.map.getLayer(id)?.source === named) this.map.removeLayer(id);
+        this.flatLayers = this.flatLayers.filter((id) => this.map.getLayer(id));
+        this.map.removeSource(named);
+      }
       for (const id of Object.keys(this.map.getStyle()?.sources ?? {})) {
         const source = this.map.getSource(id) as (VectorTileSource & { url?: string }) | undefined;
         if (source?.type === 'vector' && typeof source.url === 'string' && source.url.startsWith(`${TILESERVER}/`) && !source.url.includes('/style/')) source.setUrl(source.url);
+        // a source without a tile list (sourceFor): the same tiles again, asked with the token of now
+        else if (source?.type === 'vector' && id === named) source.setTiles(source.tiles);
       }
-      if (this.map.loaded()) this.onMoveEnd();
     } catch { /* the map's style is not there yet: nothing is loaded that could be stale */ }
+    // The view's data again. Not "when the map is loaded": the sources above have just started loading again, so it
+    // never is at this point, and the buildings stayed without data until the map was moved.
+    if (this.started) this.onMoveEnd();
   }
 
   /** ask for a fresh tile token ten minutes before this one ends (and at once when it already has) */
@@ -973,7 +994,7 @@ export class MapController {
     setTileToken(fresh.tileToken);
     // tiles that were refused while the old token had ended are asked again
     this.data.retryFailed();
-    if (this.map.loaded()) this.onMoveEnd();
+    if (this.started) this.onMoveEnd();
     this.scheduleTokenRenewal(this.mapset);
   }
 
