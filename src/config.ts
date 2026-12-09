@@ -28,6 +28,8 @@ export const LOGIN_HOST = (env.VITE_LOGIN_HOST ?? 'https://maps.fundermaps.com')
  * VITE_ALL_LAYERS=1). Never in a production build: there every view is a mapset's view.
  */
 export const ALL_LAYERS = env.DEV || env.VITE_ALL_LAYERS === '1';
+/** the form where anybody hands in what they know about a building's foundation */
+export const MELDEN = (env.VITE_MELDEN_URL ?? 'https://melden.fundermaps.com').replace(/\/$/, '');
 /** where a user's questions go when their organisation has no account holder */
 export const CONTACT_EMAIL = env.VITE_CONTACT_EMAIL ?? 'info@fundermaps.com';
 export const COMMIT = env.VITE_GIT_COMMIT_HASH ?? 'dev';
