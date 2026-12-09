@@ -12,7 +12,7 @@ import type { Engine3d } from '@/engine/engine3d';
 import type { TileFeature } from '@/engine/tiles';
 import type { BuildingLayer, Mode, TileView } from '@/engine/scene';
 import { prepareStyle, restyle, LOOKS } from '@/engine/basemap';
-import { CANDIDATE_SOURCE, GROUPS, THEMES, NONE, countLegend, evaluateTheme, layerStyle, legendColors, legendRows, legendTitle, mapsetThemes, offExpressions, setLegends, updateOwners, type Theme, type ThemeResult } from '@/engine/themes';
+import { GROUPS, THEMES, NONE, countLegend, evaluateTheme, layerStyle, legendColors, legendRows, legendTitle, mapsetThemes, offExpressions, setLegends, updateOwners, type Theme, type ThemeResult } from '@/engine/themes';
 import AREA_LAYERS from '@/config/area-layers.json';
 import { toHex, type PaletteName } from '@/engine/palette';
 import * as L from '@/engine/labels';
@@ -27,6 +27,7 @@ import { markdown } from '@/lib/markdown';
 import type { LeafTile } from '@/engine/bag3d-tileset';
 import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER } from '@/config';
 import { namedSources, setTileToken, tileBase, tokenScope, tokenSources, withTileToken } from '@/data/tile-token';
+import { CANDIDATE_SOURCE } from '@/engine/themes';
 
 setWorkerUrl(maplibreWorker);
 
