@@ -17,6 +17,13 @@ const TAB_NAME = 14;
 const tabs = computed(() => props.ui.mapsets.filter((m) => m.name.length <= TAB_NAME));
 const more = computed(() => props.ui.mapsets.filter((m) => m.name.length > TAB_NAME));
 const openInMore = computed(() => more.value.find((m) => m.id === props.ui.mapset?.id)?.slug ?? '');
+// several layers at once: the boxes beside the names show when there is more than one layer that can be stacked
+const boxTitle = (l: UiState['layers'][number]) => (!l.stackable ? undefined
+  : l.fixed === 'part' ? 'Hoort bij een laag die aan staat' : l.fixed === 'last' ? 'Er staat altijd één laag aan'
+  : l.on ? 'Niet meer samen tonen' : 'Samen met de andere lagen tonen');
+const canStack = computed(() => props.ui.layers.filter((l) => l.stackable).length > 1);
+// the names and the boxes are two columns that share their rows, so a name on two lines keeps its box beside it
+const rows = computed(() => ({ gridRow: `1 / span ${Math.max(1, props.ui.layers.length)}` }));
 // on a phone the building's panel needs the room: the layer panel folds when a building opens
 watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640px)').matches) collapsed.value = true; });
 </script>
@@ -62,10 +69,19 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
       <div v-if="ui.groups.length > 1" class="tabs" role="tablist" aria-label="Onderwerp">
         <button v-for="g in ui.groups" :key="g" role="tab" :aria-selected="g === ui.group" @click="ctl.setGroup(g)">{{ g }}</button>
       </div>
-      <div class="layers" role="radiogroup" aria-label="Kaartlaag">
-        <button v-for="l in ui.layers" :key="l.id" class="layer" role="radio" :aria-checked="l.id === ui.themeId" @click="ctl.setTheme(l.id)">
-          <span>{{ l.name }}</span><span class="ramp" :style="{ background: l.ramp }"></span>
-        </button>
+      <!-- A layer's name shows that layer by itself. The box beside it shows it together with the others that are on:
+           where they overlap, the layer highest in the list colours the building. Two columns over the same rows. -->
+      <div class="layers">
+        <div class="names" role="radiogroup" aria-label="Kaartlaag" :style="rows">
+          <button v-for="l in ui.layers" :key="l.id" class="layer" :class="{ on: l.on }" role="radio" :aria-checked="l.id === ui.themeId" @click="ctl.setTheme(l.id)">
+            <span>{{ l.name }}</span><span class="ramp" :style="{ background: l.ramp }"></span>
+          </button>
+        </div>
+        <div v-if="canStack" class="alsos" role="group" aria-label="Lagen samen tonen" :style="rows">
+          <label v-for="l in ui.layers" :key="l.id" class="also" :class="{ none: !l.stackable, part: l.fixed === 'part', fixed: !!l.fixed }" :title="boxTitle(l)">
+            <input v-if="l.stackable" type="checkbox" :checked="l.on" :disabled="!!l.fixed" :aria-label="`${l.name} samen met andere lagen tonen`" @change="ctl.toggleLayer(l.id)">
+          </label>
+        </div>
       </div>
       <section class="legend-card" aria-live="polite">
         <div class="legend-head"><strong>{{ ui.legend.title }}</strong><span class="muted">{{ ui.legend.total }}</span></div>
@@ -111,7 +127,17 @@ h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.015em; whi
 .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border-radius: 12px; background: var(--raise); margin: 2px 0 10px; }
 .tabs button { border: 0; padding: 6px 4px; border-radius: 9px; background: transparent; color: var(--ink-2); font-size: 12.5px; font-weight: 550; cursor: pointer; transition: background .15s, color .15s, box-shadow .15s; }
 .tabs button[aria-selected="true"] { background: var(--surface-strong); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-.layers { display: grid; gap: 2px; margin-bottom: 12px; }
+.layers { display: grid; grid-template-columns: 1fr auto; row-gap: 2px; column-gap: 2px; margin-bottom: 12px; }
+.names, .alsos { display: grid; grid-template-rows: subgrid; }
+.names { grid-column: 1; }
+.alsos { grid-column: 2; }
+.also { display: grid; place-items: center; min-width: 30px; border-radius: 10px; cursor: pointer; }
+.also.none, .also.fixed { cursor: default; }
+.also:not(.none):not(.fixed):hover { background: var(--raise); }
+.also input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.also input:disabled { cursor: default; }
+/* on next to the chosen layer: marked, more quietly than the chosen one */
+.layer.on:not([aria-checked="true"]) { color: var(--accent); font-weight: 600; }
 .layer { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; padding: 7px 10px; border-radius: 10px; background: transparent; cursor: pointer; transition: background .15s; }
 .layer:hover { background: var(--raise); }
 .layer[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }

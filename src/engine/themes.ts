@@ -29,6 +29,8 @@ export interface Theme {
   note?: string;
   /** an area layer (src/config/area-layers.json) drawn on the ground instead of colouring buildings */
   area?: string;
+  /** made of several layers of the list shown at once (stackThemes) */
+  stacked?: boolean;
 }
 
 const FOUNDATION_TYPES = ['foundation-type-established', 'foundation-type-cluster', 'foundation-type-indicative'];
@@ -80,6 +82,35 @@ export const THEMES: Theme[] = [
 
 /** packed 0xRRGGBB, or -1 when no layer of the theme draws the building */
 export const NONE = -1;
+
+/**
+ * Several layers of the list at once, as one theme. `themes` come in the list's order, and that order decides: where a
+ * building is in more than one layer, the layer highest in the list colours it (as the combined "Funderingstype" layer
+ * has always done with its four). Each layer keeps its own legend, under its name in the list. A layer that an earlier
+ * one already brings (the combined layer and one of its parts) is not brought twice. Area layers draw on the ground
+ * and are not stacked.
+ */
+export function stackThemes(themes: Theme[]): Theme {
+  if (themes.length === 1) return themes[0];
+  const layers: string[] = [];
+  const sections: Section[] = [];
+  const used: Theme[] = [];
+  for (const t of themes) {
+    const before = sections.length;
+    for (const s of t.sections ?? t.layers.map((id) => ({ title: t.name, legend: id, layers: [id] }))) {
+      const fresh = s.layers.filter((id) => !layers.includes(id));
+      if (fresh.length) sections.push({ ...s, layers: fresh });
+    }
+    for (const id of t.layers) if (!layers.includes(id)) layers.push(id);
+    if (sections.length > before) used.push(t);
+  }
+  // only one of them brings anything (the others are parts of it): that layer as it is
+  if (used.length === 1) return used[0];
+  return {
+    id: used.map((t) => t.id).join('+'), group: used[0].group, name: `${used.length} lagen`, layers, sections, stacked: true,
+    note: 'Waar lagen elkaar overlappen, kleurt de laag die het hoogst in de lijst staat het pand.',
+  };
+}
 
 interface Compiled {
   filter: (globals: any, feature: any) => boolean;

@@ -12,7 +12,7 @@ import type { Engine3d } from '@/engine/engine3d';
 import type { TileFeature } from '@/engine/tiles';
 import type { BuildingLayer, Mode, TileView } from '@/engine/scene';
 import { prepareStyle, restyle, LOOKS } from '@/engine/basemap';
-import { GROUPS, THEMES, NONE, countLegend, evaluateTheme, layerStyle, legendColors, legendRows, legendTitle, mapsetThemes, offExpressions, setLegends, updateOwners, type Theme, type ThemeResult } from '@/engine/themes';
+import { GROUPS, THEMES, NONE, countLegend, evaluateTheme, layerStyle, legendColors, legendRows, legendTitle, mapsetThemes, offExpressions, setLegends, stackThemes, updateOwners, type Theme, type ThemeResult } from '@/engine/themes';
 import AREA_LAYERS from '@/config/area-layers.json';
 import { toHex, type PaletteName } from '@/engine/palette';
 import * as L from '@/engine/labels';
@@ -43,7 +43,12 @@ export interface UiState {
   groups: string[];
   group: string;
   themeId: string;
-  layers: { id: string; name: string; ramp: string }[];
+  /**
+   * `on`: on the map now. `stackable`: can be shown together with other layers (a layer that colours buildings).
+   * `fixed`: its box cannot be changed now: 'last' the only layer on, 'part' on as a part of a layer that is on
+   * (the combined foundation layer brings its four).
+   */
+  layers: { id: string; name: string; ramp: string; on: boolean; stackable: boolean; fixed: null | 'last' | 'part' }[];
   lines: boolean;
   shadows: boolean;
   context: boolean;
@@ -191,6 +196,12 @@ export class MapController {
   /** the tabs and their layers: every layer by subject, or the layer set of the open mapset */
   private catalog: { groups: string[]; themes: Theme[] } = { groups: GROUPS, themes: THEMES };
   private theme: Theme = THEMES[0];
+  /**
+   * The layer chosen by name, and the layers switched on along with it (ids). `theme` above is what is on the map: the
+   * chosen layer by itself, or all of them as one (stackThemes), the list's order deciding which colours a building.
+   */
+  private chosen: Theme = THEMES[0];
+  private also = new Set<string>();
   private mapset: Mapset | null = null;
   /** the tile token in use (the open mapset's), and the timer that renews it */
   private tileToken: string | null = null;
@@ -329,7 +340,7 @@ export class MapController {
     // a 3D map has asked for its engine already (create): this takes it from there and starts its workers
     if (!this.wantFlat) void this.load3d();
     if (mapset) this.setMapset(mapset);
-    else { this.restoreTheme(); ui.group = this.theme.group; ui.themeId = this.theme.id; this.renderLayers(); this.renderLegend(); }
+    else { this.restoreTheme(); ui.group = this.chosen.group; ui.themeId = this.chosen.id; this.renderLayers(); this.renderLegend(); }
     // the address follows the map from here: canonical form (old /kaart/… and …/gebouw/… links), Back and Forward. An
     // address naming a mapset that did not open is left as it was.
     if (!route.mapset || mapset) writeRoute(this.route, false);
@@ -911,11 +922,12 @@ export class MapController {
     setLegends(m.layers);
     const themes = mapsetThemes(m.name, m.layers);
     this.catalog = themes.length ? { groups: [m.name], themes } : { groups: GROUPS, themes: THEMES };
-    this.theme = this.catalog.themes[0];
+    this.chosen = this.catalog.themes[0];
+    this.also.clear();
     this.restoreTheme();
     this.ui.groups = this.catalog.groups;
-    this.ui.group = this.theme.group;
-    this.ui.themeId = this.theme.id;
+    this.ui.group = this.chosen.group;
+    this.ui.themeId = this.chosen.id;
     this.ui.mapset = { id: m.id, name: m.name, note: m.note ? markdown(m.note) : '', consent: m.consent ? markdown(m.consent) : '' };
     store.set(m.public ? 'last-viewed-public-mapset' : 'last-viewed-private-mapset', m.id);
     store.set('fm-last-mapset', m.id);
@@ -1064,9 +1076,53 @@ export class MapController {
   // ---- settings -------------------------------------------------------------------------------------------------------
   /** the layer chosen on this mapset (or on the map without one) the last time, when it still exists */
   private restoreTheme() {
-    const id = store.get(`fm-layer-${this.mapset?.id ?? 'all'}`);
+    const key = this.mapset?.id ?? 'all';
+    const id = store.get(`fm-layer-${key}`);
     const t = id ? this.catalog.themes.find((x) => x.id === id) : undefined;
-    if (t) this.theme = t;
+    if (t) this.chosen = t;
+    // the layers that were on along with it, when it is the same layer and they still exist
+    this.also = new Set(t ? (store.get(`fm-layers-also-${key}`) ?? '').split(',').filter((x) => this.stackable(this.catalog.themes.find((y) => y.id === x))) : []);
+    this.compose();
+  }
+
+  /** can this layer be shown together with the chosen one: it colours buildings, as the chosen one does, in its group */
+  private stackable(t: Theme | undefined): t is Theme {
+    return !!t && !t.area && !this.chosen.area && t.group === this.chosen.group;
+  }
+
+  /** what is on the map: the chosen layer, with the layers switched on along with it, in the list's order */
+  private compose() {
+    const on = this.catalog.themes.filter((t) => t.id === this.chosen.id || (this.also.has(t.id) && this.stackable(t)));
+    this.theme = stackThemes(on.length ? on : [this.chosen]);
+  }
+
+  private rememberLayers() {
+    const key = this.mapset?.id ?? 'all';
+    store.set(`fm-layer-${key}`, this.chosen.id);
+    store.set(`fm-layers-also-${key}`, [...this.also].join(','));
+  }
+
+  /**
+   * A layer on or off next to the others (the box beside its name). The last layer on stays on. Switching off the
+   * layer that was chosen by name hands that to the highest one left.
+   */
+  toggleLayer(id: string) {
+    const t = this.catalog.themes.find((x) => x.id === id);
+    if (!t) return;
+    // a part of a layer that is on is on already: nothing to switch
+    if (id !== this.chosen.id && !this.also.has(id) && t.layers.every((l) => this.theme.layers.includes(l))) return;
+    if (id === this.chosen.id) {
+      const next = this.catalog.themes.find((x) => this.also.has(x.id) && this.stackable(x));
+      if (!next) return;
+      this.also.delete(next.id);
+      this.chosen = next;
+      this.ui.themeId = next.id;
+    } else if (this.also.has(id)) this.also.delete(id);
+    else if (this.stackable(t)) this.also.add(id);
+    else return;
+    this.compose();
+    this.rememberLayers();
+    this.applyTheme();
   }
 
   /** a legend row on or off. Off: its buildings count as not in this layer (grey in 3D; on the flat map with "Omgeving") */
@@ -1092,17 +1148,21 @@ export class MapController {
   setGroup(g: string) {
     if (g === this.ui.group) return;
     this.ui.group = g;
-    if (this.theme.group !== g) this.theme = this.catalog.themes.find((t) => t.group === g)!;
-    this.ui.themeId = this.theme.id;
-    store.set(`fm-layer-${this.mapset?.id ?? 'all'}`, this.theme.id);
+    if (this.chosen.group !== g) { this.chosen = this.catalog.themes.find((t) => t.group === g)!; this.also.clear(); }
+    this.ui.themeId = this.chosen.id;
+    this.compose();
+    this.rememberLayers();
     this.applyTheme();
   }
 
   setTheme(id: string) {
-    if (id === this.theme.id) return;
-    this.theme = this.catalog.themes.find((t) => t.id === id)!;
+    // a layer's name shows that layer by itself: also when it was one of several
+    if (id === this.chosen.id && !this.also.size) return;
+    this.chosen = this.catalog.themes.find((t) => t.id === id)!;
+    this.also.clear();
     this.ui.themeId = id;
-    store.set(`fm-layer-${this.mapset?.id ?? 'all'}`, id);
+    this.compose();
+    this.rememberLayers();
     this.applyTheme();
   }
 
@@ -1143,7 +1203,14 @@ export class MapController {
 
   // ---- UI state -------------------------------------------------------------------------------------------------------
   private renderLayers() {
-    this.ui.layers = this.catalog.themes.filter((t) => t.group === this.ui.group).map((t) => ({ id: t.id, name: t.name, ramp: ramp(legendColors(t, this.ui.palette)) }));
+    const own = (t: Theme) => t.id === this.chosen.id || (this.also.has(t.id) && this.stackable(t));
+    const alone = this.catalog.themes.filter(own).length === 1;
+    // on without being switched on itself: every layer it draws is drawn by a layer that is on
+    const part = (t: Theme) => !own(t) && this.stackable(t) && t.layers.every((l) => this.theme.layers.includes(l));
+    this.ui.layers = this.catalog.themes.filter((t) => t.group === this.ui.group).map((t) => ({
+      id: t.id, name: t.name, ramp: ramp(legendColors(t, this.ui.palette)),
+      on: own(t) || part(t), stackable: this.stackable(t), fixed: part(t) ? 'part' as const : own(t) && alone ? 'last' as const : null,
+    }));
   }
 
   private renderLegend() {
@@ -1181,7 +1248,7 @@ export class MapController {
       rows: [...s.rows.map((r, k) => row(r.color, r.name, r.count, si * 256 + k)), ...(s.other ? [row(0x71decc, 'Overig', s.other)] : [])],
     }));
     legendUi.anyOff = this.offRows.size > 0;
-    if (legend.none) legendUi.sections.push({ title: ' ', rows: [row(NEUTRAL[this.ui.mode].noData, 'Niet in deze laag', legend.none)] });
+    if (legend.none) legendUi.sections.push({ title: ' ', rows: [row(NEUTRAL[this.ui.mode].noData, this.theme.stacked ? 'Niet in deze lagen' : 'Niet in deze laag', legend.none)] });
   }
 
   private renderStatus() {
@@ -1206,7 +1273,7 @@ export class MapController {
     if (b < 0 && pand && this.data.outside.has(pand)) return { color: neutral, label: this.ui.ownerOnly ? 'Niet in de selectie (eigendom of gebied)' : 'Buiten het gebied van deze kaart', title: this.theme.name };
     if (b < 0 || !this.result) return { color: neutral, label: 'Geen FunderMaps-gegevens', title: this.theme.name };
     const r = this.result.rows[b];
-    if (r === -1) return { color: neutral, label: 'Niet in deze laag', title: this.theme.name };
+    if (r === -1) return { color: neutral, label: this.theme.stacked ? 'Niet in deze lagen' : 'Niet in deze laag', title: this.theme.name };
     if (r === -2) return { color: this.result.colors[b], label: 'Overig', title: this.theme.name };
     const section = this.result.sections[r >> 8];
     return { color: section.rows[r & 255].color, label: section.rows[r & 255].name, title: this.result.sections.length > 1 ? section.title : this.theme.name };
