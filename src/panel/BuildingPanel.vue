@@ -8,6 +8,8 @@ import { parseRoute, writeRoute } from '@/map/route';
 import { addressLabel, documentLink, loadPanel, pdfReport, save, type PanelData } from './data';
 import { explanationOf } from './explanation';
 import { NO_DATA, RECOVERY_SAMPLE_FIELDS, SAMPLE_GROUPS, enumLabel, raw, rows, show, type Row } from './fields';
+import OwnAssessment from './OwnAssessment.vue';
+import type { OwnAssessment as OwnEntry } from '@/api/assessment';
 import StatisticsDialog from './StatisticsDialog.vue';
 
 const props = defineProps<{ pand: string; info: NonNullable<UiState['info']> }>();
@@ -103,6 +105,13 @@ const riskGroups = computed(() => RISKS.map((g) => {
   return { title: g.title, letter: typeof letter === 'string' ? letter : null, risk: rows('analysis', a.value, [g.risk])[0], more: rows('analysis', a.value, g.more),
     why: explanation.value?.why[g.risk as keyof NonNullable<typeof explanation.value>['why']] ?? null };
 }));
+
+// an organisation's own assessment of the building, beside the model's letters (FunderMapsStudio #169)
+function ownChanged(entry: OwnEntry) {
+  const d = data.value;
+  if (d) d.assessments = d.assessments.map((x) => (x.organization.id === entry.organization.id ? entry : x));
+}
+const ownLetters = computed(() => (data.value?.assessments ?? []).flatMap((e) => (e.current ? [e.current.risk.toUpperCase()] : [])).join(', '));
 
 // ---- onderzoek / herstel / incidenten ----
 const inquiry = computed(() => data.value?.inquiries[page.inquiry] ?? null);
@@ -216,7 +225,7 @@ const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : 
           <button class="way" @click="go('building')">Pand</button>
           <button class="way" @click="go('location')">Locatie</button>
           <button class="way" @click="go('foundation')">Fundering</button>
-          <button class="way" @click="go('foundation-risk')">Funderingsrisico</button>
+          <button class="way" @click="go('foundation-risk')">Funderingsrisico<small v-if="ownLetters">eigen oordeel: {{ ownLetters }}</small></button>
           <p class="section">In de buurt</p>
           <button class="way" :disabled="!data.statistics" @click="statistics = true">Bekijk statistieken<small v-if="data.statistics === null">niet beschikbaar</small></button>
           <p class="section">Rapportages</p>
@@ -246,6 +255,7 @@ const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : 
       <template v-else-if="view === 'foundation-risk'">
         <h3 tabindex="-1">Funderingsrisico</h3>
         <p v-if="explanation?.gate" class="gate">{{ explanation.gate }}</p>
+        <OwnAssessment v-if="data.assessments.length" :pand="pand" :analysis="a" :entries="data.assessments" @changed="ownChanged" />
         <section v-for="g in riskGroups" :key="g.title" class="risk">
           <p class="section">{{ g.title }}</p>
           <div class="letter-row"><span class="letter" :class="g.letter ? `r-${g.letter}` : 'r-none'">{{ g.letter ? g.letter.toUpperCase() : '–' }}</span><div><small>{{ g.risk.label }}</small><strong :class="{ none: g.risk.empty }">{{ g.risk.value }}</strong></div></div>

@@ -2,6 +2,7 @@
 // together; the panel shows as soon as the place and the analysis are in. The analysis and statistics calls are the
 // billed ones, exactly as in the current map app.
 import { reactive } from 'vue';
+import { loadAssessments, type OwnAssessment } from '@/api/assessment';
 import { api } from '@/api/client';
 import { API } from '@/config';
 import type { Row } from './fields';
@@ -35,6 +36,8 @@ export interface PanelData {
   inquiries: Row[]; inquirySamples: Row[]; recoveries: Row[]; recoverySamples: Row[];
   /** incidents (our own reports of damage) and meldingen (from the public form), newest first */
   incidents: Row[];
+  /** the own assessments of the user's organisations for this building (FunderMapsStudio #169); [] for most users */
+  assessments: OwnAssessment[];
 }
 
 /** id = the 16-digit pand number */
@@ -42,7 +45,7 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   const id = `NL.IMBAG.PAND.${pand}`;
   const d = reactive<PanelData>({
     pand, ready: false, failed: false, place: null, analysis: null, statistics: undefined, subsidence: [], reportsReady: false,
-    inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], incidents: [],
+    inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], incidents: [], assessments: [],
   });
   const alive = () => !signal.aborted;
   const first = Promise.allSettled([
@@ -52,6 +55,8 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   void first;
   api<Statistics>(`product/${id}/statistics`, { signal }).then((s) => { d.statistics = s; }, () => { if (alive()) d.statistics = null; });
   api<Subsidence[]>(`product/${id}/subsidence/historic`, { signal }).then((s) => { d.subsidence = Array.isArray(s) ? s : []; }, () => undefined);
+  // not a billed call, and [] for most users (and for an API that does not have it yet)
+  void loadAssessments(pand, signal).then((list) => { if (alive()) d.assessments = list; });
   const byDate = (a: Row, b: Row) => String(b.create_date ?? '').localeCompare(String(a.create_date ?? ''));
   Promise.allSettled([
     api<{ incidents: Row[]; inquiries: Row[]; inquiry_samples: Row[]; recoveries: Row[]; recovery_samples: Row[] }>(`report/${id}`, { signal }),
