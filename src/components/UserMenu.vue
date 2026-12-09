@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // Who is logged in, in the panel's header: a guest gets "Inloggen"; a user their name, the way to their account,
 // "Uitloggen", and who at FunderMaps they can turn to (their organisation's account holder, else the general address).
+// Under it, when one is set: their own organisation's contact person for meldingen (FunderMapsStudio #166).
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { session, toLogin, onLoginHost } from '@/api/session';
-import { contactsOf } from '@/api/contacts';
+import { contactsOf, intakeContactsOf } from '@/api/contacts';
 import { signOut } from '@/api/auth';
 import { LOGIN_HOST } from '@/config';
 
@@ -14,6 +15,7 @@ const failed = ref(false);
 const initials = (name: string) => name.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('');
 const contacts = computed(() => (session.user ? contactsOf(session.user) : []));
 const people = computed(() => contacts.value.filter((c) => c.person).length);
+const intake = computed(() => (session.user ? intakeContactsOf(session.user) : []));
 /** photos that did not load: the initials take their place */
 const broken = reactive(new Set<string>());
 // The menu hangs from the avatar's right edge. Where the avatar is not at the panel's edge (a phone: icons follow it)
@@ -67,6 +69,23 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside); do
               <small v-if="c.organizations.length">voor {{ c.organizations.join(', ') }}</small>
               <a role="menuitem" :href="`mailto:${c.email}`">{{ c.email }}</a>
               <a v-if="c.phone" role="menuitem" :href="c.phone.href">{{ c.phone.label }}</a>
+            </div>
+          </div>
+        </div>
+        <div v-if="intake.length" class="contacts intake" role="group" aria-labelledby="intake-title">
+          <p id="intake-title" class="label">{{ intake.length > 1 ? 'Contactpersonen voor meldingen' : 'Contactpersoon voor meldingen' }}</p>
+          <div v-for="(c, i) in intake" :key="i" class="contact">
+            <img v-if="c.picture && !broken.has(c.picture)" class="face" :src="c.picture" alt="" @error="broken.add(c.picture)" />
+            <span v-else class="face" aria-hidden="true">{{ initials(c.name) }}</span>
+            <div class="details">
+              <b>{{ c.name }}</b>
+              <small v-if="c.self">Dat bent u</small>
+              <small v-else-if="c.jobTitle">{{ c.jobTitle }}</small>
+              <small v-if="c.organizations.length">bij {{ c.organizations.join(', ') }}</small>
+              <template v-if="!c.self">
+                <a role="menuitem" :href="`mailto:${c.email}`">{{ c.email }}</a>
+                <a v-if="c.phone" role="menuitem" :href="c.phone.href">{{ c.phone.label }}</a>
+              </template>
             </div>
           </div>
         </div>
