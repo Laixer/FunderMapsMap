@@ -709,7 +709,8 @@
      "table",
      "pile_lowering",
      "injection",
-     "unknown"
+     "unknown",
+     "basement_box"
     ],
     true,
     false
@@ -730,7 +731,8 @@
     "recovery_type"
    ],
    [
-    "table"
+    "table",
+    "basement_box"
    ],
    "#5cbe55",
    [
@@ -765,7 +767,8 @@
      "table",
      "pile_lowering",
      "injection",
-     "unknown"
+     "unknown",
+     "basement_box"
     ],
     true,
     false
@@ -807,7 +810,8 @@
      "pile_lowering",
      "table",
      "injection",
-     "unknown"
+     "unknown",
+     "basement_box"
     ],
     false,
     true
@@ -965,7 +969,8 @@
      "pile_lowering",
      "table",
      "injection",
-     "unknown"
+     "unknown",
+     "basement_box"
     ],
     false,
     true
@@ -1006,7 +1011,8 @@
      "pile_lowering",
      "table",
      "injection",
-     "unknown"
+     "unknown",
+     "basement_box"
     ],
     false,
     true
@@ -1148,7 +1154,8 @@
      "pile_lowering",
      "table",
      "injection",
-     "unknown"
+     "unknown",
+     "basement_box"
     ],
     false,
     true
@@ -1181,7 +1188,8 @@
      "pile_lowering",
      "table",
      "injection",
-     "unknown"
+     "unknown",
+     "basement_box"
     ],
     false,
     true
@@ -1331,7 +1339,8 @@
      "pile_lowering",
      "table",
      "injection",
-     "unknown"
+     "unknown",
+     "basement_box"
     ],
     false,
     true

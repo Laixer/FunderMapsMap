@@ -34,6 +34,7 @@ export const RECOVERY_TYPE: Record<string, string> = {
   pile_in_wall: 'Paalinkassing (in muur)',
   injection: 'Grondinjectie/verbetering',
   unknown: 'Onbekend',
+  basement_box: 'Kelderbak',
 };
 
 export const RISK: Record<string, string> = {
