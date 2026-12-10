@@ -48,7 +48,7 @@ export const INQUIRY_TYPE: Record<string, string> = {
   additional_research: 'Aanvullend onderzoek',
   monitoring: 'Monitoring',
   note: 'Notitie',
-  quickscan: 'QuickScan',
+  quickscan: 'Verkennend Funderingsonderzoek',
   unknown: 'Onbekend',
   demolition_research: 'Sloopgrensonderzoek',
   second_opinion: 'Second opinion',
@@ -60,7 +60,7 @@ export const INQUIRY_TYPE: Record<string, string> = {
   foundation_research: 'Funderingsonderzoek',
   ground_water_level_research: 'Grondwateronderzoek',
   soil_investigation: 'Grondonderzoek',
-  facade_scan: 'Gevelscan',
+  facade_scan: 'Verkennend Funderingsonderzoek',
 };
 
 export const DAMAGE_CAUSE: Record<string, string> = {
