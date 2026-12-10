@@ -10,7 +10,7 @@ import { enumLabel, type Row } from './fields';
 const OWN_RECORD: [string, string][] = [
   ['research', 'onderzoek aan dit pand'],
   ['herstel', 'funderingsherstel aan dit pand'],
-  ['quickscan', 'een QuickScan van dit pand'],
+  ['quickscan', 'een Verkennend Funderingsonderzoek van dit pand'],
 ];
 const rank = (l: unknown) => (LETTERS as readonly unknown[]).indexOf(l);
 
