@@ -23,7 +23,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div ref="mapEl" class="map" role="application" aria-label="Kaart van Nederland met de funderingen per pand"></div>
+  <div ref="mapEl" class="map" role="application" aria-label="Kaart van Nederland, per pand"></div>
   <LayerPanel v-if="ctl" :ui="ui" :ctl="ctl" />
   <HoverCard :tip="ui.tooltip" />
   <!-- A user gets the building panel. A guest gets nothing per building (no card, no hover card): the colours and the

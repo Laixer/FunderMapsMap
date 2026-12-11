@@ -10,7 +10,7 @@ const props = defineProps<{ ui: UiState; ctl: MapController }>();
 const collapsed = ref(matchMedia('(max-width: 640px)').matches);
 const toggle = () => { collapsed.value = !collapsed.value; };
 const dialog = ref<'profile' | 'password' | null>(null);
-// The mapsets under "Kaart": one with a short name is a tab, three to a row; one whose name does not fit a tab (a
+// The mapsets under "Kaartbundel": one with a short name is a tab, three to a row; one whose name does not fit a tab (a
 // candidate model, "Kandidaat funderingstype 2026.2") is in a select under them. A long name as a tab took most of a
 // row and left the others ragged.
 const TAB_NAME = 14;
@@ -25,11 +25,11 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
   <aside class="panel glass" :class="{ collapsed }" aria-label="Kaartlagen en legenda">
     <header class="brand">
       <div class="mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 12 5l8 6.5" /><path d="M6.5 10v5.5h11V10" /><path d="M8.5 15.5V20M12 15.5V20M15.5 15.5V20" /></svg>
+        <img src="/fundermaps-mark.svg" alt="" width="27" height="31" />
       </div>
       <div class="titles">
-        <h1>Funderingskaart</h1>
-        <p>{{ ui.mapset?.name ?? 'De funderingen van Nederland in 3D' }}</p>
+        <h1>FunderMaps</h1>
+        <p>{{ ui.mapset?.name ?? 'Nederland in 3D, per pand' }}</p>
       </div>
       <UserMenu @profile="dialog = 'profile'" @password="dialog = 'password'" />
       <button class="icon" :aria-label="ui.mode === 'dark' ? 'Lichte weergave' : 'Donkere weergave'" @click="ctl.toggleMode()">
@@ -45,18 +45,18 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
       <p v-if="ui.notice" class="notice" role="status">{{ ui.notice }}</p>
       <!-- the mapsets as tabs, always in sight: one click goes from one to the other and back, without a new page -->
       <div v-if="ui.mapsets.length > 1" class="picker">
-        <span id="maps-label" class="cap">Kaart</span>
+        <span id="maps-label" class="cap">Kaartbundel</span>
         <div v-if="tabs.length" class="maps" role="tablist" aria-labelledby="maps-label" :style="{ gridTemplateColumns: `repeat(${Math.min(3, tabs.length)}, 1fr)` }">
           <button v-for="m in tabs" :key="m.id" role="tab" :aria-selected="m.id === ui.mapset?.id" @click="ctl.openMapset(m.slug)">{{ m.name }}</button>
         </div>
-        <select v-if="more.length" class="more" :class="{ on: !!openInMore }" :aria-label="tabs.length ? 'Meer kaarten' : 'Kaart'" :value="openInMore"
+        <select v-if="more.length" class="more" :class="{ on: !!openInMore }" :aria-label="tabs.length ? 'Meer kaartbundels' : 'Kaartbundel'" :value="openInMore"
           @change="ctl.openMapset(($event.target as HTMLSelectElement).value)">
-          <option v-if="!openInMore" value="" disabled>{{ tabs.length ? 'Meer kaarten…' : 'Kies een kaart' }}</option>
+          <option v-if="!openInMore" value="" disabled>{{ tabs.length ? 'Meer kaartbundels…' : 'Kies een kaartbundel' }}</option>
           <option v-for="m in more" :key="m.id" :value="m.slug">{{ m.name }}</option>
         </select>
       </div>
       <details v-if="ui.mapset?.note" class="about">
-        <summary>Over deze kaart</summary>
+        <summary>Over deze kaartbundel</summary>
         <div class="md" v-html="ui.mapset.note"></div>
       </details>
       <div v-if="ui.groups.length > 1" class="tabs" role="tablist" aria-label="Onderwerp">
@@ -102,8 +102,9 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
 .brand { position: relative; z-index: 2; }
 .brand { display: flex; align-items: center; gap: 6px; padding: 14px 10px 10px 14px; }
 .brand .mark { margin-right: 4px; }
-.mark { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); flex: none; }
-.mark svg { width: 22px; height: 22px; }
+/* the FunderMaps mark itself, no tile behind it (Yorick 2026-12-11) */
+.mark { width: 36px; height: 36px; display: grid; place-items: center; flex: none; }
+.mark img { width: 27px; height: 31px; display: block; }
 .titles { flex: 1; min-width: 0; }
 h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .titles p { margin: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

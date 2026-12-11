@@ -19,8 +19,8 @@ onMounted(() => button.value?.focus());
 <template>
   <div class="backdrop">
     <div class="box glass" role="alertdialog" aria-modal="true" aria-labelledby="no-mapsets-title" aria-describedby="no-mapsets-text">
-      <h2 id="no-mapsets-title">Geen kaarten gevonden</h2>
-      <p id="no-mapsets-text">Er zijn geen kaarten waar je toegang toe hebt. Neem contact op met FunderMaps om een kaart voor je organisatie te laten klaarzetten.</p>
+      <h2 id="no-mapsets-title">Geen kaartbundels gevonden</h2>
+      <p id="no-mapsets-text">Er zijn geen kaartbundels waar je toegang toe hebt. Neem contact op met FunderMaps om een kaartbundel voor je organisatie te laten klaarzetten.</p>
       <ul>
         <li v-for="(c, i) in contacts" :key="i">
           <b>{{ c.name }}</b><span v-if="c.jobTitle">, {{ c.jobTitle }}</span>:
