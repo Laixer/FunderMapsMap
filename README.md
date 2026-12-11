@@ -30,6 +30,11 @@ pnpm build      # type check + production build into dist/
 - **Colours** are the earlier map app's own layer rules and the database legends (`src/engine/rules.json`,
   `legends.json`, frozen by `tools/freeze-rules.py`), evaluated with MapLibre's style-spec engine, optionally in the
   2026 palette. An open mapset brings its own legends at runtime.
+- **Several layers at once:** a layer's name shows that layer by itself; the box beside it shows it together with
+  the others that are on (`stackThemes` in `src/engine/themes.ts`). Where a building is in more than one of them, the
+  layer highest in the list colours it, and each layer keeps its own legend. A layer that is a part of one that is on
+  (the combined foundation layer brings its own) shows as on already. Layers drawn on the ground are not stacked. The
+  choice is remembered per mapset.
 - **Ownership (layer `owner`, "Eigendom"):** hundreds of owners do not fit a legend, so this layer's rule and legend
   are made from the buildings loaded around the view (`updateOwners` in `src/engine/themes.ts`): the 12 owners with
   the most buildings get a colour and a legend row each, every other owner shares the row "Overig corporatiebezit", a
