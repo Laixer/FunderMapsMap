@@ -61,6 +61,9 @@ pnpm build      # type check + production build into dist/
   organisation in the Studio's Beheer, sent with `/api/user/me`), with a mail and a phone link; without one, the general
   address (`VITE_CONTACT_EMAIL`). The map has no "organisation you are working in": someone in several organisations
   with different account holders sees each, with the organisation it is for (`src/api/contacts.ts`).
+- **From a risk to its source:** under "Waarom deze risico-indicatie?" a letter that was read from the building's own
+  report gets a button to that report, and one that rests on herstel a button to the herstel (`behind` in
+  `src/panel/explanation.ts`). The API names the report; the panel only links to a record it shows anyway.
 - **Building panel** (`src/panel/`): for a logged-in user, everything the earlier map app shows for a building, from
   the API's customer part: key facts, Pand, Locatie, Fundering, Funderingsrisico, Onderzoek and Herstel (with their
   samples and documents), Incidenten, the statistics of the neighbourhood (Chart.js, loaded with the dialog) and the

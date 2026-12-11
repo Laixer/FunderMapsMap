@@ -31,20 +31,35 @@ const GATE_LINE: Record<string, string> = {
   fo_leading: 'Een recent funderingsonderzoek gaat voor op de QuickScan.',
 };
 
+/** the record of the building a letter rests on: the report the model read it from, or the building's herstel */
+export type Behind = { kind: 'inquiry'; id: number } | { kind: 'recovery' };
+
 export interface Explanation {
   /** a QuickScan or a recent foundation report took the lead; null when neither plays */
   gate: string | null;
   /** per risk, the sentence */
   why: Partial<Record<RiskKey, string>>;
+  /**
+   * per risk, the record behind the letter, where the model names one (FunderMapsStudio #168): the report it took as
+   * leading for a letter read from the building's own report, the herstel for a letter that rests on herstel. None
+   * for a QuickScan (the model does not record which one), the bouwblok, the model's estimate or the build year.
+   */
+  behind: Partial<Record<RiskKey, Behind>>;
 }
 
 /** null when the analysis carries no explanation (an API before it, or a model that recorded no sources) */
 export function explanationOf(analysis: Row | null): Explanation | null {
-  const e = analysis?.explanation as { quickscanGate?: string | null; risks?: { key?: string; source?: string | null }[] } | null | undefined;
+  const e = analysis?.explanation as { quickscanGate?: string | null; leading?: { id?: unknown } | null; risks?: { key?: string; source?: string | null }[] } | null | undefined;
   if (!e || !Array.isArray(e.risks)) return null;
+  const leading = typeof e.leading?.id === 'number' && Number.isSafeInteger(e.leading.id) ? e.leading.id : null;
   const why: Explanation['why'] = {};
+  const behind: Explanation['behind'] = {};
   for (const r of e.risks) {
-    if (r.key === 'drystandRisk' || r.key === 'dewateringDepthRisk' || r.key === 'bioInfectionRisk' || r.key === 'unclassifiedRisk') why[r.key] = sourceLine(r.key, r.source ?? null);
+    if (r.key === 'drystandRisk' || r.key === 'dewateringDepthRisk' || r.key === 'bioInfectionRisk' || r.key === 'unclassifiedRisk') {
+      why[r.key] = sourceLine(r.key, r.source ?? null);
+      if (r.source === 'research' && leading !== null) behind[r.key] = { kind: 'inquiry', id: leading };
+      else if (r.source === 'herstel') behind[r.key] = { kind: 'recovery' };
+    }
   }
-  return { gate: e.quickscanGate ? GATE_LINE[e.quickscanGate] ?? null : null, why };
+  return { gate: e.quickscanGate ? GATE_LINE[e.quickscanGate] ?? null : null, why, behind };
 }
