@@ -274,7 +274,7 @@ export class MapController {
       ui.noMapsets = true;
       return null;
     }
-    if (route.mapset && m && m.id !== route.mapset && m.slug !== route.mapset) ui.notice = `De kaart “${route.mapset}” is niet gevonden of niet voor u beschikbaar. U ziet “${m.name}”.`;
+    if (route.mapset && m && m.id !== route.mapset && m.slug !== route.mapset) ui.notice = `De kaartbundel “${route.mapset}” is niet gevonden of niet voor u beschikbaar. U ziet “${m.name}”.`;
     const all = m && !own.some((x) => x.id === m.id) ? [m, ...own] : own;
     ui.mapsets = all.map((x) => ({ id: x.id, slug: x.slug, name: x.name }));
     ui.owner = user?.organizations[0]?.name ?? null;
@@ -921,7 +921,7 @@ export class MapController {
     store.set('fm-last-mapset', m.id);
     this.useTileToken(m);
     this.applyFence();
-    document.title = `${m.name} · Funderingskaart`;
+    document.title = `${m.name} · FunderMaps`;
     this.applyTheme(false);
   }
 

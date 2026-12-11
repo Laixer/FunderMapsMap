@@ -73,7 +73,7 @@ const postal = computed(() => {
   return `${p.postal_code.slice(0, 4)} ${p.postal_code.slice(4)} ${p.city ?? ''}`.trim();
 });
 watch(title, (t) => { document.title = `${t} — FunderMaps`; }, { immediate: true });
-onBeforeUnmount(() => { document.title = 'Funderingskaart'; });
+onBeforeUnmount(() => { document.title = 'FunderMaps'; });
 
 const named = (name?: string | null, code?: string | null) => (name ? `${name}${code ? ` (${code})` : ''}` : NO_DATA);
 const locationRows = computed(() => {

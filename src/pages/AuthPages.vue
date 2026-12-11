@@ -153,8 +153,8 @@ onMounted(async () => {
 <template>
   <main class="auth">
     <a class="brand" href="/" aria-label="Naar de kaart">
-      <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 12 5l8 6.5" /><path d="M6.5 10v5.5h11V10" /><path d="M8.5 15.5V20M12 15.5V20M15.5 15.5V20" /></svg></span>
-      Funderingskaart
+      <span class="mark" aria-hidden="true"><img src="/fundermaps-mark.svg" alt="" width="27" height="31" /></span>
+      FunderMaps
     </a>
     <section class="card glass">
       <p v-if="!showForm" class="muted">Laden…</p>
@@ -226,8 +226,8 @@ onMounted(async () => {
 <style scoped>
 .auth { position: absolute; inset: 0; overflow: auto; display: grid; place-content: center; justify-items: center; gap: 18px; padding: 24px 16px; background: var(--page); }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 650; color: var(--ink); text-decoration: none; }
-.mark { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); }
-.mark svg { width: 22px; height: 22px; }
+.mark { width: 36px; height: 36px; display: grid; place-items: center; }
+.mark img { width: 27px; height: 31px; display: block; }
 .card { width: min(440px, calc(100vw - 32px)); padding: 28px; background: var(--surface-strong); }
 form, .account { display: grid; gap: 14px; }
 h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.015em; }
