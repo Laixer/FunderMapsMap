@@ -64,6 +64,8 @@ pnpm build      # type check + production build into dist/
   no panel and no card (see "Who sees what"). The analysis and statistics calls are the billed
   ones, as today. Under each risk the Funderingsrisico view says "Waarom deze risico-indicatie?": what the letter rests
   on, as the model recorded it and the analysis sends it (`explanation`), worded in `src/panel/explanation.ts`.
+  The main view ends with "Funderingsinformatie doorgeven": the melden form in a new tab, with this building filled
+  in and the form's tag for a visit from the map (`meldenLink` in `src/panel/data.ts`, `VITE_MELDEN_URL`).
 - **A user's own mapsets:** with a login the organisation's mapsets come from `/api/mapset`; a picker in the panel
   switches between them, and an address without a mapset opens the one looked at last. "Filter op eigendom" keeps only
   the buildings whose owner in our tiles is the user's organisation.

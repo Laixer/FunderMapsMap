@@ -3,7 +3,7 @@
 // billed ones, exactly as in the current map app.
 import { reactive } from 'vue';
 import { api } from '@/api/client';
-import { API } from '@/config';
+import { API, MELDEN } from '@/config';
 import type { Row } from './fields';
 
 export interface Place {
@@ -79,6 +79,12 @@ export async function documentLink(kind: 'inquiry' | 'recovery', id: unknown): P
 }
 
 /** the PDF report of a building, made by the API (takes about ten seconds) */
+/**
+ * The melden form with this building filled in. `source=map` is the form's own tag for where a visit came from, so a
+ * melding that started here can be told apart; it says nothing about who the visitor is.
+ */
+export const meldenLink = (pand: string) => `${MELDEN}/form/NL.IMBAG.PAND.${encodeURIComponent(pand)}?source=map`;
+
 export async function pdfReport(pand: string): Promise<Blob> {
   const res = await fetch(`${API}/api/pdf/NL.IMBAG.PAND.${pand}`, { method: 'POST', credentials: 'include' });
   if (!res.ok) throw new Error(`pdf ${res.status}`);

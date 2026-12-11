@@ -5,7 +5,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import type { UiState } from '@/map/controller';
 import { parseRoute, writeRoute } from '@/map/route';
-import { addressLabel, documentLink, loadPanel, pdfReport, save, type PanelData } from './data';
+import { addressLabel, documentLink, loadPanel, meldenLink, pdfReport, save, type PanelData } from './data';
 import { explanationOf } from './explanation';
 import { NO_DATA, RECOVERY_SAMPLE_FIELDS, SAMPLE_GROUPS, enumLabel, raw, rows, show, type Row } from './fields';
 import StatisticsDialog from './StatisticsDialog.vue';
@@ -223,6 +223,8 @@ const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : 
           <button class="way" :disabled="!data.inquiries.length" @click="go('inquiry')">Bekijk onderzoeksinformatie<small>{{ data.reportsReady ? (data.inquiries.length ? count(data.inquiries.length, 'onderzoek', 'onderzoeken') : 'geen') : 'laden…' }}</small></button>
           <button class="way" :disabled="!data.recoveries.length" @click="go('recovery')">Bekijk herstelinformatie<small>{{ data.reportsReady ? (data.recoveries.length ? count(data.recoveries.length, 'herstel', 'herstellen') : 'geen') : 'laden…' }}</small></button>
           <button class="way" :disabled="!data.incidents.length" @click="go('incidents')">Bekijk incidenten<small>{{ data.reportsReady ? (data.incidents.length ? count(data.incidents.length, 'melding', 'meldingen') : 'geen') : 'laden…' }}</small></button>
+          <p class="section">Weet u meer over dit pand?</p>
+          <a class="way" :href="meldenLink(pand)" target="_blank" rel="noopener" data-melden-link>Funderingsinformatie doorgeven</a>
         </nav>
       </template>
 
@@ -349,7 +351,9 @@ nav { display: grid; gap: 4px; }
 .way { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border: 1px solid var(--line); background: transparent; border-radius: 10px; padding: 9px 12px; font-size: 13.5px; cursor: pointer; color: var(--ink); }
 .way::after { content: "›" / ""; color: var(--muted); font-size: 16px; line-height: 1; }
 .way small { margin-left: auto; color: var(--muted); font-size: 12px; }
-.way:hover:enabled { background: var(--raise); }
+.way:hover:enabled, a.way:hover { background: var(--raise); }
+a.way { text-decoration: none; box-sizing: border-box; }
+a.way::after { content: "↗" / ""; font-size: 13px; }
 .way:disabled { cursor: default; color: var(--muted); }
 .way:disabled::after { content: ""; }
 .back { display: flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; justify-self: start; }

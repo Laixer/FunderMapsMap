@@ -17,6 +17,8 @@ interface ImportMetaEnv {
   readonly VITE_LOGIN_HOST?: string;
   /** BGT OGC API Features base (the trees) */
   readonly VITE_BGT_URL?: string;
+  /** the melden form's site, e.g. https://melden.fundermaps.com */
+  readonly VITE_MELDEN_URL?: string;
   readonly VITE_GIT_COMMIT_HASH?: string;
 }
 
