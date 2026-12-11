@@ -30,6 +30,11 @@ for f in sorted(layers_dir.glob('*.json')):
     else:
         areas[layer['id']] = {k: v for k, v in layer.items() if k != 'metadata'}
 legends = {k: v for k, v in json.loads(legends_file.read_text()).items() if k not in RETIRED}
+# legend rows this map words differently from the database rows: the research types by their current names
+RENAMED_ROWS = {'inquiry-type': {'QuickScan': 'Verkennend Funderingsonderzoek (vervallen)', 'Gevelscan': 'Verkennend Funderingsonderzoek'}}
+for layer, names in RENAMED_ROWS.items():
+    for field in legends.get(layer, {}).get('fields', []):
+        field['name'] = names.get(field['name'], field['name'])
 
 (root / 'src/engine/rules.json').write_text(json.dumps(rules, indent=1, ensure_ascii=False) + '\n')
 (root / 'src/engine/legends.json').write_text(json.dumps(legends, indent=1, ensure_ascii=False) + '\n')

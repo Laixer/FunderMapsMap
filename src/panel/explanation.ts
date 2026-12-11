@@ -14,7 +14,7 @@ const MODEL_INPUTS: Partial<Record<RiskKey, string>> = {
 
 function sourceLine(key: RiskKey, source: string | null): string {
   switch (source) {
-    case 'quickscan': return 'Overgenomen uit de QuickScan van dit pand.';
+    case 'quickscan': return 'Overgenomen uit het Verkennend Funderingsonderzoek van dit pand.';
     case 'research': return 'Uit onderzoek aan dit pand zelf.';
     case 'herstel': return 'Dit pand heeft funderingsherstel.';
     case 'cluster': return 'Uit onderzoek of herstel in hetzelfde bouwblok.';
@@ -26,9 +26,9 @@ function sourceLine(key: RiskKey, source: string | null): string {
 }
 
 const GATE_LINE: Record<string, string> = {
-  qs_valid: 'Er is een geldige QuickScan: die gaat voor op de schatting van het model.',
-  qs_expired: 'De QuickScan van dit pand is verlopen en telt niet meer mee.',
-  fo_leading: 'Een recent funderingsonderzoek gaat voor op de QuickScan.',
+  qs_valid: 'Er is een geldig Verkennend Funderingsonderzoek: dat gaat voor op de schatting van het model.',
+  qs_expired: 'Het Verkennend Funderingsonderzoek van dit pand is verlopen en telt niet meer mee.',
+  fo_leading: 'Een recent funderingsonderzoek gaat voor op het Verkennend Funderingsonderzoek.',
 };
 
 /** the record of the building a letter rests on: the report the model read it from, or the building's herstel */

@@ -21,6 +21,11 @@ for f in sorted((src / "datastructures/enums").glob("E*.ts")):
         if pairs:
             enums[name[1:]] = {snake(k): label for k, _, label in pairs}
 
+# texts this map words differently from the earlier map app: the research types by their current names
+RENAMED = {"InquiryType": {"quickscan": "Verkennend Funderingsonderzoek", "facade_scan": "Verkennend Funderingsonderzoek"}}
+for enum, labels in RENAMED.items():
+    enums.setdefault(enum, {}).update(labels)
+
 fields = {}
 text = (src / "datastructures/fieldLabels.ts").read_text()
 for name, body in re.findall(r"export const (\w+)FieldLabels\s*=\s*<Record<string, string>>\s*\{([^}]*)\}", text):

@@ -68,8 +68,9 @@ pnpm build      # type check + production build into dist/
   the API's customer part: key facts, Pand, Locatie, Fundering, Funderingsrisico, Onderzoek and Herstel (with their
   samples and documents), Incidenten, the statistics of the neighbourhood (Chart.js, loaded with the dialog) and the
   PDF report. The view is in the address (`…/building/<pand>/<panel>`). Labels and enum texts are frozen from the
-  earlier map app (`tools/freeze-labels.py` → `src/panel/labels.json`); enum values are matched by name. A guest gets
-  no panel and no card (see "Who sees what"). The analysis and statistics calls are the billed
+  earlier map app (`tools/freeze-labels.py` → `src/panel/labels.json`); enum values are matched by name. The research
+  types carry their current names, here and in the frozen legend (`RENAMED`, `RENAMED_ROWS` in the freeze tools). A guest
+  gets no panel and no card (see "Who sees what"). The analysis and statistics calls are the billed
   ones, as today. Under each risk the Funderingsrisico view says "Waarom deze risico-indicatie?": what the letter rests
   on, as the model recorded it and the analysis sends it (`explanation`), worded in `src/panel/explanation.ts`.
   The main view ends with "Funderingsinformatie doorgeven": the melden form in a new tab, with this building filled
