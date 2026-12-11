@@ -66,8 +66,13 @@ export const THEMES: Theme[] = [
   { id: 'enforcement-term', group: 'Rapportage', name: 'Handhavingstermijn', layers: ['enforcement-term'] },
   { id: 'monitoring', group: 'Rapportage', name: 'Monitoring', layers: ['monitoring'] },
   { id: 'contractor', group: 'Rapportage', name: 'Uitvoerder', layers: ['contractor'] },
-  // Gevelscan (Verkennend Funderingsonderzoek, facade_scan tiles). skewed-parallel reads skewed_perpendicular_facade and
-  // the other way round, exactly as in the current map app (its legends: Loodmeting / Lintvoegmeting) — question open.
+  // Gevelscan (Verkennend Funderingsonderzoek, facade_scan tiles). The two skew layers carry ids that are crossed
+  // against the columns they draw, as in the earlier map app and in the database's layer list:
+  //   'skewed-parallel'       draws skewed_perpendicular_facade, the loodmeting      -> named "Loodmeting"
+  //   'skewed-perpendicular'  draws skewed_parallel_facade, the lintvoegmeting       -> named "Lintvoegmeting"
+  // So each name says what its layer draws, the same way the building panel, the Studio's form and the PDF report
+  // name the two measurements (skewed_parallel = lintvoegmeting, skewed_perpendicular = loodmeting). Only the ids are
+  // the wrong way round, and they stay: mapsets list their layers by id.
   { id: 'facade-risk-established', group: 'Gevelscan', name: 'Risico', layers: ['facade-risk-established'] },
   { id: 'facade-risk', group: 'Gevelscan', name: 'Risico pand (model)', layers: ['facade-risk'] },
   { id: 'facade-type', group: 'Gevelscan', name: 'Scheuren', layers: ['facade-type'] },
