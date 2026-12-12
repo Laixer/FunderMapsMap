@@ -3,6 +3,7 @@
 // key facts and the ways on, and one view per subject (Pand, Locatie, Fundering, Funderingsrisico, Onderzoek, Herstel,
 // Incidenten); the subject is in the address (/map/<mapset>/building/<pand>/<panel>).
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { copyText } from '@/ui/toast';
 import type { UiState } from '@/map/controller';
 import { parseRoute, writeRoute } from '@/map/route';
 import { addressLabel, documentLink, loadPanel, meldenLink, pdfReport, save, type PanelData } from './data';
@@ -14,6 +15,8 @@ import StatisticsDialog from './StatisticsDialog.vue';
 
 const props = defineProps<{ pand: string; info: NonNullable<UiState['info']> }>();
 const emit = defineEmits<{ close: [] }>();
+// the address of this page as it stands (the building and where the map looks), for "Link kopiëren"
+const pageUrl = () => location.href;
 
 const VIEWS = ['building', 'location', 'foundation', 'foundation-risk', 'inquiry', 'recovery', 'incidents'] as const;
 type View = 'main' | (typeof VIEWS)[number];
@@ -229,6 +232,7 @@ const ICON = {
   back: 'M15 6l-6 6 6 6',
   next: 'M9 6l6 6-6 6',
   close: 'M6 6l12 12M18 6 6 18',
+  link: 'M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11.5 4.43M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07l1.33-1.33',
 } as const;
 </script>
 
@@ -241,9 +245,14 @@ const ICON = {
         <p class="sub">{{ postal }}</p>
         <p class="pand" title="BAG Pand ID">{{ pand }}</p>
       </div>
-      <button class="icon" aria-label="Sluiten" @click="$emit('close')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path :d="ICON.close" /></svg>
-      </button>
+      <div class="head-actions">
+        <button class="icon" aria-label="Link naar dit pand kopiëren" title="Link kopiëren" @click="copyText(pageUrl(), 'Link naar dit pand gekopieerd')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.link" /></svg>
+        </button>
+        <button class="icon" aria-label="Sluiten" @click="$emit('close')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path :d="ICON.close" /></svg>
+        </button>
+      </div>
     </header>
 
     <div v-if="!data?.ready" class="body" aria-busy="true">
@@ -399,6 +408,7 @@ const ICON = {
 .bp-leave-active { transition: opacity var(--fast) ease-in, transform var(--fast) ease-in; }
 .bp-enter-from, .bp-leave-to { opacity: 0; transform: translateX(16px); }
 .bp > header { display: flex; align-items: start; gap: 8px; padding: 16px 12px 14px 16px; border-bottom: 1px solid var(--line); }
+.head-actions { display: flex; gap: 2px; flex: none; }
 .bp > header > div { flex: 1; min-width: 0; }
 .eyebrow { margin: 0 0 4px; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); min-height: 1em; }
 h2 { margin: 0; font-size: 20px; font-weight: 680; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }

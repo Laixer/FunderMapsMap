@@ -70,7 +70,7 @@ export interface UiState {
   notice: string;
   /** a logged-in user whose organisation has no map: nothing to show but that, and the way out */
   noMapsets: boolean;
-  legend: { title: string; total: string; note: string; sections: { title: string; rows: LegendRowView[] }[]; message: string; anyOff: boolean };
+  legend: { title: string; total: string; note: string; sections: { title: string; rows: LegendRowView[] }[]; message: string; anyOff: boolean; /** the row under the pointer, by its key */ focus: number | null };
   /** `quiet`: nothing is loading and the line only counts what is drawn: shown with ?debug, otherwise left out */
   status: { text: string; busy: boolean; quiet: boolean };
   /** `valueNone`: the building has no class in the active layer (not in it, outside the area, no data) */
@@ -90,7 +90,7 @@ export function initialUi(): UiState {
     // building outlines: off (Yorick 2026-10-22: "remove the outline on the 3d buildings, its convoluted"); the selected
     // and hovered building keep theirs
     lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', notice: '', noMapsets: false,
-    legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false },
+    legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
     status: { text: 'Laden…', busy: true, quiet: false },
     tooltip: null, info: null,
   };
@@ -243,6 +243,9 @@ export class MapController {
    * rows that are on stand out. Kept per mapset and layer; a change of either starts with every row on.
    */
   private offRows = new Set<number>();
+  /** the legend row under the pointer: while set, only its buildings keep their colour */
+  private soloRow: number | null = null;
+  private soloTimer = 0;
   private offFor = '';
 
   /**
@@ -660,7 +663,7 @@ export class MapController {
     for (let i = 0; i < n; i++) {
       const b = entry.featureBuilding![i];
       let c = b >= 0 ? neutral.noData : neutral.context;
-      if (b >= 0 && this.result && this.result.colors[b] !== NONE && !this.offRows.has(this.result.rows[b])) c = this.result.colors[b];
+      if (b >= 0 && this.result && this.result.colors[b] !== NONE && !this.offRows.has(this.result.rows[b]) && (this.soloRow === null || this.result.rows[b] === this.soloRow)) c = this.result.colors[b];
       out[i * 4] = c >> 16;
       out[i * 4 + 1] = (c >> 8) & 255;
       out[i * 4 + 2] = c & 255;
@@ -692,7 +695,7 @@ export class MapController {
     // its rule, renderFlat below draws the 2D layers with the new one (it draws them again on every call).
     if (this.theme.layers.includes('owner')) updateOwners(this.data.buildings);
     const shown = `${this.mapset?.id ?? 'all'}:${this.theme.id}`;
-    if (shown !== this.offFor) { this.offFor = shown; this.offRows.clear(); }
+    if (shown !== this.offFor) { this.offFor = shown; this.offRows.clear(); this.soloRow = null; this.ui.legend.focus = null; }
     // an area theme colours no buildings (they stay neutral) and draws its layer on the ground
     this.result = this.data.buildings.length && !this.theme.area ? evaluateTheme(this.theme, this.data.buildings, this.ui.palette) : null;
     this.renderLayers();
@@ -799,7 +802,7 @@ export class MapController {
     // drawn on their own tiles, so the grey cannot exclude their buildings: there the coloured blocks sit just above it.
     // A legend row that is switched off: its buildings are not drawn by the layer whose row it is, nor by the layers
     // under it (in 3D the first layer that draws a building decides, and there it turns grey).
-    const offs = offExpressions(this.theme, this.offRows, this.ui.palette);
+    const offs = offExpressions(this.theme, this.rowsOff(), this.ui.palette);
     const offAbove: unknown[] = [];
     const styles = this.theme.layers.map((rule) => {
       const style = layerStyle(rule, this.ui.palette);
@@ -1164,6 +1167,34 @@ export class MapController {
     if (!this.offRows.size) return;
     this.offRows.clear();
     this.applyRows();
+  }
+
+  /**
+   * A legend row under the pointer (null: none): only its buildings keep their colour, so the eye finds them on the map.
+   * After a short wait, so sliding over the rows does not repaint the view for each one. A row that is switched off has
+   * nothing to show.
+   */
+  focusRow(key: number | null) {
+    window.clearTimeout(this.soloTimer);
+    const next = key !== null && this.offRows.has(key) ? null : key;
+    if (next === this.soloRow) return;
+    this.soloTimer = window.setTimeout(() => {
+      this.soloRow = next;
+      this.ui.legend.focus = next;
+      this.repaintAll(true);
+      this.renderFlat();
+    }, next === null ? 60 : 140);
+  }
+
+  /** the row under the pointer, for a check */
+  get focusedRow(): number | null { return this.soloRow; }
+
+  /** the rows that draw as "not in this layer": the ones switched off and, with a row under the pointer, every other row */
+  private rowsOff(): Set<number> {
+    if (this.soloRow === null || !this.result) return this.offRows;
+    const off = new Set<number>(this.offRows);
+    this.result.sections.forEach((s, si) => s.rows.forEach((_, k) => { if (si * 256 + k !== this.soloRow) off.add(si * 256 + k); }));
+    return off;
   }
 
   private applyRows() {
