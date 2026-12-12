@@ -1206,6 +1206,8 @@ export class MapController {
   toggleRow(key: number) {
     if (this.offRows.has(key)) this.offRows.delete(key);
     else this.offRows.add(key);
+    // a row that goes off under the pointer no longer has anything to show: its focus goes with it
+    if (this.soloRow === key && this.offRows.has(key)) { window.clearTimeout(this.soloTimer); this.soloRow = null; this.ui.legend.focus = null; }
     this.applyRows();
   }
 

@@ -35,7 +35,8 @@ export function startOrbit(map: MapLibreMap, center: [number, number], seconds =
   }
   if (reduced) { queueMicrotask(() => end(false)); return { stop: () => end(false), get running() { return running; } }; }
   for (const name of STOP_ON) map.on(name, byVisitor);
-  window.addEventListener('keydown', onKey);
+  // a tick later: the key that asked for this ("R") is still on its way to the window, and must not stop it
+  window.setTimeout(() => { if (running) window.addEventListener('keydown', onKey); }, 0);
   frame = requestAnimationFrame(step);
   return { stop: () => end(false), get running() { return running; } };
 }
