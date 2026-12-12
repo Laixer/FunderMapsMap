@@ -402,9 +402,9 @@ h2 { margin: 0; font-size: 20px; font-weight: 680; letter-spacing: -0.02em; line
 .pand { margin: 6px 0 0; font: 400 11.5px var(--mono); letter-spacing: .02em; color: var(--muted); }
 /* rows as tall as what is in them: a part that clips itself (a list, a clamped note) is not squeezed when the body scrolls */
 .body { overflow: auto; padding: 16px; display: grid; gap: 12px; grid-auto-rows: max-content; align-content: start; scrollbar-width: thin; }
-/* another view of the building: it comes in, quietly */
+/* another view of the building: it comes in, quietly. Never from nothing: on a slow frame the view is there to read */
 .view { animation: view var(--slow) var(--ease); }
-@keyframes view { from { opacity: 0; transform: translateY(6px); } }
+@keyframes view { from { opacity: 0.5; transform: translateY(6px); } }
 h3 { margin: 0; font-size: 17px; font-weight: 680; letter-spacing: -0.015em; }
 h2:focus, h3:focus { outline: none; }
 h4 { margin: 0; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
