@@ -19,7 +19,7 @@ import * as L from '@/engine/labels';
 import { BuildingData, type Props } from '@/data/building-data';
 import { TreeData } from '@/data/trees';
 import { bagId, buildingInfo, type BuildingInfo } from '@/search/search';
-import { fenceExpression, fenceTest, listMapsets, loadMapset, renewMapset, type Mapset } from '@/map/mapsets';
+import { fenceExpression, fenceTest, findMapset, listMapsets, loadMapset, namesMapset, renewMapset, type Mapset } from '@/map/mapsets';
 import { loadPosition, savePosition, type Position } from '@/map/position';
 import { loadSession, toLogin } from '@/api/session';
 import { parseRoute, writeRoute, type Route } from '@/map/route';
@@ -264,7 +264,7 @@ export class MapController {
     const user = await loadSession();
     const own = user ? await listMapsets(AbortSignal.timeout(8000)).catch(() => [] as Mapset[]) : [];
     const open = async (idOrSlug: string): Promise<Mapset | null> =>
-      own.find((x) => x.id === idOrSlug || x.slug === idOrSlug) ?? (await loadMapset(idOrSlug, !!user, AbortSignal.timeout(8000)).catch(() => null));
+      findMapset(own, idOrSlug) ?? (await loadMapset(idOrSlug, !!user, AbortSignal.timeout(8000)).catch(() => null));
     const mapset = (async (): Promise<Mapset | null> => {
       // The one in the address; else the one looked at last; else a user's first. "Last" is this map's own note of it,
       // and for someone coming from the current map that app's two notes, a public one first as it does. A guest has
@@ -285,7 +285,7 @@ export class MapController {
       ui.noMapsets = true;
       return null;
     }
-    if (route.mapset && m && m.id !== route.mapset && m.slug !== route.mapset) ui.notice = `De kaartbundel “${route.mapset}” is niet gevonden of niet voor u beschikbaar. U ziet “${m.name}”.`;
+    if (route.mapset && m && !namesMapset(m, route.mapset)) ui.notice = `De kaartbundel “${route.mapset}” is niet gevonden of niet voor u beschikbaar. U ziet “${m.name}”.`;
     const all = m && !own.some((x) => x.id === m.id) ? [m, ...own] : own;
     ui.mapsets = all.map((x) => ({ id: x.id, slug: x.slug, name: x.name }));
     ui.owner = user?.organizations[0]?.name ?? null;
@@ -1013,7 +1013,7 @@ export class MapController {
    * while and lost the eye's place: two mapsets could not be compared.) Back returns to the previous one.
    */
   openMapset(slug: string) {
-    const m = this.mapsets.find((x) => x.slug === slug || x.id === slug);
+    const m = findMapset(this.mapsets, slug);
     // not one we hold: its own page decides whether it opens
     if (!m) { location.assign(`/map/${encodeURIComponent(slug)}`); return; }
     if (m.id === this.mapset?.id) return;
@@ -1039,8 +1039,8 @@ export class MapController {
   /** Back or Forward: open or close the building the address names */
   private followRoute(r: Route) {
     // across a change of mapset: the same switch in place, or that mapset's own page when it is not one we hold
-    if (r.mapset && this.mapset && r.mapset !== this.mapset.slug && r.mapset !== this.mapset.id) {
-      const m = this.mapsets.find((x) => x.slug === r.mapset || x.id === r.mapset);
+    if (r.mapset && this.mapset && !namesMapset(this.mapset, r.mapset)) {
+      const m = findMapset(this.mapsets, r.mapset);
       if (!m) { location.reload(); return; }
       this.setMapset(m);
       this.route = { ...this.route, mapset: m.slug };
