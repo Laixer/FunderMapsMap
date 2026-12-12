@@ -9,6 +9,9 @@ import AccountDialog from './AccountDialog.vue';
 const props = defineProps<{ ui: UiState; ctl: MapController }>();
 const collapsed = ref(matchMedia('(max-width: 640px)').matches);
 const toggle = () => { collapsed.value = !collapsed.value; };
+// a legend row under the pointer shows only its buildings on the map; not on a touch screen, where a tap is the switch
+const canHover = matchMedia('(hover: hover)').matches;
+const focusRow = (key: number | null) => { if (canHover) props.ctl.focusRow(key); };
 const dialog = ref<'profile' | 'password' | null>(null);
 // The mapsets under "Kaartbundel": one with a short name is a tab, three to a row; one whose name does not fit a tab (a
 // candidate model, "Kandidaat funderingstype 2026.2") is in a select under them. A long name as a tab took most of a
@@ -92,9 +95,9 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
         <template v-for="(s, i) in ui.legend.sections" :key="i">
           <div v-if="s.title" class="section" :class="{ rule: !s.title.trim() }">{{ s.title }}</div>
           <!-- a row of the layer is a switch: off, its buildings are no longer coloured, so the rows left on stand out -->
-          <component :is="r.key === null ? 'div' : 'button'" v-for="r in s.rows" :key="r.name" class="row" :class="{ empty: r.empty, off: r.off }"
+          <component :is="r.key === null ? 'div' : 'button'" v-for="r in s.rows" :key="r.name" class="row" :class="{ empty: r.empty, off: r.off, focus: r.key !== null && ui.legend.focus === r.key }"
             v-bind="r.key === null ? {} : { type: 'button', 'aria-pressed': !r.off, title: r.off ? 'Weer tonen op de kaart' : 'Verbergen op de kaart' }"
-            @click="r.key !== null && ctl.toggleRow(r.key)">
+            @click="r.key !== null && ctl.toggleRow(r.key)" @mouseenter="r.key !== null && focusRow(r.key)" @mouseleave="focusRow(null)">
             <span class="sw" :style="{ background: r.color }"></span><span class="name">{{ r.name }}</span><span class="count">{{ r.count }}</span>
             <span class="bar"><i :style="{ width: r.width + '%', background: r.color }"></i></span>
           </component>
@@ -206,6 +209,7 @@ h1 { margin: 0; font-size: 16px; font-weight: 680; letter-spacing: -0.015em; lin
 .row { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; margin: 0 -8px; padding: 4px 8px 5px; font-size: 13.5px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 button.row { width: calc(100% + 16px); border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; transition: background var(--fast) ease-out; }
 button.row:hover { background: var(--raise); }
+button.row.focus { background: var(--accent-soft); }
 .row .sw { width: 12px; height: 12px; border-radius: 4px; transition: background var(--fast) ease-out; }
 .row .name { overflow-wrap: anywhere; }
 .row .count { color: var(--ink-2); font-size: 12.5px; font-weight: 500; text-align: right; }
