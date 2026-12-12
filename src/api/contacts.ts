@@ -14,6 +14,8 @@ export interface Contact {
   picture: string | null;
   /** the organisations this contact is for; only filled when the user has more than one contact */
   organizations: string[];
+  /** this is the user looking at it (a contact person for meldingen can be) */
+  self?: boolean;
 }
 
 /**
@@ -29,6 +31,31 @@ export function phoneLink(digits: string | null): Contact['phone'] {
   }
   if (d.startsWith('00')) return { href: `tel:+${d.slice(2)}`, label: `+${d.slice(2)}` };
   return { href: `tel:${d}`, label: d.startsWith('06') && d.length === 10 ? `06 ${d.slice(2)}` : d };
+}
+
+/**
+ * The contact persons for meldingen of a user's organisations (FunderMapsStudio #166), one per person: the member of
+ * each organisation that meldingen about buildings in its area are meant for. Set per organisation in the Studio's
+ * Beheer. None set: an empty list, and nothing is shown (there is no general address to fall back on).
+ */
+export function intakeContactsOf(user: User): Contact[] {
+  const byKey = new Map<string, Contact>();
+  for (const o of user.organizations) {
+    const h = o.intakeContact;
+    if (!h) continue;
+    const key = h.email.toLowerCase();
+    let c = byKey.get(key);
+    if (!c) {
+      c = { person: true, name: h.name || h.email, jobTitle: h.jobTitle, email: h.email, phone: phoneLink(h.phoneNumber),
+        picture: h.picture && /^https:\/\//.test(h.picture) ? h.picture : null, organizations: [], self: key === user.email.toLowerCase() };
+      byKey.set(key, c);
+    }
+    c.organizations.push(o.name);
+  }
+  const list = [...byKey.values()];
+  // one organisation in all: no need to say which one it is for
+  if (user.organizations.length === 1 && list.length === 1) list[0]!.organizations = [];
+  return list;
 }
 
 /**
