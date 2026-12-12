@@ -112,3 +112,19 @@ export function fenceExpression(fence: Fence | null): unknown[] | null {
     ['any', ['!', ['has', prop]], ['in', ['get', prop], ['literal', fence[level]]]]);
   return ['any', ...parts];
 }
+
+/**
+ * A mapset that was renamed keeps its old address: its slug is its name in lower case, so the address changes with the
+ * name. /map/<old slug> opens the renamed one and the address bar then shows the new slug (Laixer/FunderMapsStudio#219:
+ * QuickScan became VFO). Only when no mapset carries the old slug itself, so nothing changes before the rename.
+ */
+export const RENAMED_SLUGS: Record<string, string> = { quickscan: 'vfo' };
+/** Whether an address part (an id, a slug, or a slug from before a rename) names this mapset. */
+export function namesMapset(m: { id: string; slug: string }, idOrSlug: string): boolean {
+  return m.id === idOrSlug || m.slug === idOrSlug || RENAMED_SLUGS[idOrSlug] === m.slug;
+}
+/** The mapset an address part names: its own id or slug first, else the one that had that slug before it was renamed. */
+export function findMapset<T extends { id: string; slug: string }>(list: T[], idOrSlug: string): T | undefined {
+  const renamed = RENAMED_SLUGS[idOrSlug];
+  return list.find((x) => x.id === idOrSlug || x.slug === idOrSlug) ?? (renamed ? list.find((x) => x.slug === renamed) : undefined);
+}
