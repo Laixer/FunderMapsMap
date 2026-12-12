@@ -253,6 +253,8 @@ export class MapController {
   private soloRow: number | null = null;
   private soloTimer = 0;
   private orbit: Orbit | null = null;
+  /** an orbit that waits for the camera to tilt first */
+  private orbitStart: (() => void) | null = null;
   private offFor = '';
 
   /**
@@ -911,7 +913,7 @@ export class MapController {
       this.flatSelected = null;
       if (this.map.getLayer('fm-flat-selected')) this.map.setFilter('fm-flat-selected', ['==', ['get', 'building_id'], '']);
     }
-    this.orbit?.stop();
+    this.stopOrbit();
     this.selected = hit;
     this.layer?.setSelected(hit?.view ?? null, hit?.feature ?? -1);
     this.renderRing();
@@ -950,16 +952,23 @@ export class MapController {
    * chosen), and stops when the visitor touches the map, chooses something, or asks again.
    */
   toggleOrbit() {
-    if (this.orbit) { this.orbit.stop(); return; }
-    if (this.ui.orbiting) return;   // on its way to the start
+    if (this.ui.orbiting) { this.stopOrbit(); return; }
     const s = this.layer?.selection;
     const c: [number, number] = s ? this.layer!.toLngLat(s.x, s.y) : [this.map.getCenter().lng, this.map.getCenter().lat];
     this.ui.orbiting = true;
     const begin = () => { this.orbit = startOrbit(this.map, c, 28, () => { this.orbit = null; this.ui.orbiting = false; }); };
     if (!this.wantFlat && !this.flat && this.map.getPitch() < 45) {
+      this.orbitStart = begin;
       this.map.easeTo({ center: c, pitch: 58, duration: 900, essential: true });
-      this.map.once('moveend', begin);
+      this.map.once('moveend', () => { const start = this.orbitStart; this.orbitStart = null; start?.(); });
     } else begin();
+  }
+
+  /** stop circling, also when the camera is still on its way to the start */
+  private stopOrbit() {
+    this.orbitStart = null;
+    if (this.orbit) this.orbit.stop();
+    else this.ui.orbiting = false;
   }
 
   private setHover(hit: Hit | null) {
@@ -1234,7 +1243,7 @@ export class MapController {
     if (this.offRows.has(key)) this.offRows.delete(key);
     else this.offRows.add(key);
     // a row that goes off under the pointer no longer has anything to show: its focus goes with it
-    if (this.soloRow === key && this.offRows.has(key)) { window.clearTimeout(this.soloTimer); this.soloRow = null; this.ui.legend.focus = null; }
+    if (this.offRows.has(key)) { window.clearTimeout(this.soloTimer); if (this.soloRow === key) { this.soloRow = null; this.ui.legend.focus = null; } }
     this.applyRows();
   }
 
@@ -1255,8 +1264,11 @@ export class MapController {
     const next = key !== null && this.offRows.has(key) ? null : key;
     if (next === this.soloRow) return;
     this.soloTimer = window.setTimeout(() => {
-      this.soloRow = next;
-      this.ui.legend.focus = next;
+      // the row may have been switched off in the meantime (a click right after the pointer arrived)
+      const row = next !== null && this.offRows.has(next) ? null : next;
+      if (row === this.soloRow) return;
+      this.soloRow = row;
+      this.ui.legend.focus = row;
       this.repaintAll(true);
       this.renderFlat();
     }, next === null ? 60 : 140);
