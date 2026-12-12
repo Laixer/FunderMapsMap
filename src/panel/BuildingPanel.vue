@@ -13,8 +13,8 @@ import OwnAssessment from './OwnAssessment.vue';
 import { reloadAssessments, saveAssessment } from './data';
 import StatisticsDialog from './StatisticsDialog.vue';
 
-const props = defineProps<{ pand: string; info: NonNullable<UiState['info']> }>();
-const emit = defineEmits<{ close: [] }>();
+const props = defineProps<{ pand: string; info: NonNullable<UiState['info']>; orbiting?: boolean }>();
+const emit = defineEmits<{ close: []; orbit: [] }>();
 // the address of this page as it stands (the building and where the map looks), for "Link kopiëren"
 const pageUrl = () => location.href;
 
@@ -232,6 +232,7 @@ const ICON = {
   back: 'M15 6l-6 6 6 6',
   next: 'M9 6l6 6-6 6',
   close: 'M6 6l12 12M18 6 6 18',
+  orbit: 'M21 12a9 9 0 1 1-2.64-6.36M21 4v5h-5',
   link: 'M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11.5 4.43M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07l1.33-1.33',
 } as const;
 </script>
@@ -246,6 +247,9 @@ const ICON = {
         <p class="pand" title="BAG Pand ID">{{ pand }}</p>
       </div>
       <div class="head-actions">
+        <button class="icon" aria-label="Rondkijken" :aria-pressed="!!orbiting" :title="orbiting ? 'Stoppen met rondkijken' : 'Rondkijken om dit pand'" @click="$emit('orbit')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.orbit" /></svg>
+        </button>
         <button class="icon" aria-label="Link naar dit pand kopiëren" title="Link kopiëren" @click="copyText(pageUrl(), 'Link naar dit pand gekopieerd')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.link" /></svg>
         </button>
@@ -409,6 +413,7 @@ const ICON = {
 .bp-enter-from, .bp-leave-to { opacity: 0; transform: translateX(16px); }
 .bp > header { display: flex; align-items: start; gap: 8px; padding: 16px 12px 14px 16px; border-bottom: 1px solid var(--line); }
 .head-actions { display: flex; gap: 2px; flex: none; }
+.head-actions .icon[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text, var(--accent)); }
 .bp > header > div { flex: 1; min-width: 0; }
 .eyebrow { margin: 0 0 4px; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); min-height: 1em; }
 h2 { margin: 0; font-size: 20px; font-weight: 680; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }

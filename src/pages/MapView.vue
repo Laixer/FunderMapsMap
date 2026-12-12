@@ -20,7 +20,7 @@ const ctl = shallowRef<MapController>();
 const help = ref(false);
 
 // The keys of the page itself (the map has its own for moving, turning and zooming): "/" goes to the search, "?" lists
-// the keys, "L" copies the address of this view. Never while typing, and never with Ctrl, Alt or Cmd held.
+// the keys, "L" copies the address of this view, "R" looks around. Never while typing, and never with Ctrl, Alt or Cmd held.
 function onKey(e: KeyboardEvent) {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape' && help.value) { help.value = false; e.preventDefault(); return; }
@@ -30,6 +30,7 @@ function onKey(e: KeyboardEvent) {
   if (e.key === '/') { e.preventDefault(); document.querySelector<HTMLInputElement>('.search input')?.focus(); }
   else if (e.key === '?') { e.preventDefault(); help.value = true; }
   else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); void copyText(location.href, 'Link naar dit beeld gekopieerd'); }
+  else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); ctl.value?.toggleOrbit(); }
 }
 onMounted(() => document.addEventListener('keydown', onKey));
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
@@ -48,7 +49,7 @@ onMounted(async () => {
   <!-- A user gets the building panel. A guest gets nothing per building (no card, no hover card): the colours and the
        legend of a public map are what is public, and "Inloggen" in the bar leads to the rest. -->
   <Transition name="bp">
-    <BuildingPanel v-if="ui.info && session.user" :pand="ui.info.id.slice(-16)" :info="ui.info" @close="ctl?.select(null)" />
+    <BuildingPanel v-if="ui.info && session.user" :pand="ui.info.id.slice(-16)" :info="ui.info" :orbiting="ui.orbiting" @close="ctl?.select(null)" @orbit="ctl?.toggleOrbit()" />
   </Transition>
   <StatusPill v-if="!ui.noMapsets" :status="ui.status" />
   <ConsentModal v-if="ui.mapset?.consent" :key="ui.mapset.id" :mapset="ui.mapset" />

@@ -23,6 +23,7 @@ import { fenceExpression, fenceTest, findMapset, listMapsets, loadMapset, namesM
 import { loadPosition, savePosition, type Position } from '@/map/position';
 import { loadSession, toLogin } from '@/api/session';
 import { parseRoute, writeRoute, type Route } from '@/map/route';
+import { startOrbit, type Orbit } from '@/map/orbit';
 import { markdown } from '@/lib/markdown';
 import type { LeafTile } from '@/engine/bag3d-tileset';
 import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER } from '@/config';
@@ -73,6 +74,8 @@ export interface UiState {
   legend: { title: string; total: string; note: string; sections: { title: string; rows: LegendRowView[] }[]; message: string; anyOff: boolean; /** the row under the pointer, by its key */ focus: number | null };
   /** `quiet`: nothing is loading and the line only counts what is drawn: shown with ?debug, otherwise left out */
   status: { text: string; busy: boolean; quiet: boolean };
+  /** the camera is circling ("Rondkijken") */
+  orbiting: boolean;
   /** `valueNone`: the building has no class in the active layer (not in it, outside the area, no data) */
   tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean; facts: [string, string][] };
   info: null | {
@@ -91,7 +94,7 @@ export function initialUi(): UiState {
     // and hovered building keep theirs
     lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', notice: '', noMapsets: false,
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
-    status: { text: 'Laden…', busy: true, quiet: false },
+    status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false,
     tooltip: null, info: null,
   };
 }
@@ -246,6 +249,7 @@ export class MapController {
   /** the legend row under the pointer: while set, only its buildings keep their colour */
   private soloRow: number | null = null;
   private soloTimer = 0;
+  private orbit: Orbit | null = null;
   private offFor = '';
 
   /**
@@ -880,12 +884,55 @@ export class MapController {
       this.flatSelected = null;
       if (this.map.getLayer('fm-flat-selected')) this.map.setFilter('fm-flat-selected', ['==', ['get', 'building_id'], '']);
     }
+    this.orbit?.stop();
     this.selected = hit;
     this.layer?.setSelected(hit?.view ?? null, hit?.feature ?? -1);
     this.renderRing();
     this.loadPlace();
     this.renderInfo();
     this.writeSelection();
+    if (hit) this.frameSelection();
+  }
+
+  /**
+   * After a building is chosen: when it sits under a panel or at the edge of the window, the map brings it to the middle
+   * of the part that is free. A building in plain sight stays where it is: the map does not move under the pointer for
+   * nothing. The building panel opens after the choice, so its place is known by rule: on the right for someone who is
+   * logged in, a sheet over the lower part on a phone.
+   */
+  private frameSelection() {
+    const s = this.layer?.selection;
+    if (!s || this.map.isMoving()) return;
+    const at = this.layer!.toLngLat(s.x, s.y);
+    const p = this.map.project(at);
+    const box = this.map.getContainer().getBoundingClientRect();
+    const phone = matchMedia('(max-width: 640px)').matches;
+    const panel = document.querySelector('.panel:not(.collapsed)')?.getBoundingClientRect();
+    const left = !phone && panel && panel.height > box.height / 2 ? panel.right : 0;
+    const right = !phone && this.isUser ? 440 : 0;
+    const top = phone ? 120 : 0;
+    const bottom = phone && this.isUser ? box.height * 0.68 : 0;
+    const free = { x0: left + 32, x1: box.width - right - 32, y0: top + 32, y1: box.height - bottom - 32 };
+    if (free.x1 <= free.x0 || free.y1 <= free.y0) return;
+    if (p.x >= free.x0 && p.x <= free.x1 && p.y >= free.y0 && p.y <= free.y1) return;
+    this.map.easeTo({ center: at, offset: [(free.x0 + free.x1) / 2 - box.width / 2, (free.y0 + free.y1) / 2 - box.height / 2], duration: 700, essential: true });
+  }
+
+  /**
+   * "Rondkijken": the camera circles once around the chosen building (around the middle of the view when none is
+   * chosen), and stops when the visitor touches the map, chooses something, or asks again.
+   */
+  toggleOrbit() {
+    if (this.orbit) { this.orbit.stop(); return; }
+    if (this.ui.orbiting) return;   // on its way to the start
+    const s = this.layer?.selection;
+    const c: [number, number] = s ? this.layer!.toLngLat(s.x, s.y) : [this.map.getCenter().lng, this.map.getCenter().lat];
+    this.ui.orbiting = true;
+    const begin = () => { this.orbit = startOrbit(this.map, c, 28, () => { this.orbit = null; this.ui.orbiting = false; }); };
+    if (!this.wantFlat && !this.flat && this.map.getPitch() < 45) {
+      this.map.easeTo({ center: c, pitch: 58, duration: 900, essential: true });
+      this.map.once('moveend', begin);
+    } else begin();
   }
 
   private setHover(hit: Hit | null) {
