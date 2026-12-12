@@ -57,6 +57,16 @@ export class BuildingData {
     return n;
   }
 
+  /** the zoom of the data tiles */
+  readonly zoom = Z;
+
+  /** the tiles whose buildings are in `buildings`: the area the legend counts (map/count-area.ts) */
+  readyTiles(): { x: number; y: number }[] {
+    const out: { x: number; y: number }[] = [];
+    for (const t of this.tiles.values()) if (t.state === 'ready') out.push({ x: t.x, y: t.y });
+    return out;
+  }
+
   /** load the data tiles covering [west, south, east, north] (plus a margin), nearest to the centre first */
   update(bounds: [number, number, number, number], centre: [number, number]) {
     const [w, s, e, n] = bounds;
