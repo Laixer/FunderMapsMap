@@ -7,16 +7,21 @@ const props = defineProps<{ tip: UiState['tooltip'] }>();
 const el = ref<HTMLElement>();
 const pos = ref({ left: '0px', top: '0px' });
 
-// keep the card on screen: flip to the other side of the pointer near an edge, and before it would lie over the
-// building panel when one is open
+// Keep the card on screen and off the panels. It sits right of the pointer; where that would run off the window or
+// over the open building panel it goes to the left of the pointer, and where that would lie over the layer panel it
+// stays under the pointer, pushed back as far as it has to be.
 watchEffect(() => {
   const t = props.tip;
   if (!t) return;
-  const w = el.value?.offsetWidth ?? 300, h = el.value?.offsetHeight ?? 160;
-  const edge = document.querySelector('aside.bp')?.getBoundingClientRect().left ?? window.innerWidth;
-  const right = t.x < edge ? edge : window.innerWidth;
+  // while the card is hidden it measures nothing: its usual size then
+  const w = el.value?.offsetWidth || 300, h = el.value?.offsetHeight || 240;
+  const building = document.querySelector('aside.bp')?.getBoundingClientRect().left ?? window.innerWidth;
+  const right = (t.x < building ? building : window.innerWidth) - 8;
+  const layers = (document.querySelector('aside.panel')?.getBoundingClientRect().right ?? 0) + 8;
+  let left = t.x + 16;
+  if (left + w > right) left = t.x - w - 16 >= layers ? t.x - w - 16 : Math.max(8, right - w);
   pos.value = {
-    left: `${t.x + 16 + w > right ? Math.max(8, t.x - w - 16) : t.x + 16}px`,
+    left: `${left}px`,
     top: `${t.y + 16 + h > window.innerHeight ? t.y - h - 16 : t.y + 16}px`,
   };
 });
