@@ -355,7 +355,7 @@ export class MapController {
       this.map.addSource('selection', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       this.map.addLayer({
         id: 'selection-ring', type: 'circle', source: 'selection',
-        paint: { 'circle-pitch-alignment': 'map', 'circle-color': '#3E63DD', 'circle-opacity': 0.08, 'circle-stroke-color': '#3E63DD', 'circle-stroke-width': 1.5, 'circle-stroke-opacity': 0.6, 'circle-radius': 0 },
+        paint: { 'circle-pitch-alignment': 'map', 'circle-color': LOOKS[ui.mode].selection, 'circle-opacity': 0.1, 'circle-stroke-color': LOOKS[ui.mode].selection, 'circle-stroke-width': 2, 'circle-stroke-opacity': 0.8, 'circle-radius': 0 },
       }, firstSymbol);
       // the place of the 3D buildings: they are put here once their engine is loaded (addLayer3d)
       this.map.addLayer({ id: SLOT_3D, type: 'background', layout: { visibility: 'none' } }, firstSymbol);
@@ -363,7 +363,7 @@ export class MapController {
       this.map.addSource('fm', { type: 'vector', url: `${TILESERVER}/buildings` });
       this.map.addLayer({
         id: 'fm-flat-selected', type: 'line', source: 'fm', 'source-layer': 'buildings', minzoom: 13,
-        filter: ['==', ['get', 'building_id'], ''], paint: { 'line-color': LOOKS[ui.mode].accent, 'line-width': 3 },
+        filter: ['==', ['get', 'building_id'], ''], paint: { 'line-color': LOOKS[ui.mode].selection, 'line-width': 3 },
       }, firstSymbol);
       // without a GPU the shadow pass costs seconds per frame: start with shadows off there (?shadows=on forces them)
       const forced = new URLSearchParams(location.search).get('shadows');
@@ -918,9 +918,9 @@ export class MapController {
     if (!s) return;
     const px = (zoom: number) => (s.radius + 3) * this.frame.scale * 512 * 2 ** zoom;
     this.map.setPaintProperty('selection-ring', 'circle-radius', ['interpolate', ['exponential', 2], ['zoom'], 10, px(10), 22, px(22)]);
-    const accent = LOOKS[this.ui.mode].accent;
-    this.map.setPaintProperty('selection-ring', 'circle-color', accent);
-    this.map.setPaintProperty('selection-ring', 'circle-stroke-color', accent);
+    const colour = LOOKS[this.ui.mode].selection;
+    this.map.setPaintProperty('selection-ring', 'circle-color', colour);
+    this.map.setPaintProperty('selection-ring', 'circle-stroke-color', colour);
   }
 
   // ---- mapsets and the address ----------------------------------------------------------------------------------------
@@ -1220,7 +1220,7 @@ export class MapController {
     this.renderRing();
     this.renderLegend();
     this.renderFlat();
-    if (this.map.getLayer('fm-flat-selected')) this.map.setPaintProperty('fm-flat-selected', 'line-color', LOOKS[this.ui.mode].accent);
+    if (this.map.getLayer('fm-flat-selected')) this.map.setPaintProperty('fm-flat-selected', 'line-color', LOOKS[this.ui.mode].selection);
   }
 
   // ---- UI state -------------------------------------------------------------------------------------------------------

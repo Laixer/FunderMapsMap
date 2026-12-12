@@ -4,6 +4,12 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 
 export type Mode = 'light' | 'dark';
 
+/**
+ * The selected building on the map (its tint, outline and ring): FunderMaps blue. It is not the accent of the panels
+ * (green), so that a selection never reads as a data colour: green on the map is low risk, recovered, trees.
+ */
+export const SELECTION = '#17A4EA';
+
 export interface Look {
   bg: string; land: string; water: string; waterLabel: string; park: string; wood: string;
   road: string; roadMinor: string; casing: string; rail: string; aeroway: string;
@@ -11,7 +17,7 @@ export interface Look {
   sky: string; horizon: string;
   /** mask outside the city */
   mask: string; maskOpacity: number;
-  accent: string;
+  selection: string;
 }
 
 export const LOOKS: Record<Mode, Look> = {
@@ -21,7 +27,7 @@ export const LOOKS: Record<Mode, Look> = {
     label: '#6A717C', place: '#2B313A', halo: 'rgba(255,255,255,0.92)',
     sky: '#D7E4F1', horizon: '#F3F1EC',
     mask: '#F3F1EC', maskOpacity: 0.55,
-    accent: '#3E63DD',
+    selection: SELECTION,
   },
   dark: {
     bg: '#12161C', land: '#151A21', water: '#0D2234', waterLabel: '#7095B5', park: '#16231D', wood: '#172A20',
@@ -29,7 +35,7 @@ export const LOOKS: Record<Mode, Look> = {
     label: '#8B95A3', place: '#DDE3EA', halo: 'rgba(18,22,28,0.92)',
     sky: '#0A0E14', horizon: '#1A2230',
     mask: '#12161C', maskOpacity: 0.6,
-    accent: '#7C9BFF',
+    selection: SELECTION,
   },
 };
 
