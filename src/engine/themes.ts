@@ -2,7 +2,8 @@
 // per building with MapLibre's own style-spec engine, so every building gets exactly the colour the 2D map draws.
 // Legends are the DB rows (application.mapset_layer.fields, frozen in legends.json). The '2026' palette swaps
 // colours in both, row by row (palette.ts). One layer is not frozen: the ownership layer's rule and legend are made
-// here from the buildings loaded (updateOwners).
+// here from the buildings loaded (updateOwners). One more is written out here instead of frozen: the candidate
+// foundation-type layer, which the old map no longer had when the rules were frozen (CANDIDATE).
 import { expression, featureFilter, latest } from '@maplibre/maplibre-gl-style-spec';
 import RULES from './rules.json';
 import LEGENDS from './legends.json';
@@ -138,8 +139,11 @@ function referenced(expr: unknown, out: Set<string>): Set<string> {
 const compiled = new Map<string, Compiled>();
 const COLOR_SPEC = (latest as any)['paint_fill-extrusion']['fill-extrusion-color'];
 type Legend = { name: string; fields: { name: string; color: string }[] };
-/** a drawing rule as rules.json holds them: filter and colour are MapLibre expressions */
-interface Rule { filter: unknown; color: unknown; source: string; sourceFilter: unknown }
+/**
+ * A drawing rule as rules.json holds them: filter and colour are MapLibre expressions. `sourceColor`: the colour on
+ * the layer's own tiles (the flat map), when those name a field differently from the merged building.
+ */
+interface Rule { filter: unknown; color: unknown; source: string; sourceFilter: unknown; sourceColor?: unknown }
 /** legends of the open mapset (its layer set, at runtime); the frozen DB legends for everything else */
 let runtimeLegends = new Map<string, Legend>();
 /**
@@ -153,7 +157,45 @@ const legendOf = (id: string): Legend => dynamic.get(id)?.legend ?? runtimeLegen
 /** use these legends (a mapset's layer set) over the frozen ones; [] goes back to the frozen ones */
 export function setLegends(layers: { id: string; name: string; fields: { name: string; color: string }[] }[]) {
   runtimeLegends = new Map(layers.filter((l) => l.fields?.length).map((l) => [l.id, { name: l.name, fields: l.fields }]));
+  // the candidate layer keeps its own rows, under the name the mapset gives the layer
+  dynamic.get(CANDIDATE)!.legend.name = layers.find((l) => l.id === CANDIDATE)?.name || CANDIDATE_NAME;
   compiled.clear();
+}
+
+// ---- the candidate foundation-type layer -----------------------------------------------------------------------------
+// The candidate foundation-type model's answer per building (model 2026.2 rc2), for our own staff to look at before it
+// replaces anything. Its tiles are a source for some readers only: the data worker merges them onto the building as
+// candidate_type and candidate_grade when the open mapset's tile token names the source (tile-token.ts), and
+// mapsetThemes offers the layer only then. A colour per type, and its pale shade where the model's own grade is
+// "zwak". The legend has a row for both, so the counts say how much of a type is weak; the mapset's own legend (made
+// for the old map: the four types and one line about the pale shades) is not used.
+export const CANDIDATE = 'foundation-candidate';
+export const CANDIDATE_SOURCE = 'foundation_candidate';
+const CANDIDATE_NAME = 'Kandidaat funderingstype';
+/** foundation type of the model, its name on screen, its colour, its colour when the grade is "zwak" */
+const CANDIDATE_TYPES = [
+  ['wood', 'Houten paal', '#8c3a28', '#c9a79f'],
+  ['wood_charger', 'Houten paal met betonoplanger', '#8f7a2e', '#cdc4a0'],
+  ['concrete', 'Betonnen paal', '#6a6c70', '#b9babc'],
+  ['no_pile', 'Ondiepe fundering', '#ce0015', '#e89aa2'],
+] as const;
+/** layers that draw from a tile source for some readers only, and that source */
+const NAMED_SOURCE: Record<string, string> = { [CANDIDATE]: CANDIDATE_SOURCE };
+{
+  const color = (type: string, grade: string) =>
+    ['match', ['get', type], ...CANDIDATE_TYPES.flatMap(([value, , strong, weak]) => [value, ['match', ['get', grade], 'zwak', weak, strong]]), '#ffffff'];
+  dynamic.set(CANDIDATE, {
+    rule: {
+      // merged onto the building under its own names; on its own tiles every building is one of the model's
+      filter: ['has', 'candidate_type'], color: color('candidate_type', 'candidate_grade'),
+      source: CANDIDATE_SOURCE, sourceFilter: null, sourceColor: color('foundation_type', 'grade'),
+    },
+    legend: {
+      name: CANDIDATE_NAME,
+      fields: CANDIDATE_TYPES.flatMap(([, name, strong, weak]) => [{ name, color: strong }, { name: `${name} (zwak)`, color: weak }]),
+    },
+    strip: CANDIDATE_TYPES.map(([, , strong]) => parseColor(strong)!),
+  });
 }
 
 // ---- the ownership layer ---------------------------------------------------------------------------------------------
@@ -232,13 +274,16 @@ updateOwners([]);
  * The themes of a mapset: one per layer of its layer set, in its order and under its names. Building layers colour the
  * buildings, area layers draw on the ground; the building blocks have their own switch and a layer this map does not
  * know (a retired one) is left out. With the foundation types and the recovery layer together, a first theme shows
- * them at once, as switching them all on does in the current map app.
+ * them at once, as switching them all on does in the current map app. A layer on a tile source for some readers only
+ * is in the list when the mapset's tile token names that source (`named`), and left out otherwise: the tile server
+ * would give nothing for it.
  */
-export function mapsetThemes(group: string, layers: { id: string; name: string }[]): Theme[] {
+export function mapsetThemes(group: string, layers: { id: string; name: string }[], named: string[] = []): Theme[] {
   const areas = AREA_LAYERS as Record<string, unknown>;
   const themes: Theme[] = [];
   for (const l of layers) {
     if (l.id === 'building-cluster') continue;
+    if (NAMED_SOURCE[l.id] && !named.includes(NAMED_SOURCE[l.id])) continue;
     if (ruleOf(l.id)) themes.push({ id: l.id, group, name: l.name, layers: [l.id] });
     else if (areas[l.id]) themes.push({ id: l.id, group, name: l.name, layers: [], area: l.id });
   }
@@ -300,7 +345,8 @@ export function layerStyle(id: string, palette: PaletteName): { filter: unknown;
   const rule = ruleOf(id);
   const map = remap(id, legendOf(id).fields, palette);
   // on its own tiles a layer draws as in the current map app: its own source and its original filter
-  return { filter: rule.sourceFilter, color: map ? recolorExpression(rule.color, map) : rule.color, source: rule.source };
+  const color = rule.sourceColor ?? rule.color;
+  return { filter: rule.sourceFilter, color: map ? recolorExpression(color, map) : color, source: rule.source };
 }
 
 /**

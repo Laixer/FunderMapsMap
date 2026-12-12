@@ -1,5 +1,5 @@
 // FunderMaps data for the buildings around the view, from our per-building vector tiles at zoom 14 (Martin: buildings,
-// facade_scan, incident, merged per pand in data-worker.ts). Keeps the
+// facade_scan, incident, and foundation_candidate for a token that names it, merged per pand in data-worker.ts). Keeps the
 // tiles around the view (bounded, farthest dropped first) and offers one flat list + an index by pand number, which the
 // map joins to the 3D BAG features. This replaces the prototype's per-city export files: it works for the whole country.
 import type { DataReply, Props } from './data-worker';
@@ -36,8 +36,11 @@ export class BuildingData {
   /** the open mapset's fence: buildings outside it are left out, so they show and count as without data */
   private inside: ((p: Props) => boolean) | null = null;
 
-  /** `base`: where the data tiles are asked right now (it changes with the open mapset's tile token) */
-  constructor(private base: () => string, private onChange: () => void) {
+  /**
+   * `base`: where the data tiles are asked right now (it changes with the open mapset's tile token). `named`: the
+   * sources for some readers only that this token names, asked for along with the others.
+   */
+  constructor(private base: () => string, private onChange: () => void, private named: () => string[] = () => []) {
     this.workers = Array.from({ length: 2 }, () => new Worker(new URL('./data-worker.ts', import.meta.url), { type: 'module' }));
     for (const w of this.workers) w.onmessage = (e: MessageEvent<DataReply>) => this.receive(e.data);
   }
@@ -75,7 +78,7 @@ export class BuildingData {
     const id = this.next++;
     this.tiles.set(key, { key, x, y, state: 'loading', buildings: [] });
     this.pending.set(id, key);
-    this.workers[this.turn++ % this.workers.length].postMessage({ id, base: this.base(), z: Z, x, y });
+    this.workers[this.turn++ % this.workers.length].postMessage({ id, base: this.base(), z: Z, x, y, named: this.named() });
   }
 
   private receive(reply: DataReply) {

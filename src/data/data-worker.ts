@@ -3,12 +3,15 @@
 //   buildings    every building with every field of the model (building_id)
 //   facade_scan  the latest facade scan of a building (external_id): risk, facade_scan_risk, facade_type, skewed_*, …
 //   incident     buildings with a melding (id): adds incident = true
+// and, only when the open mapset's tile token names it (a source for some readers only):
+//   foundation_candidate  the candidate foundation-type model's answer for a building (building_id): adds
+//                         candidate_type, candidate_grade and candidate_source (its own names would hide the building's)
 // The geometry is not decoded: the shapes come from the 3D tiles. Running here keeps the decode off the main thread.
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 
 export type Props = Record<string, string | number | boolean>;
-export interface DataRequest { id: number; base: string; z: number; x: number; y: number }
+export interface DataRequest { id: number; base: string; z: number; x: number; y: number; named?: string[] }
 export interface DataReply { id: number; buildings?: Props[]; error?: string }
 
 const scope = self as unknown as { onmessage: ((e: MessageEvent<DataRequest>) => void) | null; postMessage: (msg: DataReply) => void };
@@ -16,8 +19,10 @@ const scope = self as unknown as { onmessage: ((e: MessageEvent<DataRequest>) =>
 /** facade scan fields taken over onto the building (the rest: ids and height, the building has its own) */
 const FACADE = ['risk', 'facade_scan_risk', 'facade_type', 'skewed_parallel_facade', 'skewed_perpendicular_facade', 'settlement_speed', 'priority'];
 
-async function layer(url: string, name: string): Promise<Props[]> {
+/** `optional`: a source the tile server may not have (yet): its 404 is an empty tile, any other refusal still fails */
+async function layer(url: string, name: string, optional = false): Promise<Props[]> {
   const res = await fetch(url);
+  if (optional && res.status === 404) return [];
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (!bytes.length) return [];
@@ -28,13 +33,14 @@ async function layer(url: string, name: string): Promise<Props[]> {
 }
 
 scope.onmessage = async (e) => {
-  const { id, base, z, x, y } = e.data;
+  const { id, base, z, x, y, named } = e.data;
   try {
     const at = (source: string) => `${base}/${source}/${z}/${x}/${y}`;
-    const [buildings, facades, incidents] = await Promise.all([
+    const [buildings, facades, incidents, candidates] = await Promise.all([
       layer(at('buildings'), 'buildings'),
       layer(at('facade_scan'), 'facade_scan'),
       layer(at('incident'), 'incident'),
+      named?.includes('foundation_candidate') ? layer(at('foundation_candidate'), 'foundation_candidate', true) : [],
     ]);
     const byId = new Map<string, Props>();
     for (const p of buildings) {
@@ -57,6 +63,13 @@ scope.onmessage = async (e) => {
     for (const f of incidents) {
       const p = get(f.id);
       if (p) p.incident = true;
+    }
+    for (const f of candidates) {
+      const p = get(f.building_id);
+      if (!p) continue;
+      if (f.foundation_type !== undefined) p.candidate_type = f.foundation_type;
+      if (f.grade !== undefined) p.candidate_grade = f.grade;
+      if (f.source !== undefined) p.candidate_source = f.source;
     }
     scope.postMessage({ id, buildings: [...byId.values()] });
   } catch (err) {
