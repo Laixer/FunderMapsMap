@@ -28,20 +28,19 @@ onMounted(() => button.value?.focus());
         </li>
       </ul>
       <p v-if="failed" class="failed" role="alert">Uitloggen is niet gelukt. Probeer het opnieuw.</p>
-      <button ref="button" class="out" @click="logout">Uitloggen</button>
+      <button ref="button" class="btn primary out" @click="logout">Uitloggen</button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: var(--bg, transparent); }
-.box { width: min(440px, 100%); padding: 22px 22px 18px; display: grid; gap: 12px; background: var(--solid); }
-h2 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -0.015em; }
+.backdrop { background: var(--bg, transparent); }
+.box { width: min(440px, 100%); padding: 24px; display: grid; gap: 12px; }
+h2 { margin: 0; font-size: 19px; font-weight: 680; letter-spacing: -0.015em; }
 p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
 ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13.5px; color: var(--ink-2); }
 ul b { color: var(--ink); font-weight: 620; }
-a { color: var(--accent); overflow-wrap: anywhere; }
-.out { justify-self: start; margin-top: 4px; border: 0; border-radius: 10px; padding: 9px 18px; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 14px; cursor: pointer; }
-.out:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.failed { color: #D64545; font-size: 13px; }
+a { color: var(--accent-text); overflow-wrap: anywhere; }
+.out { justify-self: start; margin-top: 4px; }
+.failed { color: var(--danger); font-size: 13px; }
 </style>

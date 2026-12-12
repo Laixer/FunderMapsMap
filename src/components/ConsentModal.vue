@@ -31,18 +31,17 @@ function accept() {
       <h2 id="consent-title">Disclaimer</h2>
       <p class="muted">{{ mapset.name }}</p>
       <div class="md" v-html="mapset.consent"></div>
-      <button ref="button" class="accept" @click="accept">Akkoord</button>
+      <button ref="button" class="btn primary accept" @click="accept">Akkoord</button>
     </section>
   </div>
 </template>
 
 <style scoped>
-.backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: rgba(10, 14, 20, .45); }
-.dialog { width: min(520px, 100%); max-height: calc(100% - 32px); overflow: auto; padding: 20px 22px; }
-h2 { margin: 0; font-size: 17px; font-weight: 650; }
-.muted { margin: 2px 0 12px; font-size: 13px; }
-.md { font-size: 13.5px; line-height: 1.55; color: var(--ink-2); }
+.dialog { width: min(520px, 100%); max-height: calc(100% - 32px); overflow: auto; padding: 24px; }
+h2 { margin: 0; font-size: 18px; font-weight: 680; letter-spacing: -0.015em; }
+.muted { margin: 2px 0 16px; font-size: 13px; }
+.md { font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
 .md :deep(p) { margin: 0 0 10px; }
-.accept { margin-top: 6px; border: 0; border-radius: 10px; padding: 9px 18px; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 14px; cursor: pointer; }
-.accept:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md :deep(a) { color: var(--accent-text); }
+.accept { margin-top: 8px; min-width: 120px; }
 </style>

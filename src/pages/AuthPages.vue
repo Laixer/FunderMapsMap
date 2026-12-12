@@ -163,10 +163,10 @@ onMounted(async () => {
         <h1>Inloggen</h1>
         <p class="muted">Welkom terug bij FunderMaps.</p>
         <p v-if="error" class="alert" role="alert">{{ error }}</p>
-        <label>E-mailadres<input v-model="email" type="email" autocomplete="username webauthn" required placeholder="naam@bedrijf.nl"></label>
-        <label>Wachtwoord<input v-model="password" type="password" autocomplete="current-password" required placeholder="••••••••"></label>
-        <button class="primary" type="submit" :disabled="busy">{{ busy ? 'Bezig…' : 'Inloggen' }}</button>
-        <button v-if="canPasskey" class="secondary" type="button" :disabled="passkeyBusy" @click="onPasskey()">{{ passkeyBusy ? 'Bezig…' : 'Inloggen met passkey' }}</button>
+        <label>E-mailadres<input class="input" v-model="email" type="email" autocomplete="username webauthn" required placeholder="naam@bedrijf.nl"></label>
+        <label>Wachtwoord<input class="input" v-model="password" type="password" autocomplete="current-password" required placeholder="••••••••"></label>
+        <button class="btn primary" type="submit" :disabled="busy">{{ busy ? 'Bezig…' : 'Inloggen' }}</button>
+        <button v-if="canPasskey" class="btn secondary" type="button" :disabled="passkeyBusy" @click="onPasskey()">{{ passkeyBusy ? 'Bezig…' : 'Inloggen met passkey' }}</button>
         <a class="link" :href="withRedirect('/forgot-password')">Wachtwoord vergeten?</a>
       </form>
 
@@ -176,8 +176,8 @@ onMounted(async () => {
         <template v-else>
           <p class="muted">Vul je e-mailadres in. Je krijgt een link om een nieuw wachtwoord in te stellen.</p>
           <p v-if="error" class="alert" role="alert">{{ error }}</p>
-          <label>E-mailadres<input v-model="email" type="email" autocomplete="username" required placeholder="naam@bedrijf.nl"></label>
-          <button class="primary" type="submit" :disabled="busy">{{ busy ? 'Bezig…' : 'Stuur resetlink' }}</button>
+          <label>E-mailadres<input class="input" v-model="email" type="email" autocomplete="username" required placeholder="naam@bedrijf.nl"></label>
+          <button class="btn primary" type="submit" :disabled="busy">{{ busy ? 'Bezig…' : 'Stuur resetlink' }}</button>
         </template>
         <a class="link" :href="withRedirect('/login')">Terug naar inloggen</a>
       </form>
@@ -186,14 +186,14 @@ onMounted(async () => {
         <h1>Nieuw wachtwoord</h1>
         <template v-if="done">
           <p class="ok" role="status">Je wachtwoord is gewijzigd. Je kunt nu inloggen.</p>
-          <a class="primary" href="/login">Naar inloggen</a>
+          <a class="btn primary" href="/login">Naar inloggen</a>
         </template>
         <template v-else>
           <p v-if="error" class="alert" role="alert">{{ error }} <a v-if="error === RESET_LINK_EXPIRED" href="/forgot-password">Vraag een nieuwe aan</a></p>
           <template v-if="token">
-            <label>Nieuw wachtwoord<input v-model="password" type="password" autocomplete="new-password" required minlength="8"></label>
-            <label>Herhaal wachtwoord<input v-model="repeat" type="password" autocomplete="new-password" required minlength="8"></label>
-            <button class="primary" type="submit" :disabled="busy">{{ busy ? 'Bezig…' : 'Wachtwoord instellen' }}</button>
+            <label>Nieuw wachtwoord<input class="input" v-model="password" type="password" autocomplete="new-password" required minlength="8"></label>
+            <label>Herhaal wachtwoord<input class="input" v-model="repeat" type="password" autocomplete="new-password" required minlength="8"></label>
+            <button class="btn primary" type="submit" :disabled="busy">{{ busy ? 'Bezig…' : 'Wachtwoord instellen' }}</button>
           </template>
         </template>
       </form>
@@ -215,8 +215,8 @@ onMounted(async () => {
         </section>
         <p v-if="signOutFailed" class="alert" role="alert">Uitloggen is niet gelukt. Probeer het opnieuw.</p>
         <div class="actions">
-          <a class="primary" href="/">Naar de kaart</a>
-          <button class="secondary" type="button" :disabled="busy" @click="onSignOut">Uitloggen</button>
+          <a class="btn primary" href="/">Naar de kaart</a>
+          <button class="btn secondary" type="button" :disabled="busy" @click="onSignOut">Uitloggen</button>
         </div>
       </div>
     </section>
@@ -224,36 +224,31 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.auth { position: absolute; inset: 0; overflow: auto; display: grid; place-content: center; justify-items: center; gap: 18px; padding: 24px 16px; background: var(--page); }
-.brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 650; color: var(--ink); text-decoration: none; }
+.auth { position: absolute; inset: 0; overflow: auto; display: grid; place-content: center; justify-items: center; gap: 20px; padding: 24px 16px; background: var(--page); }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 680; letter-spacing: -0.015em; color: var(--ink); text-decoration: none; border-radius: 8px; }
 .mark { width: 36px; height: 36px; display: grid; place-items: center; }
 .mark img { width: 27px; height: 31px; display: block; }
-.card { width: min(440px, calc(100vw - 32px)); padding: 28px; background: var(--surface-strong); }
-form, .account { display: grid; gap: 14px; }
-h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.015em; }
+.card { width: min(440px, calc(100vw - 32px)); padding: 32px; background: var(--solid); animation: pop var(--slow) var(--ease); }
+form, .account { display: grid; gap: 16px; }
+h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+h1 + .muted { margin-top: -10px; }
 h2 { margin: 0; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 p { margin: 0; }
-.muted { font-size: 13.5px; color: var(--ink-2); }
-label { display: grid; gap: 5px; font-size: 13px; font-weight: 550; color: var(--ink-2); }
-input { font: inherit; font-size: 14px; font-weight: 400; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-strong); color: var(--ink); }
-input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
-.primary, .secondary { display: flex; align-items: center; justify-content: center; border-radius: 10px; padding: 10px 16px; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; }
-.primary { border: 0; background: var(--accent); color: var(--accent-ink); }
-.secondary { border: 1px solid var(--line); background: transparent; color: var(--ink); }
-.primary:disabled, .secondary:disabled, .text:disabled { opacity: .55; cursor: not-allowed; }
-.link { justify-self: center; font-size: 13.5px; color: var(--accent); text-decoration: none; }
-.link:hover, .text:hover:enabled { text-decoration: underline; }
-.text { border: 0; background: none; padding: 0; font-size: 13.5px; font-weight: 600; color: var(--accent); cursor: pointer; }
-.alert { padding: 10px 12px; border-radius: 10px; border-left: 4px solid #D64545; background: rgba(214, 69, 69, .1); font-size: 13.5px; color: var(--ink); }
-.alert a { color: var(--accent); }
-.ok { padding: 10px 12px; border-radius: 10px; border-left: 4px solid #2E9E6B; background: rgba(46, 158, 107, .1); font-size: 13.5px; }
+.muted { font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+label { display: grid; gap: 6px; font-size: 13px; font-weight: 550; color: var(--ink-2); }
+.input { min-height: 42px; }
+.btn { min-height: 42px; }
+.link { justify-self: center; font-size: 13.5px; font-weight: 550; color: var(--accent-text); text-decoration: none; }
+.link:hover { text-decoration: underline; }
+.text { font-size: 13.5px; }
+.alert a { color: var(--accent-text); }
 .account section { display: grid; gap: 8px; }
 .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; }
+ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; }
 li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px; font-size: 13.5px; }
 li + li { border-top: 1px solid var(--line); }
 li b { display: block; font-weight: 600; }
 li small { color: var(--ink-2); font-size: 12.5px; }
-.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-@media (max-width: 480px) { .actions { grid-template-columns: 1fr; } li { align-items: start; } }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 480px) { .card { padding: 24px; } .actions { grid-template-columns: 1fr; } li { align-items: start; } }
 </style>
