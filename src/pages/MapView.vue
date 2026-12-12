@@ -28,7 +28,9 @@ onMounted(async () => {
   <HoverCard :tip="ui.tooltip" />
   <!-- A user gets the building panel. A guest gets nothing per building (no card, no hover card): the colours and the
        legend of a public map are what is public, and "Inloggen" in the bar leads to the rest. -->
-  <BuildingPanel v-if="ui.info && session.user" :pand="ui.info.id.slice(-16)" :info="ui.info" @close="ctl?.select(null)" />
+  <Transition name="bp">
+    <BuildingPanel v-if="ui.info && session.user" :pand="ui.info.id.slice(-16)" :info="ui.info" @close="ctl?.select(null)" />
+  </Transition>
   <StatusPill v-if="!ui.noMapsets" :status="ui.status" />
   <ConsentModal v-if="ui.mapset?.consent" :key="ui.mapset.id" :mapset="ui.mapset" />
   <NoMapsets v-if="ui.noMapsets" />

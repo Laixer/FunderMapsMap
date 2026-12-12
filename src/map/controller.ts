@@ -72,9 +72,10 @@ export interface UiState {
   noMapsets: boolean;
   legend: { title: string; total: string; note: string; sections: { title: string; rows: LegendRowView[] }[]; message: string; anyOff: boolean };
   status: { text: string; busy: boolean };
-  tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; facts: [string, string][] };
+  /** `valueNone`: the building has no class in the active layer (not in it, outside the area, no data) */
+  tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean; facts: [string, string][] };
   info: null | {
-    eyebrow: string; title: string; sub: string; swatch: string; valueTitle: string; valueLabel: string;
+    eyebrow: string; title: string; sub: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean;
     stats: [string, string][]; rows: [string, string][]; bag: [string, string][]; id: string; hasData: boolean;
   };
 }
@@ -1290,15 +1291,15 @@ export class MapController {
   }
 
   /** the legend row a building falls in for the active layer */
-  private valueOf(b: number, pand?: string): { color: number; label: string; title: string } {
+  private valueOf(b: number, pand?: string): { color: number; label: string; title: string; none: boolean } {
     const neutral = NEUTRAL[this.ui.mode].noData;
-    if (b < 0 && pand && this.data.outside.has(pand)) return { color: neutral, label: this.ui.ownerOnly ? 'Niet in de selectie (eigendom of gebied)' : 'Buiten het gebied van deze kaart', title: this.theme.name };
-    if (b < 0 || !this.result) return { color: neutral, label: 'Geen FunderMaps-gegevens', title: this.theme.name };
+    if (b < 0 && pand && this.data.outside.has(pand)) return { color: neutral, label: this.ui.ownerOnly ? 'Niet in de selectie (eigendom of gebied)' : 'Buiten het gebied van deze kaart', title: this.theme.name, none: true };
+    if (b < 0 || !this.result) return { color: neutral, label: 'Geen FunderMaps-gegevens', title: this.theme.name, none: true };
     const r = this.result.rows[b];
-    if (r === -1) return { color: neutral, label: this.theme.stacked ? 'Niet in deze lagen' : 'Niet in deze laag', title: this.theme.name };
-    if (r === -2) return { color: this.result.colors[b], label: 'Overig', title: this.theme.name };
+    if (r === -1) return { color: neutral, label: this.theme.stacked ? 'Niet in deze lagen' : 'Niet in deze laag', title: this.theme.name, none: true };
+    if (r === -2) return { color: this.result.colors[b], label: 'Overig', title: this.theme.name, none: false };
     const section = this.result.sections[r >> 8];
-    return { color: section.rows[r & 255].color, label: section.rows[r & 255].name, title: this.result.sections.length > 1 ? section.title : this.theme.name };
+    return { color: section.rows[r & 255].color, label: section.rows[r & 255].name, title: this.result.sections.length > 1 ? section.title : this.theme.name, none: false };
   }
 
   private props(hit: Hit): { b: number; p: Props } {
@@ -1333,7 +1334,7 @@ export class MapController {
       x, y,
       title: b >= 0 ? 'Pand' : 'Pand zonder FunderMaps-gegevens',
       more: count > 1 ? `${nf.format(count)} adressen` : count === 1 ? '1 adres' : '',
-      swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label,
+      swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label, valueNone: v.none,
       facts: facts.filter((x): x is [string, string] => !!x[1]).slice(0, 6),
     };
   }
@@ -1384,7 +1385,7 @@ export class MapController {
       eyebrow: [place?.neighborhood_name, place?.municipality_name].filter(Boolean).join(' · '),
       title: address ?? (this.infoFor && !place ? 'Adres laden…' : 'Pand zonder adres'),
       sub: [place?.postal_code ? `${place.postal_code.slice(0, 4)} ${place.postal_code.slice(4)}` : null, count > 1 ? `en ${nf.format(count - 1)} ander${count > 2 ? 'e' : ''} adres${count > 2 ? 'sen' : ''}` : null].filter(Boolean).join(' · '),
-      swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label,
+      swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label, valueNone: v.none,
       hasData: b >= 0,
       stats: [
         ['Bouwjaar', String(p.construction_year ?? f?.builtYear ?? '–')],

@@ -96,8 +96,8 @@ async function save(e: OwnAssessment) {
         <p v-if="form.error" class="alert" role="alert">{{ form.error }}</p>
         <div class="actions">
           <!-- busy: the button keeps the focus (a disabled one drops it, and Escape would then close the whole view) -->
-          <button type="submit" class="primary" :disabled="!ready" :aria-disabled="form.busy || undefined">{{ form.busy ? 'Bezig…' : form.mode === 'write' ? 'Opslaan' : 'Oordeel intrekken' }}</button>
-          <button type="button" class="secondary" :disabled="form.busy" @click="close(e)">Annuleren</button>
+          <button type="submit" class="btn primary" :disabled="!ready" :aria-disabled="form.busy || undefined">{{ form.busy ? 'Bezig…' : form.mode === 'write' ? 'Opslaan' : 'Oordeel intrekken' }}</button>
+          <button type="button" class="btn secondary" :disabled="form.busy" @click="close(e)">Annuleren</button>
         </div>
       </form>
 
@@ -117,44 +117,42 @@ async function save(e: OwnAssessment) {
 
       <template v-else>
         <p class="intro">Weet {{ e.organization.name }} meer over dit pand dan het model? Leg het eigen oordeel vast. De risico-indicatie van FunderMaps hieronder blijft zoals ze is.</p>
-        <button class="secondary start" @click="open(e, 'write')">Eigen oordeel vastleggen</button>
+        <button class="btn secondary start" @click="open(e, 'write')">Eigen oordeel vastleggen</button>
       </template>
     </section>
   </div>
 </template>
 
 <style scoped>
-.own { display: grid; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.own { display: grid; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .one { display: grid; gap: 8px; }
 p { margin: 0; }
-.section { font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
+.section { font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-top: 8px; }
 .letter-row { display: flex; align-items: center; gap: 12px; }
-.letter-row small { display: block; color: var(--muted); font-size: 11.5px; }
-.letter-row strong { font-size: 14.5px; font-weight: 620; }
-.letter { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 700; color: #1b1f24; flex: none; }
+.letter-row small { display: block; color: var(--muted); font-size: 12px; }
+.letter-row strong { font-size: 14.5px; font-weight: 650; }
+/* the letter is large text (19 px bold): the white E on its red then meets WCAG AA */
+.letter { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 19px; font-weight: 700; line-height: 1; color: #1b1f24; flex: none; }
 .r-a { background: #42BA6D; } .r-b { background: #A5D66B; } .r-c { background: #F5D451; } .r-d { background: #F39A3B; } .r-e { background: #E5484D; color: #fff; }
 .reason { font-size: 13.5px; line-height: 1.5; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
-.by, .hint, .intro { font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
-.warn { padding: 9px 12px; border-radius: 10px; border-left: 4px solid #F39A3B; background: rgba(243, 154, 59, .12); font-size: 13px; line-height: 1.45; color: var(--ink); }
+.by, .hint, .intro { font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+.warn { padding: 10px 12px; border-radius: 10px; border-left: 4px solid var(--warn); background: var(--warn-soft); font-size: 13px; line-height: 1.45; color: var(--ink); }
 .warn b { display: block; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
 .warn.off { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
 .said { font-size: 13px; font-weight: 600; color: var(--ink); }
-.primary[aria-disabled="true"] { opacity: .6; cursor: default; }
-.alert { padding: 9px 12px; border-radius: 10px; border-left: 4px solid #D64545; background: rgba(214, 69, 69, .1); font-size: 13px; }
+.alert { font-size: 13px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-.text { border: 0; background: none; padding: 0; font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; }
-.primary, .secondary { border-radius: 10px; padding: 9px 14px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
-.primary { border: 0; background: var(--accent); color: var(--accent-ink); }
-.secondary { border: 1px solid var(--line); background: transparent; color: var(--ink); }
-.secondary.start { justify-self: start; }
-.primary:disabled, .secondary:disabled { opacity: .6; cursor: default; }
+.btn { min-height: 36px; padding: 0 14px; font-size: 13.5px; }
+.btn.start { justify-self: start; }
 form { display: grid; gap: 8px; }
 fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 4px; min-width: 0; }
 legend, .field { padding: 0; font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
-.pick { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 13.5px; cursor: pointer; }
-.pick:has(input:checked) { border-color: var(--accent); background: var(--raise); }
+.pick { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--line-2); border-radius: 10px; font-size: 13.5px; cursor: pointer; transition: border-color var(--fast) ease-out, background var(--fast) ease-out; }
+.pick:hover { background: var(--raise); }
+.pick:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .pick input { margin: 0; accent-color: var(--accent); }
 .pick .letter { width: 26px; height: 26px; border-radius: 8px; font-size: 13px; }
-textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 84px; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font: inherit; font-size: 13.5px; line-height: 1.45; color: var(--ink); background: transparent; }
+textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 84px; border: 1px solid var(--line-2); border-radius: 10px; padding: 9px 11px; font-size: 13.5px; line-height: 1.45; color: var(--ink); background: transparent; transition: border-color var(--fast) ease-out, box-shadow var(--fast) ease-out; }
+textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
