@@ -95,28 +95,30 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside); do
 </template>
 
 <style scoped>
-.user { position: relative; flex: none; }
-.login { border: 1px solid var(--line); background: transparent; border-radius: 99px; padding: 5px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; color: var(--ink); }
-.login:hover:enabled { background: var(--raise); }
+.user { position: relative; flex: none; margin-right: 4px; }
+.login { min-height: 32px; border: 1px solid var(--line-2); background: transparent; border-radius: 99px; padding: 0 14px; font-size: 12.5px; font-weight: 600; cursor: pointer; color: var(--ink); transition: background var(--fast) ease-out, border-color var(--fast) ease-out; }
+.login:hover:enabled { background: var(--raise); border-color: var(--control); }
 .login:disabled { opacity: .5; }
-.avatar { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; cursor: pointer; }
-.menu { position: absolute; z-index: 6; top: 38px; right: 0; width: 248px; padding: 6px; display: grid; gap: 1px; background: var(--surface-strong); }
-.who { padding: 8px 10px 9px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
-.who b { display: block; font-size: 13.5px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); color: var(--accent-text); font-size: 12px; font-weight: 700; cursor: pointer; transition: background var(--fast) ease-out, box-shadow var(--fast) ease-out; }
+.avatar:hover, .avatar[aria-expanded="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.menu { position: absolute; z-index: 6; top: 40px; right: 0; width: 248px; padding: 6px; display: grid; gap: 1px; border-radius: 14px; background: var(--solid); animation: drop var(--fast) ease-out; }
+@keyframes drop { from { opacity: 0; translate: 0 -4px; } }
+.who { padding: 8px 10px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.who b { display: block; font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who small { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.menu button, .menu a { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 9px; font-size: 13.5px; color: var(--ink); cursor: pointer; text-decoration: none; }
+.menu button, .menu a { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 8px; font-size: 13.5px; color: var(--ink); cursor: pointer; text-decoration: none; transition: background var(--fast) ease-out; }
 .menu button:hover, .menu a:hover { background: var(--raise); }
-.failed { margin: 4px 10px 6px; font-size: 12.5px; color: #D64545; }
-.contacts { border-top: 1px solid var(--line); margin-top: 4px; padding: 9px 10px 6px; display: grid; gap: 9px; }
-.label { margin: 0; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.contact { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 9px; align-items: start; }
-.face { width: 32px; height: 32px; border-radius: 50%; background: var(--raise); color: var(--ink-2); font-size: 11.5px; font-weight: 700; display: grid; place-items: center; object-fit: cover; }
+.failed { margin: 4px 10px 6px; font-size: 12.5px; color: var(--danger); }
+.contacts { border-top: 1px solid var(--line); margin-top: 4px; padding: 10px 10px 6px; display: grid; gap: 10px; }
+.label { margin: 0; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.contact { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; align-items: start; }
+.face { width: 32px; height: 32px; border-radius: 50%; background: var(--raise-2); color: var(--ink-2); font-size: 11.5px; font-weight: 700; display: grid; place-items: center; object-fit: cover; }
 .details { display: grid; gap: 1px; min-width: 0; }
 /* a long name or address wraps: it is there to be read and typed over, not cut */
 .details b { font-size: 13px; font-weight: 620; overflow-wrap: anywhere; }
 .details small { font-size: 12px; color: var(--muted); }
 /* tall enough to hit: 24 px at least (WCAG 2.2 target size), more under a finger */
-.menu .details a { padding: 4px 0; border-radius: 4px; font-size: 12.5px; color: var(--accent); overflow-wrap: anywhere; }
+.menu .details a { padding: 4px 0; border-radius: 4px; font-size: 12.5px; color: var(--accent-text); overflow-wrap: anywhere; }
 @media (pointer: coarse) { .menu .details a { padding: 9px 0; } }
 .menu .details a:hover { background: transparent; text-decoration: underline; }
 </style>
