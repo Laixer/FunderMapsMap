@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Left panel: brand, address search, subject tabs, layer list, legend with counts, and the display switches.
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { MapController, UiState } from '@/map/controller';
 import SearchBox from './SearchBox.vue';
 import UserMenu from './UserMenu.vue';
@@ -9,6 +9,17 @@ import AccountDialog from './AccountDialog.vue';
 const props = defineProps<{ ui: UiState; ctl: MapController }>();
 const collapsed = ref(matchMedia('(max-width: 640px)').matches);
 const toggle = () => { collapsed.value = !collapsed.value; };
+// more below: the foot of the list fades while there is something under it to scroll to
+const bodyEl = ref<HTMLElement | null>(null);
+const endEl = ref<HTMLElement | null>(null);
+const below = ref(false);
+let seeEnd: IntersectionObserver | null = null;
+onMounted(() => {
+  if (!bodyEl.value || !endEl.value) return;
+  seeEnd = new IntersectionObserver(([e]) => { below.value = !e.isIntersecting; }, { root: bodyEl.value });
+  seeEnd.observe(endEl.value);
+});
+onBeforeUnmount(() => seeEnd?.disconnect());
 // a legend row under the pointer shows only its buildings on the map; not on a touch screen, where a tap is the switch
 const canHover = matchMedia('(hover: hover)').matches;
 const focusRow = (key: number | null) => { if (canHover) props.ctl.focusRow(key); };
@@ -51,7 +62,9 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
       </button>
     </header>
     <SearchBox :ctl="ctl" />
-    <div v-show="!collapsed" class="body">
+    <!-- folded, the body is out of reach of the keyboard and of a screen reader (inert), not only out of sight -->
+    <div class="fold-wrap" :inert="collapsed || undefined">
+    <div ref="bodyEl" class="body" :class="{ below: below && !collapsed }">
       <p v-if="ui.notice" class="notice" role="status">{{ ui.notice }}</p>
       <!-- the mapsets as tabs, always in sight: one click goes from one to the other and back, without a new page -->
       <div v-if="ui.mapsets.length > 1" class="picker">
@@ -117,6 +130,8 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
         </div>
         <p class="hint">Klik op een pand voor de gegevens · rechtermuisknop of Ctrl + slepen om te draaien. Zonder 3D-panden is de kaart plat (2D) en lichter voor telefoon en oudere computers.</p>
       </section>
+      <span ref="endEl" class="end" aria-hidden="true"></span>
+    </div>
     </div>
   </aside>
   <AccountDialog v-if="dialog" :key="dialog" :kind="dialog" @close="dialog = null" />
@@ -134,7 +149,16 @@ h1 { margin: 0; font-size: 16px; font-weight: 680; letter-spacing: -0.015em; lin
 .titles p { margin: 1px 0 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fold svg { transition: transform var(--slow) var(--ease); }
 .collapsed .fold svg { transform: rotate(180deg); }
-.body { overflow: auto; padding: 4px 16px 16px; display: grid; gap: 16px; grid-auto-rows: max-content; align-content: start; scrollbar-width: thin; }
+/* folding: the row the body sits in goes from its own height to none, so the panel closes and opens in one movement */
+.fold-wrap { display: grid; grid-template-rows: 1fr; min-height: 0; transition: grid-template-rows 0.26s cubic-bezier(0.3, 0, 0.1, 1); }
+.collapsed .fold-wrap { grid-template-rows: 0fr; }
+.body { min-height: 0; overflow: auto; padding: 4px 16px 16px; display: grid; gap: 16px; grid-auto-rows: max-content; align-content: start; scrollbar-width: thin;
+  transition: padding 0.26s cubic-bezier(0.3, 0, 0.1, 1), opacity 0.2s ease, visibility 0s; }
+.collapsed .body { overflow: hidden; padding-top: 0; padding-bottom: 0; opacity: 0; visibility: hidden;
+  transition: padding 0.26s cubic-bezier(0.3, 0, 0.1, 1), opacity 0.2s ease, visibility 0s 0.26s; }
+.body.below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent); }
+/* the last thing in the list, without a height of its own: in sight = nothing more below */
+.end { height: 1px; margin-top: -17px; pointer-events: none; }
 .part { display: grid; gap: 8px; }
 /* a row of tabs: one filled track, the open one in the accent */
 .tabs, .maps { display: grid; gap: 2px; padding: 3px; border-radius: 12px; background: var(--raise); }
@@ -251,6 +275,7 @@ button.row.focus { background: var(--accent-soft); }
   /* the layers sit over the map here: nothing of it shows through */
   .panel:not(.collapsed) { background: var(--solid); }
   .body { padding: 4px 12px 12px; }
+  .collapsed .body { padding-top: 0; padding-bottom: 0; }
   .layer { min-height: 44px; }
   .tabs button, .maps button, .more { min-height: 40px; }
   .switch { min-height: 40px; }
