@@ -91,6 +91,8 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
       </section>
       <section class="legend-card" aria-live="polite">
         <div class="legend-head"><strong>{{ ui.legend.title }}</strong><span class="muted">{{ ui.legend.total }}</span></div>
+        <!-- the counts are of the buildings loaded around the view: this draws where that is -->
+        <button v-if="ui.legend.total" type="button" class="area" :aria-pressed="ui.countArea" @click="ctl.setCountArea(!ui.countArea)">{{ ui.countArea ? 'Telgebied verbergen' : 'Telgebied tonen op de kaart' }}</button>
         <p v-if="ui.legend.message" class="muted">{{ ui.legend.message }}</p>
         <template v-for="(s, i) in ui.legend.sections" :key="i">
           <div v-if="s.title" class="section" :class="{ rule: !s.title.trim() }">{{ s.title }}</div>
@@ -202,6 +204,8 @@ h1 { margin: 0; font-size: 16px; font-weight: 680; letter-spacing: -0.015em; lin
 .legend-card > p.muted { margin: 4px 0; font-size: 13px; }
 .legend-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-bottom: 8px; }
 .legend-head strong { font-size: 14px; font-weight: 650; letter-spacing: -0.005em; }
+.area { display: block; margin: -4px 0 8px; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--accent-text, var(--accent)); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.area:hover { text-decoration-thickness: 2px; }
 .legend-head span { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .section { font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 12px 0 4px; }
 /* a part without a name ("Niet in deze laag"): a line apart from the rows above */
