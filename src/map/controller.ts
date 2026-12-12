@@ -342,6 +342,9 @@ export class MapController {
     this.map.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
     this.map.addControl(new GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), 'top-right');
     this.map.addControl(new ScaleControl({ maxWidth: 110 }), 'bottom-right');
+    // on a phone the credits start folded behind their button, one tap away: MapLibre shows them in full until the map
+    // is first dragged, and there that covers a fifth of the map
+    if (matchMedia('(max-width: 640px)').matches) container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     // a 3D map has asked for its engine already (create): this takes it from there and starts its workers
     if (!this.wantFlat) void this.load3d();
     if (mapset) this.setMapset(mapset);
