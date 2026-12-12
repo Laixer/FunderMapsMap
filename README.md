@@ -81,6 +81,14 @@ pnpm build      # type check + production build into dist/
 - **A user's own mapsets:** with a login the organisation's mapsets come from `/api/mapset`; a picker in the panel
   switches between them, and an address without a mapset opens the one looked at last. "Filter op eigendom" keeps only
   the buildings whose owner in our tiles is the user's organisation.
+- **An organisation's own assessment** (FunderMapsStudio #169): a municipality can know more about a building than the
+  model. In the Funderingsrisico view, users of an organisation whose area holds the building get "Eigen oordeel":
+  the organisation's own letter (A to E) and its reason, who wrote it and when; a member who may write rapportages
+  can record, change or withdraw it (`src/panel/OwnAssessment.vue`, `/api/assessment/<pand>`). Only that
+  organisation sees it. The model's letters under it stay as they are, and so does the map's colour: the tiles are
+  everybody's. Where the letter is more favourable than research, a QuickScan or herstel of the building itself, the
+  block says so (`src/panel/own-assessment.ts`); an estimate is not held against local knowledge. Everybody else,
+  and an API without the route, gets no block.
 - **Where you were:** the last position is remembered as the earlier map app does it (`src/map/position.ts`): with the
   account for a user (`/api/user/metadata`, the same keys), in the browser for a guest. A building or a position in
   the address wins.

@@ -2,6 +2,7 @@
 // together; the panel shows as soon as the place and the analysis are in. The analysis and statistics calls are the
 // billed ones, exactly as in the current map app.
 import { reactive } from 'vue';
+import { loadAssessments, writeAssessment, type Letter, type OwnAssessment } from '@/api/assessment';
 import { api } from '@/api/client';
 import { API, MELDEN } from '@/config';
 import type { Row } from './fields';
@@ -35,6 +36,8 @@ export interface PanelData {
   inquiries: Row[]; inquirySamples: Row[]; recoveries: Row[]; recoverySamples: Row[];
   /** incidents (our own reports of damage) and meldingen (from the public form), newest first */
   incidents: Row[];
+  /** the own assessments of the user's organisations for this building (FunderMapsStudio #169); [] for most users */
+  assessments: OwnAssessment[];
 }
 
 /** id = the 16-digit pand number */
@@ -42,7 +45,7 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   const id = `NL.IMBAG.PAND.${pand}`;
   const d = reactive<PanelData>({
     pand, ready: false, failed: false, place: null, analysis: null, statistics: undefined, subsidence: [], reportsReady: false,
-    inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], incidents: [],
+    inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], incidents: [], assessments: [],
   });
   const alive = () => !signal.aborted;
   const first = Promise.allSettled([
@@ -52,6 +55,8 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   void first;
   api<Statistics>(`product/${id}/statistics`, { signal }).then((s) => { d.statistics = s; }, () => { if (alive()) d.statistics = null; });
   api<Subsidence[]>(`product/${id}/subsidence/historic`, { signal }).then((s) => { d.subsidence = Array.isArray(s) ? s : []; }, () => undefined);
+  // not a billed call, and [] for most users (and for an API that does not have it yet)
+  void loadAssessments(pand, signal).then((list) => { if (alive()) d.assessments = list; });
   const byDate = (a: Row, b: Row) => String(b.create_date ?? '').localeCompare(String(a.create_date ?? ''));
   Promise.allSettled([
     api<{ incidents: Row[]; inquiries: Row[]; inquiry_samples: Row[]; recoveries: Row[]; recovery_samples: Row[] }>(`report/${id}`, { signal }),
@@ -108,4 +113,20 @@ export function save(blob: Blob | string, filename: string) {
   if (typeof blob === 'string') a.target = '_blank';
   document.body.append(a); a.click(); a.remove();
   if (typeof blob !== 'string') setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+/**
+ * Write an organisation's own assessment of this building (risk null: withdraw it) and put the answer in the building's
+ * own data. Tied to the data and not to the view: somebody who leaves the view while it is being saved still finds
+ * the new assessment there, and a building opened meanwhile never gets another building's answer.
+ */
+export async function saveAssessment(d: PanelData, organizationId: string, risk: Letter | null, reason: string): Promise<void> {
+  const entry = await writeAssessment(d.pand, organizationId, risk, reason);
+  d.assessments = d.assessments.map((x) => (x.organization.id === entry.organization.id ? entry : x));
+}
+
+/** The building's own assessments again, for when ours turned out to be out of date. A failed load leaves them as they are. */
+export async function reloadAssessments(d: PanelData): Promise<void> {
+  const list = await loadAssessments(d.pand);
+  if (list.length) d.assessments = list;
 }
