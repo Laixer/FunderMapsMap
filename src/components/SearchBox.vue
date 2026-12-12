@@ -88,14 +88,16 @@ const onFocus = () => { if (hits.value.length) open.value = true; };
 <style scoped>
 /* the first thing to do on the map: a field a size larger than the rest, filled, with the accent when in use */
 .search { position: relative; margin: 0 16px 12px; }
-.search svg { position: absolute; left: 13px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); color: var(--muted); pointer-events: none; transition: color var(--fast) ease-out; }
+.search svg { position: absolute; left: 12px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); color: var(--muted); pointer-events: none; transition: color var(--fast) ease-out; }
 .search:focus-within svg { color: var(--accent-text); }
 .search input {
-  width: 100%; height: 44px; font-size: 14px; color: var(--ink); padding: 0 8px 0 40px; border-radius: 12px; border: 1px solid var(--line-2);
+  width: 100%; height: 44px; font-size: 14px; color: var(--ink); padding: 0 8px 0 38px; border-radius: 12px; border: 1px solid var(--line-2);
   background: var(--raise); outline: none; text-overflow: ellipsis; transition: border-color var(--fast) ease-out, box-shadow var(--fast) ease-out, background var(--fast) ease-out;
 }
 /* a size smaller than what is typed: the whole line fits the field, also in a wide system font */
 .search input::placeholder { color: var(--muted); opacity: 1; font-size: 12.5px; }
+/* the browser's own button to clear the field keeps its room while there is nothing to clear: given back to the line */
+.search input:placeholder-shown::-webkit-search-cancel-button { display: none; }
 .search input:hover { border-color: var(--control); }
 .search input:focus { border-color: var(--accent); background: transparent; box-shadow: 0 0 0 3px var(--accent-soft); }
 .results { position: absolute; z-index: 6; left: 0; right: 0; top: calc(100% + 8px); margin: 0; padding: 4px; list-style: none; border-radius: 12px; max-height: 320px; overflow: auto; background: var(--solid); box-shadow: var(--shadow); animation: drop var(--fast) ease-out; }
