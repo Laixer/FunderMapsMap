@@ -28,6 +28,8 @@ const note = ref<string | null>(null);
 const busy = reactive({ pdf: false, document: false });
 const failure = ref<string | null>(null);
 const addresses = reactive<Record<string, string>>({});
+// a view the user went to comes in with a short fade; what a building opens with is simply there
+const moved = ref(false);
 let abort: AbortController | null = null;
 
 watch(() => props.pand, (pand, old) => {
@@ -36,6 +38,7 @@ watch(() => props.pand, (pand, old) => {
   data.value = loadPanel(pand, abort.signal);
   page.inquiry = page.recovery = page.incidents = 0;
   failure.value = null;
+  moved.value = false;
   // another building opens on its main view; the first one on what the address asked for
   if (old !== undefined) view.value = 'main';
 }, { immediate: true });
@@ -56,6 +59,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
 
 function go(v: View) {
   view.value = v;
+  moved.value = true;
   failure.value = null;
   writeRoute({ ...parseRoute(), panel: v === 'main' ? null : v }, false);
   void nextTick(() => (root.value?.querySelector<HTMLElement>('.body h3, .body .way') ?? heading.value)?.focus({ preventScroll: true }));
@@ -252,7 +256,7 @@ const ICON = {
       <p class="muted">De informatie over dit pand kon niet geladen worden. Selecteer een ander pand op de kaart.</p>
     </div>
 
-    <div v-else :key="view" class="body view">
+    <div v-else :key="view" class="body" :class="{ view: moved }">
       <button v-if="view !== 'main'" class="back" @click="go('main')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.back" /></svg>Terug naar pandinformatie
       </button>
@@ -402,7 +406,7 @@ h2 { margin: 0; font-size: 20px; font-weight: 680; letter-spacing: -0.02em; line
 .pand { margin: 6px 0 0; font: 400 11.5px var(--mono); letter-spacing: .02em; color: var(--muted); }
 /* rows as tall as what is in them: a part that clips itself (a list, a clamped note) is not squeezed when the body scrolls */
 .body { overflow: auto; padding: 16px; display: grid; gap: 12px; grid-auto-rows: max-content; align-content: start; scrollbar-width: thin; }
-/* another view of the building: it comes in, quietly. Never from nothing: on a slow frame the view is there to read */
+/* a view the user went to comes in, quietly. Never from nothing: on a slow frame the view is there to read */
 .view { animation: view var(--slow) var(--ease); }
 @keyframes view { from { opacity: 0.5; transform: translateY(6px); } }
 h3 { margin: 0; font-size: 17px; font-weight: 680; letter-spacing: -0.015em; }
