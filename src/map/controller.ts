@@ -71,7 +71,8 @@ export interface UiState {
   /** a logged-in user whose organisation has no map: nothing to show but that, and the way out */
   noMapsets: boolean;
   legend: { title: string; total: string; note: string; sections: { title: string; rows: LegendRowView[] }[]; message: string; anyOff: boolean };
-  status: { text: string; busy: boolean };
+  /** `quiet`: nothing is loading and the line only counts what is drawn: shown with ?debug, otherwise left out */
+  status: { text: string; busy: boolean; quiet: boolean };
   /** `valueNone`: the building has no class in the active layer (not in it, outside the area, no data) */
   tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean; facts: [string, string][] };
   info: null | {
@@ -90,7 +91,7 @@ export function initialUi(): UiState {
     // and hovered building keep theirs
     lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', notice: '', noMapsets: false,
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false },
-    status: { text: 'Laden…', busy: true },
+    status: { text: 'Laden…', busy: true, quiet: false },
     tooltip: null, info: null,
   };
 }
@@ -1280,14 +1281,16 @@ export class MapController {
     const panden = ready.reduce((s, e) => s + (e.view?.tile.buildings ?? 0), 0);
     const mb = ready.reduce((s, e) => s + (e.view?.tile.bytes ?? 0), 0) / 1e6;
     let text: string;
-    if (this.wantFlat) text = this.map.getZoom() < 13 ? 'Zoom in voor de panden' : 'Panden in 2D';
+    // the lines that only say what is drawn: of use when looking into the map (?debug), not to its visitors
+    let counts = false;
+    if (this.wantFlat) { counts = this.map.getZoom() >= 13; text = counts ? 'Panden in 2D' : 'Zoom in voor de panden'; }
     else if (this.flat) text = '3D-modellen niet bereikbaar · panden als blokken';
     // the 3D engine itself is on its way (the first time the 3D view is shown)
     else if (this.loading3d) text = '3D-panden laden…';
     else if (this.map.getZoom() < MIN_ZOOM_3D) text = 'Zoom in om de panden in 3D te laden';
     else if (loading) text = `3D-panden laden… ${nf.format(panden)} in beeld`;
-    else text = `${nf.format(panden)} panden in 3D${this.blockIds.size ? ` · ${nf.format(this.blockIds.size)} als blok` : ''}${this.layer?.treeCount ? ` · ${nf.format(this.layer.treeCount)} bomen` : ''} · ${ready.length} tegels · ${nf1.format(mb)} MB`;
-    this.ui.status = { text, busy: loading > 0 };
+    else { counts = true; text = `${nf.format(panden)} panden in 3D${this.blockIds.size ? ` · ${nf.format(this.blockIds.size)} als blok` : ''}${this.layer?.treeCount ? ` · ${nf.format(this.layer.treeCount)} bomen` : ''} · ${ready.length} tegels · ${nf1.format(mb)} MB`; }
+    this.ui.status = { text, busy: loading > 0, quiet: counts && loading === 0 };
   }
 
   /** the legend row a building falls in for the active layer */
