@@ -24,6 +24,7 @@ import { loadPosition, savePosition, type Position } from '@/map/position';
 import { loadSession, toLogin } from '@/api/session';
 import { parseRoute, writeRoute, type Route } from '@/map/route';
 import { startOrbit, type Orbit } from '@/map/orbit';
+import { countAreaKm2, countAreaOutline } from '@/map/count-area';
 import { markdown } from '@/lib/markdown';
 import type { LeafTile } from '@/engine/bag3d-tileset';
 import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER } from '@/config';
@@ -62,6 +63,8 @@ export interface UiState {
   mapsets: { id: string; slug: string; name: string }[];
   /** the trees of the BGT in the 3D view */
   trees: boolean;
+  /** the outline of the area the legend counts is drawn on the map */
+  countArea: boolean;
   /** buildings as plain blocks from our own tiles instead of 3D models: the visitor's choice, or the device's default */
   flat: boolean;
   /** the organisation whose buildings "Filter op eigendom" keeps, and whether it is on */
@@ -92,7 +95,7 @@ export function initialUi(): UiState {
     groups: GROUPS, group: THEMES[0].group, themeId: THEMES[0].id, layers: [],
     // building outlines: off (Yorick 2026-10-22: "remove the outline on the 3d buildings, its convoluted"); the selected
     // and hovered building keep theirs
-    lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', notice: '', noMapsets: false,
+    lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
     status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false,
     tooltip: null, info: null,
@@ -250,6 +253,8 @@ export class MapController {
   private soloRow: number | null = null;
   private soloTimer = 0;
   private orbit: Orbit | null = null;
+  /** an orbit that waits for the camera to tilt first */
+  private orbitStart: (() => void) | null = null;
   private offFor = '';
 
   /**
@@ -368,6 +373,12 @@ export class MapController {
       this.map.addLayer({
         id: 'selection-ring', type: 'circle', source: 'selection',
         paint: { 'circle-pitch-alignment': 'map', 'circle-color': LOOKS[ui.mode].selection, 'circle-opacity': 0.1, 'circle-stroke-color': LOOKS[ui.mode].selection, 'circle-stroke-width': 2, 'circle-stroke-opacity': 0.8, 'circle-radius': 0 },
+      }, firstSymbol);
+      // the area the legend counts (the loaded data tiles): a dashed outline, drawn when the visitor asks for it
+      this.map.addSource('count-area', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      this.map.addLayer({
+        id: 'count-area-line', type: 'line', source: 'count-area', layout: { visibility: 'none', 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#E9EDF2', 'line-width': 2, 'line-dasharray': [1.5, 2.5], 'line-opacity': 0.9 },
       }, firstSymbol);
       // the place of the 3D buildings: they are put here once their engine is loaded (addLayer3d)
       this.map.addLayer({ id: SLOT_3D, type: 'background', layout: { visibility: 'none' } }, firstSymbol);
@@ -513,6 +524,23 @@ export class MapController {
     }
     const b = this.map.getBounds(), c = this.map.getCenter();
     this.trees.update([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], [c.lng, c.lat]);
+  }
+
+  /** the outline of the area the legend counts: the data tiles that are loaded (map/count-area.ts) */
+  private renderCountArea() {
+    const source = this.map.getSource('count-area') as GeoJSONSource | undefined;
+    if (!source || !this.map.getLayer('count-area-line')) return;
+    this.map.setLayoutProperty('count-area-line', 'visibility', this.ui.countArea ? 'visible' : 'none');
+    if (!this.ui.countArea) return;
+    this.map.setPaintProperty('count-area-line', 'line-color', this.ui.mode === 'dark' ? '#E9EDF2' : '#151A21');
+    source.setData(countAreaOutline(this.data.readyTiles(), this.data.zoom));
+  }
+
+  /** draw the outline of the counted area, or not; remembered in this browser */
+  setCountArea(on: boolean) {
+    this.ui.countArea = on;
+    store.set('fm-count-area', on ? 'on' : 'off');
+    this.renderCountArea();
   }
 
   setTrees(on: boolean) {
@@ -688,6 +716,7 @@ export class MapController {
       this.themeTimer = 0;
       for (const e of this.entries.values()) if (e.view) this.linkFeatures(e);
       this.applyTheme(false);
+      this.renderCountArea();
       for (const e of this.entries.values()) this.trySelectPending(e);
       this.trySelectPendingFlat();
       this.renderStatus();
@@ -884,7 +913,7 @@ export class MapController {
       this.flatSelected = null;
       if (this.map.getLayer('fm-flat-selected')) this.map.setFilter('fm-flat-selected', ['==', ['get', 'building_id'], '']);
     }
-    this.orbit?.stop();
+    this.stopOrbit();
     this.selected = hit;
     this.layer?.setSelected(hit?.view ?? null, hit?.feature ?? -1);
     this.renderRing();
@@ -923,16 +952,23 @@ export class MapController {
    * chosen), and stops when the visitor touches the map, chooses something, or asks again.
    */
   toggleOrbit() {
-    if (this.orbit) { this.orbit.stop(); return; }
-    if (this.ui.orbiting) return;   // on its way to the start
+    if (this.ui.orbiting) { this.stopOrbit(); return; }
     const s = this.layer?.selection;
     const c: [number, number] = s ? this.layer!.toLngLat(s.x, s.y) : [this.map.getCenter().lng, this.map.getCenter().lat];
     this.ui.orbiting = true;
     const begin = () => { this.orbit = startOrbit(this.map, c, 28, () => { this.orbit = null; this.ui.orbiting = false; }); };
     if (!this.wantFlat && !this.flat && this.map.getPitch() < 45) {
+      this.orbitStart = begin;
       this.map.easeTo({ center: c, pitch: 58, duration: 900, essential: true });
-      this.map.once('moveend', begin);
+      this.map.once('moveend', () => { const start = this.orbitStart; this.orbitStart = null; start?.(); });
     } else begin();
+  }
+
+  /** stop circling, also when the camera is still on its way to the start */
+  private stopOrbit() {
+    this.orbitStart = null;
+    if (this.orbit) this.orbit.stop();
+    else this.ui.orbiting = false;
   }
 
   private setHover(hit: Hit | null) {
@@ -1207,7 +1243,7 @@ export class MapController {
     if (this.offRows.has(key)) this.offRows.delete(key);
     else this.offRows.add(key);
     // a row that goes off under the pointer no longer has anything to show: its focus goes with it
-    if (this.soloRow === key && this.offRows.has(key)) { window.clearTimeout(this.soloTimer); this.soloRow = null; this.ui.legend.focus = null; }
+    if (this.offRows.has(key)) { window.clearTimeout(this.soloTimer); if (this.soloRow === key) { this.soloRow = null; this.ui.legend.focus = null; } }
     this.applyRows();
   }
 
@@ -1228,8 +1264,11 @@ export class MapController {
     const next = key !== null && this.offRows.has(key) ? null : key;
     if (next === this.soloRow) return;
     this.soloTimer = window.setTimeout(() => {
-      this.soloRow = next;
-      this.ui.legend.focus = next;
+      // the row may have been switched off in the meantime (a click right after the pointer arrived)
+      const row = next !== null && this.offRows.has(next) ? null : next;
+      if (row === this.soloRow) return;
+      this.soloRow = row;
+      this.ui.legend.focus = row;
       this.repaintAll(true);
       this.renderFlat();
     }, next === null ? 60 : 140);
@@ -1305,6 +1344,7 @@ export class MapController {
     this.renderRing();
     this.renderLegend();
     this.renderFlat();
+    this.renderCountArea();
     if (this.map.getLayer('fm-flat-selected')) this.map.setPaintProperty('fm-flat-selected', 'line-color', LOOKS[this.ui.mode].selection);
   }
 
@@ -1348,7 +1388,8 @@ export class MapController {
       color: toHex(color), name, count: nf.format(count), width: count ? Math.max(1.5, (count / max) * 100) : 0, empty: !count,
       key, off: key !== null && this.offRows.has(key),
     });
-    legendUi.total = `${nf.format(n)} panden rond het beeld`;
+    // where they are, in plain words: the size of the area that is loaded around the view (its outline can be drawn)
+    legendUi.total = `${nf.format(n)} panden in ± ${nf.format(countAreaKm2(this.data.readyTiles(), this.data.zoom))} km² rond het beeld`;
     legendUi.message = '';
     legendUi.sections = legend.sections.map((s, si) => ({
       title: legend.sections.length > 1 ? s.title : '',
