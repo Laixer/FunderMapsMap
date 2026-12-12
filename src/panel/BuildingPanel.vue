@@ -28,6 +28,8 @@ const note = ref<string | null>(null);
 const busy = reactive({ pdf: false, document: false });
 const failure = ref<string | null>(null);
 const addresses = reactive<Record<string, string>>({});
+// a view the user went to comes in with a short fade; what a building opens with is simply there
+const moved = ref(false);
 let abort: AbortController | null = null;
 
 watch(() => props.pand, (pand, old) => {
@@ -36,6 +38,7 @@ watch(() => props.pand, (pand, old) => {
   data.value = loadPanel(pand, abort.signal);
   page.inquiry = page.recovery = page.incidents = 0;
   failure.value = null;
+  moved.value = false;
   // another building opens on its main view; the first one on what the address asked for
   if (old !== undefined) view.value = 'main';
 }, { immediate: true });
@@ -47,14 +50,16 @@ const root = ref<HTMLElement>();
 const heading = ref<HTMLElement>();
 onMounted(() => heading.value?.focus({ preventScroll: true }));
 function onKey(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]') || note.value) return;
-  if (view.value !== 'main') go('main'); else emit('close');
+  if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+  if (note.value) note.value = null;
+  else if (view.value !== 'main') go('main'); else emit('close');
 }
 onMounted(() => document.addEventListener('keydown', onKey));
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
 
 function go(v: View) {
   view.value = v;
+  moved.value = true;
   failure.value = null;
   writeRoute({ ...parseRoute(), panel: v === 'main' ? null : v }, false);
   void nextTick(() => (root.value?.querySelector<HTMLElement>('.body h3, .body .way') ?? heading.value)?.focus({ preventScroll: true }));
@@ -201,6 +206,30 @@ async function pdf() {
   finally { busy.pdf = false; }
 }
 const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+// the badge of the building's class carries a wash of the class's own colour, as the building does on the map
+const tint = computed(() => {
+  const hex = /^#([0-9a-f]{6})$/i.exec(props.info.swatch);
+  if (!hex || props.info.valueNone) return undefined;
+  const c = parseInt(hex[1], 16);
+  return { background: `rgba(${c >> 16}, ${(c >> 8) & 255}, ${c & 255}, 0.14)` };
+});
+
+// the small drawings beside the ways on: one stroke each, in a 24 px box
+const ICON = {
+  building: 'M4 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M14 9h5a1 1 0 0 1 1 1v11M3 21h18M8 8h2M8 12h2M8 16h2M17 13h.01M17 17h.01',
+  location: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  foundation: 'M4 11l8-6 8 6M6 10v5h12v-5M8 15v5M12 15v5M16 15v5',
+  risk: 'M12 4l9 15.5H3L12 4zM12 10v4M12 17h.01',
+  statistics: 'M5 20V10M12 20V4M19 20v-7',
+  inquiry: 'M11 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v3M14 3v5h5M16.5 19a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18.3 18.8L20.5 21',
+  recovery: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5',
+  incidents: 'M5 21V4M5 4h12l-2.5 4 2.5 4H5',
+  report: 'M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4',
+  download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+  back: 'M15 6l-6 6 6 6',
+  next: 'M9 6l6 6-6 6',
+  close: 'M6 6l12 12M18 6 6 18',
+} as const;
 </script>
 
 <template>
@@ -213,40 +242,52 @@ const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : 
         <p class="pand" title="BAG Pand ID">{{ pand }}</p>
       </div>
       <button class="icon" aria-label="Sluiten" @click="$emit('close')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path :d="ICON.close" /></svg>
       </button>
     </header>
 
-    <div v-if="!data?.ready" class="body" aria-busy="true"><div class="skeleton"></div><div class="skeleton short"></div><div class="skeleton"></div></div>
+    <div v-if="!data?.ready" class="body" aria-busy="true">
+      <div class="skeleton tall"></div>
+      <div class="skeletons"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+      <div class="skeleton list"></div>
+    </div>
     <div v-else-if="data.failed" class="body">
       <h3>Geen data beschikbaar</h3>
       <p class="muted">De informatie over dit pand kon niet geladen worden. Selecteer een ander pand op de kaart.</p>
     </div>
 
-    <div v-else class="body">
+    <div v-else :key="view" class="body" :class="{ view: moved }">
       <button v-if="view !== 'main'" class="back" @click="go('main')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6" /></svg>Terug naar pandinformatie
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.back" /></svg>Terug naar pandinformatie
       </button>
       <p v-if="failure" class="alert" role="alert">{{ failure }}</p>
 
-      <!-- main -->
+      <!-- main: the building's class in the layer that is on, the key facts, and the ways on -->
       <template v-if="view === 'main'">
-        <div class="hero"><span class="sw" :style="{ background: info.swatch }"></span><div><small>{{ info.valueTitle }}</small><strong>{{ info.valueLabel }}</strong></div></div>
-        <dl v-if="summary.length"><template v-for="r in summary" :key="r.field"><dt>{{ r.label }}</dt><dd>{{ r.value }}</dd></template></dl>
+        <div class="hero" :class="{ none: info.valueNone }" :style="tint"><span class="sw" :style="{ background: info.swatch }"></span><div><small>{{ info.valueTitle }}</small><strong>{{ info.valueLabel }}</strong></div></div>
+        <dl v-if="summary.length" class="tiles"><div v-for="r in summary" :key="r.field" class="tile"><dt>{{ r.label }}</dt><dd>{{ r.value }}</dd></div></dl>
         <nav aria-label="Over het pand">
           <p class="section">Over het pand</p>
-          <button class="way" @click="go('building')">Pand</button>
-          <button class="way" @click="go('location')">Locatie</button>
-          <button class="way" @click="go('foundation')">Fundering</button>
-          <button class="way" @click="go('foundation-risk')">Funderingsrisico<small v-if="ownLetters">eigen oordeel: {{ ownLetters }}</small></button>
+          <div class="ways">
+            <button class="way" @click="go('building')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.building" /></svg>Pand</button>
+            <button class="way" @click="go('location')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.location" /></svg>Locatie</button>
+            <button class="way" @click="go('foundation')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.foundation" /></svg>Fundering</button>
+            <button class="way" @click="go('foundation-risk')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.risk" /></svg>Funderingsrisico<small v-if="ownLetters" class="some">eigen oordeel: {{ ownLetters }}</small></button>
+          </div>
           <p class="section">In de buurt</p>
-          <button class="way" :disabled="!data.statistics" @click="statistics = true">Bekijk statistieken<small v-if="data.statistics === null">niet beschikbaar</small></button>
+          <div class="ways">
+            <button class="way" :disabled="!data.statistics" @click="statistics = true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.statistics" /></svg>Bekijk statistieken<small v-if="data.statistics === null">niet beschikbaar</small></button>
+          </div>
           <p class="section">Rapportages</p>
-          <button class="way" :disabled="!data.inquiries.length" @click="go('inquiry')">Bekijk onderzoeksinformatie<small>{{ data.reportsReady ? (data.inquiries.length ? count(data.inquiries.length, 'onderzoek', 'onderzoeken') : 'geen') : 'laden…' }}</small></button>
-          <button class="way" :disabled="!data.recoveries.length" @click="go('recovery')">Bekijk herstelinformatie<small>{{ data.reportsReady ? (data.recoveries.length ? count(data.recoveries.length, 'herstel', 'herstellen') : 'geen') : 'laden…' }}</small></button>
-          <button class="way" :disabled="!data.incidents.length" @click="go('incidents')">Bekijk incidenten<small>{{ data.reportsReady ? (data.incidents.length ? count(data.incidents.length, 'melding', 'meldingen') : 'geen') : 'laden…' }}</small></button>
+          <div class="ways">
+            <button class="way" :disabled="!data.inquiries.length" @click="go('inquiry')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.inquiry" /></svg>Bekijk onderzoeksinformatie<small :class="{ some: data.inquiries.length }">{{ data.reportsReady ? (data.inquiries.length ? count(data.inquiries.length, 'onderzoek', 'onderzoeken') : 'geen') : 'laden…' }}</small></button>
+            <button class="way" :disabled="!data.recoveries.length" @click="go('recovery')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.recovery" /></svg>Bekijk herstelinformatie<small :class="{ some: data.recoveries.length }">{{ data.reportsReady ? (data.recoveries.length ? count(data.recoveries.length, 'herstel', 'herstellen') : 'geen') : 'laden…' }}</small></button>
+            <button class="way" :disabled="!data.incidents.length" @click="go('incidents')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.incidents" /></svg>Bekijk incidenten<small :class="{ some: data.incidents.length }">{{ data.reportsReady ? (data.incidents.length ? count(data.incidents.length, 'melding', 'meldingen') : 'geen') : 'laden…' }}</small></button>
+          </div>
           <p class="section">Weet u meer over dit pand?</p>
-          <a class="way" :href="meldenLink(pand)" target="_blank" rel="noopener" data-melden-link>Funderingsinformatie doorgeven</a>
+          <div class="ways">
+            <a class="way" :href="meldenLink(pand)" target="_blank" rel="noopener" data-melden-link><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.report" /></svg>Funderingsinformatie doorgeven</a>
+          </div>
         </nav>
       </template>
 
@@ -283,42 +324,42 @@ const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : 
       <template v-else-if="view === 'inquiry' && inquiry">
         <h3 tabindex="-1">Onderzoeksinformatie</h3>
         <div v-if="data.inquiries.length > 1" class="pager">
-          <button class="icon" aria-label="Vorige" :disabled="page.inquiry === 0" @click="page.inquiry--">‹</button><span>{{ page.inquiry + 1 }} van {{ data.inquiries.length }}</span>
-          <button class="icon" aria-label="Volgende" :disabled="page.inquiry >= data.inquiries.length - 1" @click="page.inquiry++">›</button>
+          <button class="icon" aria-label="Vorige" :disabled="page.inquiry === 0" @click="page.inquiry--"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.back" /></svg></button><span>{{ page.inquiry + 1 }} van {{ data.inquiries.length }}</span>
+          <button class="icon" aria-label="Volgende" :disabled="page.inquiry >= data.inquiries.length - 1" @click="page.inquiry++"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.next" /></svg></button>
         </div>
         <h4>{{ inquiry.document_name }}</h4>
         <dl class="wide"><template v-for="r in inquiryRows" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
         <template v-if="inquiry.note"><p class="section">Opmerking</p><p class="note">{{ inquiry.note }}</p><button class="text" @click="note = String(inquiry.note)">Lees de hele opmerking</button></template>
-        <template v-if="inquiry.document_file"><p class="section">Onderzoeksbestand</p><button class="primary" :disabled="busy.document" @click="download('inquiry', inquiry)">{{ busy.document ? 'Bezig…' : 'Download document' }}</button></template>
-        <template v-if="inquirySamples.length === 1"><button class="way" @click="openSample('inquirySample', inquirySamples[0])">Bekijk onderzoeksinformatie</button></template>
+        <template v-if="inquiry.document_file"><p class="section">Onderzoeksbestand</p><button class="btn secondary start" :disabled="busy.document" @click="download('inquiry', inquiry)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICON.download" /></svg>{{ busy.document ? 'Bezig…' : 'Download document' }}</button></template>
+        <template v-if="inquirySamples.length === 1"><div class="ways"><button class="way" @click="openSample('inquirySample', inquirySamples[0])">Bekijk onderzoeksinformatie</button></div></template>
         <template v-else-if="inquirySamples.length > 1">
           <p class="section">Onderzoeksinformatie per adres</p>
-          <button v-for="b in sampleButtons" :key="String(b.s.id)" class="way" @click="openSample('inquirySample', b.s, b.label)">{{ b.label }}</button>
+          <div class="ways"><button v-for="b in sampleButtons" :key="String(b.s.id)" class="way" @click="openSample('inquirySample', b.s, b.label)">{{ b.label }}</button></div>
         </template>
       </template>
 
       <template v-else-if="view === 'recovery' && recovery">
         <h3 tabindex="-1">Herstelinformatie</h3>
         <div v-if="data.recoveries.length > 1" class="pager">
-          <button class="icon" aria-label="Vorige" :disabled="page.recovery === 0" @click="page.recovery--">‹</button><span>{{ page.recovery + 1 }} van {{ data.recoveries.length }}</span>
-          <button class="icon" aria-label="Volgende" :disabled="page.recovery >= data.recoveries.length - 1" @click="page.recovery++">›</button>
+          <button class="icon" aria-label="Vorige" :disabled="page.recovery === 0" @click="page.recovery--"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.back" /></svg></button><span>{{ page.recovery + 1 }} van {{ data.recoveries.length }}</span>
+          <button class="icon" aria-label="Volgende" :disabled="page.recovery >= data.recoveries.length - 1" @click="page.recovery++"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.next" /></svg></button>
         </div>
         <h4>{{ recovery.document_name }}</h4>
         <dl class="wide"><template v-for="r in recoveryRows" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
         <template v-if="recovery.note"><p class="section">Opmerking</p><p class="note">{{ recovery.note }}</p><button class="text" @click="note = String(recovery.note)">Lees de hele opmerking</button></template>
-        <template v-if="recovery.document_file"><p class="section">Herstelbestand</p><button class="primary" :disabled="busy.document" @click="download('recovery', recovery)">{{ busy.document ? 'Bezig…' : 'Download document' }}</button></template>
-        <template v-if="recoverySamples.length === 1"><button class="way" @click="openSample('recoverySample', recoverySamples[0])">Bekijk herstelinformatie</button></template>
+        <template v-if="recovery.document_file"><p class="section">Herstelbestand</p><button class="btn secondary start" :disabled="busy.document" @click="download('recovery', recovery)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICON.download" /></svg>{{ busy.document ? 'Bezig…' : 'Download document' }}</button></template>
+        <template v-if="recoverySamples.length === 1"><div class="ways"><button class="way" @click="openSample('recoverySample', recoverySamples[0])">Bekijk herstelinformatie</button></div></template>
         <template v-else-if="recoverySamples.length > 1">
           <p class="section">Herstelinformatie per onderdeel</p>
-          <button v-for="(s, i) in recoverySamples" :key="String(s.id)" class="way" @click="openSample('recoverySample', s, `Herstel ${i + 1}`)">Herstel {{ i + 1 }}: {{ s.type ? enumLabel('RecoveryType', s.type) : 'onbekend' }}</button>
+          <div class="ways"><button v-for="(s, i) in recoverySamples" :key="String(s.id)" class="way" @click="openSample('recoverySample', s, `Herstel ${i + 1}`)">Herstel {{ i + 1 }}: {{ s.type ? enumLabel('RecoveryType', s.type) : 'onbekend' }}</button></div>
         </template>
       </template>
 
       <template v-else-if="view === 'incidents' && incident">
         <h3 tabindex="-1">Incidentrapportage</h3>
         <div v-if="data.incidents.length > 1" class="pager">
-          <button class="icon" aria-label="Vorige" :disabled="page.incidents === 0" @click="page.incidents--">‹</button><span>{{ page.incidents + 1 }} van {{ data.incidents.length }}</span>
-          <button class="icon" aria-label="Volgende" :disabled="page.incidents >= data.incidents.length - 1" @click="page.incidents++">›</button>
+          <button class="icon" aria-label="Vorige" :disabled="page.incidents === 0" @click="page.incidents--"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.back" /></svg></button><span>{{ page.incidents + 1 }} van {{ data.incidents.length }}</span>
+          <button class="icon" aria-label="Volgende" :disabled="page.incidents >= data.incidents.length - 1" @click="page.incidents++"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.next" /></svg></button>
         </div>
         <h4>{{ incident.kind === 'melding' ? 'Melding' : incident.id }}</h4>
         <p v-if="incident.kind === 'melding'" class="section">Meldingsinformatie</p>
@@ -326,101 +367,150 @@ const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : 
       </template>
     </div>
 
+    <!-- the report of the whole building: the one thing to do with it, always in reach under the panel -->
     <footer v-if="data?.ready && !data.failed">
-      <button class="secondary" :disabled="busy.pdf" @click="pdf">{{ busy.pdf ? 'PDF wordt aangemaakt...' : 'PDF downloaden' }}</button>
+      <button class="btn primary" :disabled="busy.pdf" @click="pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICON.download" /></svg>{{ busy.pdf ? 'PDF wordt aangemaakt...' : 'PDF downloaden' }}</button>
     </footer>
 
     <dialog ref="sampleDialog" class="glass sheet" @close="sample = null">
       <template v-if="sample">
-        <header><h3>{{ sample.title }}</h3><button class="icon" aria-label="Sluiten" @click="sampleDialog?.close()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button></header>
+        <header><h3>{{ sample.title }}</h3><button class="icon" aria-label="Sluiten" @click="sampleDialog?.close()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path :d="ICON.close" /></svg></button></header>
         <section v-for="g in sampleGroups" :key="g.title">
           <p v-if="g.title" class="section">{{ g.title }}</p>
           <dl class="wide"><template v-for="r in g.rows" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
         </section>
       </template>
     </dialog>
-    <div v-if="note" class="backdrop" @click.self="note = null">
-      <section class="glass notebox" role="dialog" aria-modal="true" aria-label="Opmerking"><p>{{ note }}</p><button class="secondary" @click="note = null">Sluiten</button></section>
-    </div>
+    <!-- over the whole page, not inside the panel: the panel is a surface of its own that would keep it within its edges -->
+    <Teleport to="body">
+      <div v-if="note" class="backdrop" @click.self="note = null">
+        <section class="glass notebox" role="dialog" aria-modal="true" aria-label="Opmerking"><p>{{ note }}</p><button class="btn secondary" @click="note = null">Sluiten</button></section>
+      </div>
+    </Teleport>
     <StatisticsDialog v-if="statistics && data?.statistics" :statistics="data.statistics" :subsidence="data.subsidence" @close="statistics = false" />
   </aside>
 </template>
 
 <style scoped>
-.bp { position: absolute; z-index: 3; top: 14px; right: 60px; width: 372px; max-height: calc(100% - 70px); display: flex; flex-direction: column; overflow: hidden; animation: rise .25s ease-out; }
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-.bp > header { display: flex; align-items: start; gap: 8px; padding: 16px 16px 12px; border-bottom: 1px solid var(--line); }
+/* The building's card. 16 px to its edge, 16 px between its parts; beside MapLibre's buttons, above the scale. */
+.bp { position: absolute; z-index: 3; top: 16px; right: 64px; width: 384px; max-height: calc(100% - 72px); display: flex; flex-direction: column; overflow: hidden; }
+/* in from the side and out again (pages/MapView.vue) */
+.bp-enter-active { transition: opacity var(--slow) ease-out, transform var(--slow) var(--ease); }
+.bp-leave-active { transition: opacity var(--fast) ease-in, transform var(--fast) ease-in; }
+.bp-enter-from, .bp-leave-to { opacity: 0; transform: translateX(16px); }
+.bp > header { display: flex; align-items: start; gap: 8px; padding: 16px 12px 14px 16px; border-bottom: 1px solid var(--line); }
 .bp > header > div { flex: 1; min-width: 0; }
-.eyebrow { margin: 0 0 2px; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); min-height: 1em; }
-h2 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -0.015em; line-height: 1.25; }
-.sub { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
-.pand { margin: 4px 0 0; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-2); }
-.body { overflow: auto; padding: 14px 16px 16px; display: grid; gap: 10px; scrollbar-width: thin; }
-h3 { margin: 0; font-size: 15px; font-weight: 650; }
+.eyebrow { margin: 0 0 4px; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); min-height: 1em; }
+h2 { margin: 0; font-size: 20px; font-weight: 680; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
+.sub { margin: 4px 0 0; color: var(--ink-2); font-size: 13.5px; }
+.pand { margin: 6px 0 0; font: 400 11.5px var(--mono); letter-spacing: .02em; color: var(--muted); }
+/* rows as tall as what is in them: a part that clips itself (a list, a clamped note) is not squeezed when the body scrolls */
+.body { overflow: auto; padding: 16px; display: grid; gap: 12px; grid-auto-rows: max-content; align-content: start; scrollbar-width: thin; }
+/* a view the user went to comes in, quietly. Never from nothing: on a slow frame the view is there to read */
+.view { animation: view var(--slow) var(--ease); }
+@keyframes view { from { opacity: 0.5; transform: translateY(6px); } }
+h3 { margin: 0; font-size: 17px; font-weight: 680; letter-spacing: -0.015em; }
 h2:focus, h3:focus { outline: none; }
-h4 { margin: 0; font-size: 14px; font-weight: 620; overflow-wrap: anywhere; }
+h4 { margin: 0; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
 p { margin: 0; }
 .muted { color: var(--ink-2); font-size: 13.5px; }
-.section { font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
-.hero { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: var(--raise); }
-.hero .sw { width: 34px; height: 34px; border-radius: 10px; flex: none; }
-.hero small, .letter-row small { display: block; color: var(--muted); font-size: 11.5px; }
-.hero strong, .letter-row strong { font-size: 14.5px; font-weight: 620; }
-dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
-dl.wide { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); }
-dt { color: var(--muted); }
-dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.section { font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-top: 8px; }
+/* ---- the building's class in the layer that is on ---- */
+.hero { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: var(--raise); }
+.hero .sw { width: 40px; height: 40px; border-radius: 12px; flex: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14), 0 2px 8px -2px rgba(0, 0, 0, .3); }
+/* on the wash of a class's colour the small line is a shade darker than the usual grey: it has to read on any colour */
+.hero small { display: block; color: var(--ink-2); font-size: 12px; }
+.letter-row small { display: block; color: var(--muted); font-size: 12px; }
+.hero strong { display: block; font-size: 16px; font-weight: 680; letter-spacing: -0.01em; line-height: 1.3; overflow-wrap: anywhere; }
+.letter-row strong { font-size: 14.5px; font-weight: 650; }
+.hero.plain { padding: 12px 14px; }
+/* not in this layer: said, but quietly; the colour is an outline only */
+.hero.none { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
+.hero.none .sw { background: var(--raise-2) !important; box-shadow: inset 0 0 0 1.5px var(--control); }
+.hero.none strong { color: var(--ink-2); font-weight: 600; }
+/* ---- the key facts: tiles, two to a row ---- */
+dl { margin: 0; }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 10px 12px; border-radius: 12px; background: var(--raise); }
+.tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.tile dt { font-size: 12px; line-height: 1.3; color: var(--muted); }
+.tile dd { margin: auto 0 0; font-size: 14.5px; font-weight: 650; line-height: 1.3; letter-spacing: -0.005em; color: var(--ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+/* ---- a record: one line per fact ---- */
+dl.wide { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); font-size: 13px; line-height: 1.4; }
+dl.wide dt, dl.wide dd { padding: 8px 0; border-top: 1px solid var(--line); }
+dl.wide dt { padding-right: 12px; color: var(--muted); }
+dl.wide dd { margin: 0; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+dl.wide dt:first-of-type, dl.wide dd:first-of-type { border-top: 0; padding-top: 2px; }
 .none { color: var(--muted); font-weight: 400; }
-nav { display: grid; gap: 4px; }
-.way { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border: 1px solid var(--line); background: transparent; border-radius: 10px; padding: 9px 12px; font-size: 13.5px; cursor: pointer; color: var(--ink); }
-.way::after { content: "›" / ""; color: var(--muted); font-size: 16px; line-height: 1; }
-.way small { margin-left: auto; color: var(--muted); font-size: 12px; }
+dl.wide dd.none { color: var(--muted); font-weight: 400; }
+/* ---- the ways on: lists of rows ---- */
+nav { display: grid; gap: 8px; }
+nav .section:first-child { margin-top: 4px; }
+.ways { display: grid; border-radius: 12px; background: var(--raise); overflow: hidden; }
+.way {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; text-align: left; border: 0; background: transparent;
+  font-size: 14px; font-weight: 500; line-height: 1.3; color: var(--ink); cursor: pointer; transition: background var(--fast) ease-out;
+}
+.way + .way { border-top: 1px solid var(--line); }
+.way:focus-visible { outline-offset: -2px; border-radius: 12px; }
+.way .ic { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); transition: color var(--fast) ease-out; }
+/* the arrow at the end: onwards in the panel, or out to another page */
+.way::after { content: ""; flex: none; width: 16px; height: 16px; margin-left: auto; background: var(--chevron) center / contain no-repeat; transform: rotate(-90deg); transition: translate var(--fast) ease-out; }
+.way small { margin-left: auto; padding: 2px 9px; border-radius: 99px; background: var(--raise-2); color: var(--ink-2); font-size: 12px; font-weight: 550; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.way small.some { background: var(--accent-soft); color: var(--accent-text); }
+.way:has(small)::after { margin-left: 0; }
 .way:hover:enabled, a.way:hover { background: var(--raise); }
+.way:hover:enabled .ic, a.way:hover .ic { color: var(--ink); }
+.way:hover:enabled::after, a.way:hover::after { translate: 2px 0; }
 a.way { text-decoration: none; box-sizing: border-box; }
-a.way::after { content: "↗" / ""; font-size: 13px; }
+a.way::after { transform: rotate(-135deg); }
 .way:disabled { cursor: default; color: var(--muted); }
-.way:disabled::after { content: ""; }
-.back { display: flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; justify-self: start; }
+.way:disabled::after { visibility: hidden; }
+.back { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; margin: -4px 0 0 -8px; padding: 0 10px 0 4px; border: 0; border-radius: 8px; background: none; font-size: 13px; font-weight: 600; color: var(--accent-text); cursor: pointer; justify-self: start; transition: background var(--fast) ease-out; }
+.back:hover { background: var(--accent-soft); }
 .back svg { width: 16px; height: 16px; }
+/* ---- the risks ---- */
 .risk { display: grid; gap: 8px; padding-bottom: 8px; }
 .risk + .risk { border-top: 1px solid var(--line); padding-top: 4px; }
 .letter-row { display: flex; align-items: center; gap: 12px; }
-.letter { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 700; color: #1b1f24; flex: none; }
+/* the letter is large text (19 px bold): the white E on its red then meets WCAG AA */
+.letter { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 19px; font-weight: 700; line-height: 1; color: #1b1f24; flex: none; }
 .r-a { background: #42BA6D; } .r-b { background: #A5D66B; } .r-c { background: #F5D451; } .r-d { background: #F39A3B; } .r-e { background: #E5484D; color: #fff; }
-.r-none { background: var(--raise); color: var(--muted); }
-.pager { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--ink-2); }
-.pager .icon { font-size: 20px; }
-.pager .icon:disabled { opacity: .35; cursor: default; }
-.why { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.r-none { background: var(--raise-2); color: var(--ink-2); }
+.pager { display: flex; align-items: center; justify-content: space-between; padding: 2px; border-radius: 12px; background: var(--raise); font-size: 13px; font-weight: 550; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.why { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
 .behind { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 12.5px; color: var(--muted); }
 .why b { display: block; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.gate { margin: 8px 0 0; padding: 9px 11px; border-radius: 10px; background: var(--raise); font-size: 13px; color: var(--ink-2); }
-.note { font-size: 13px; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
-.text { border: 0; background: none; padding: 0; font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; justify-self: start; }
-.primary, .secondary { border-radius: 10px; padding: 9px 14px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
-.primary { border: 0; background: var(--accent); color: var(--accent-ink); justify-self: start; }
-.secondary { border: 1px solid var(--line); background: transparent; color: var(--ink); }
-.primary:disabled, .secondary:disabled { opacity: .6; cursor: default; }
-.out { font-size: 13.5px; font-weight: 600; color: var(--accent); text-decoration: none; justify-self: start; }
+.gate { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--raise); font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.note { font-size: 13px; line-height: 1.5; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+.text { justify-self: start; }
+.btn.start { justify-self: start; }
+.out { font-size: 13.5px; font-weight: 600; color: var(--accent-text); text-decoration: none; justify-self: start; }
+.out:hover { text-decoration: underline; }
 .out::after { content: " ↗" / ""; }
-.alert { padding: 9px 12px; border-radius: 10px; border-left: 4px solid #D64545; background: rgba(214, 69, 69, .1); font-size: 13px; }
-footer { padding: 10px 16px 14px; border-top: 1px solid var(--line); display: grid; }
-.skeleton { height: 54px; border-radius: 12px; background: var(--raise); animation: pulse 1.2s ease-in-out infinite; }
-.skeleton.short { height: 22px; width: 60%; }
+footer { padding: 12px 16px 16px; border-top: 1px solid var(--line); display: grid; }
+footer .btn { min-height: 44px; }
+.skeleton { height: 60px; border-radius: 12px; background: var(--raise); animation: pulse 1.2s ease-in-out infinite; }
+.skeleton.tall { height: 64px; border-radius: 14px; }
+.skeleton.list { height: 132px; }
+.skeletons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 @keyframes pulse { 50% { opacity: .5; } }
-.sheet { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: 18px 20px; color: var(--ink); background: var(--solid); }
-.sheet::backdrop { background: rgba(10, 14, 20, .45); }
-.sheet header { display: flex; align-items: start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
-.sheet section { display: grid; gap: 8px; margin-bottom: 12px; }
-.backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: rgba(10, 14, 20, .45); }
-.notebox { width: min(520px, 100%); max-height: 70vh; overflow: auto; padding: 18px 20px; display: grid; gap: 14px; background: var(--solid); }
+.sheet { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: 20px 24px 24px; }
+.sheet header { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.sheet section { display: grid; gap: 8px; margin-bottom: 16px; }
+.notebox { width: min(520px, 100%); max-height: 70vh; overflow: auto; padding: 20px 24px; display: grid; gap: 16px; }
 .notebox p { font-size: 14px; line-height: 1.55; white-space: pre-line; }
-.notebox .secondary { justify-self: end; }
+.notebox .btn { justify-self: end; }
 @media (max-width: 640px) {
-  .bp { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 68%; z-index: 5; border-radius: var(--radius) var(--radius) 0 0; background: var(--solid); }
-  .way { padding: 12px; }
-  .back { padding: 6px 0; }
-  dl.wide { grid-template-columns: 1fr; gap: 2px; }
-  dl.wide dd { margin-bottom: 8px; }
+  /* a sheet from the bottom of the screen, with a grip */
+  .bp { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 68%; z-index: 5; border-radius: 20px 20px 0 0; border-bottom: 0; background: var(--solid); }
+  .bp-enter-from, .bp-leave-to { transform: translateY(24px); }
+  .bp > header { position: relative; padding-top: 20px; }
+  .bp > header::before { content: ""; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 99px; background: var(--line-2); }
+  .way { min-height: 48px; }
+  .back { min-height: 36px; }
+  dl.wide { grid-template-columns: 1fr; }
+  dl.wide dt { padding: 8px 0 0; }
+  dl.wide dd, dl.wide dd:first-of-type { padding: 2px 0 8px; border-top: 0; }
 }
 </style>

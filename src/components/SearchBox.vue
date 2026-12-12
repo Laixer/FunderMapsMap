@@ -11,6 +11,8 @@ const active = ref(-1);
 const open = ref(false);
 const searching = ref(false);
 const notFound = ref(false);
+// what fits the field: the whole line beside the layers, a short one on a phone
+const placeholder = matchMedia('(max-width: 640px)').matches ? 'Zoek een adres of postcode' : 'Zoek een adres, postcode, plaats of BAG-nummer';
 let timer = 0;
 let abort: AbortController | null = null;
 
@@ -70,7 +72,7 @@ const onFocus = () => { if (hits.value.length) open.value = true; };
 <template>
   <div class="search" role="search">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-    <input v-model="query" type="search" placeholder="Zoek een adres, postcode, plaats of BAG-nummer" autocomplete="off" spellcheck="false"
+    <input v-model="query" type="search" :placeholder="placeholder" autocomplete="off" spellcheck="false"
       role="combobox" :aria-expanded="open" aria-controls="search-results" aria-autocomplete="list" aria-label="Zoek een adres"
       :aria-activedescendant="open && active >= 0 ? `hit-${active}` : ''"
       @input="onInput" @keydown="onKey" @blur="onBlur" @focus="onFocus">
@@ -84,15 +86,33 @@ const onFocus = () => { if (hits.value.length) open.value = true; };
 </template>
 
 <style scoped>
-.search { position: relative; margin: 0 14px 10px; }
-.search svg { position: absolute; left: 11px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-.search input { width: 100%; font: inherit; font-size: 14px; color: var(--ink); padding: 9px 12px 9px 34px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-strong); outline: none; transition: border-color .15s, box-shadow .15s; }
-.search input::placeholder { color: var(--muted); }
-.search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.results { position: absolute; z-index: 6; left: 0; right: 0; top: calc(100% + 6px); margin: 0; padding: 4px; list-style: none; border-radius: 12px; max-height: 320px; overflow: auto; }
-.results li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 9px; cursor: pointer; }
-.results li[aria-selected="true"], .results li:hover { background: var(--accent-soft); }
-.results li b { font-weight: 600; }
+/* the first thing to do on the map: a field a size larger than the rest, filled, with the accent when in use */
+.search { position: relative; margin: 0 16px 12px; }
+.search svg { position: absolute; left: 12px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); color: var(--muted); pointer-events: none; transition: color var(--fast) ease-out; }
+.search:focus-within svg { color: var(--accent-text); }
+.search input {
+  width: 100%; height: 44px; font-size: 14px; color: var(--ink); padding: 0 8px 0 38px; border-radius: 12px; border: 1px solid var(--line-2);
+  background: var(--raise); outline: none; text-overflow: ellipsis; transition: border-color var(--fast) ease-out, box-shadow var(--fast) ease-out, background var(--fast) ease-out;
+}
+/* a size smaller than what is typed: the whole line fits the field, also in a wide system font */
+.search input::placeholder { color: var(--muted); opacity: 1; font-size: 12.5px; }
+/* the browser's own button to clear the field keeps its room while there is nothing to clear: given back to the line */
+.search input:placeholder-shown::-webkit-search-cancel-button { display: none; }
+.search input:hover { border-color: var(--control); }
+.search input:focus { border-color: var(--accent); background: transparent; box-shadow: 0 0 0 3px var(--accent-soft); }
+.results { position: absolute; z-index: 6; left: 0; right: 0; top: calc(100% + 8px); margin: 0; padding: 4px; list-style: none; border-radius: 12px; max-height: 320px; overflow: auto; background: var(--solid); box-shadow: var(--shadow); animation: drop var(--fast) ease-out; }
+@keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
+.results li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 8px; cursor: pointer; transition: background var(--fast) ease-out; }
+.results li:hover { background: var(--raise); }
+.results li[aria-selected="true"] { background: var(--accent-soft); }
+.results li b { font-size: 13.5px; font-weight: 500; }
 .results li span { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .results .empty { color: var(--muted); cursor: default; }
+.results .empty:hover { background: transparent; }
+/* on a phone: 16 px, or the browser zooms in on the field */
+@media (max-width: 640px) {
+  .search { margin: 0 12px 10px; }
+  .search input { font-size: 16px; }
+  .search input::placeholder { font-size: 15px; }
+}
 </style>

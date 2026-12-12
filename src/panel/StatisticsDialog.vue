@@ -24,6 +24,8 @@ const TYPE_GROUPS: { name: string; color: string; types: string[] | null }[] = [
 const RISK_LABELS: Record<string, string> = { a: 'A (Geen risico)', b: 'B (Laag risico)', c: 'C (Verhoogd risico)', d: 'D (Hoog risico)', e: 'E (Aanzienlijk hoog risico)' };
 const RISK_COLORS: Record<string, string> = { a: P.green, b: SOFT.green, c: P.yellow, d: P.orange, e: P.red };
 
+// the dark look: the measurements and the lines between pie slices in colours that show on a dark dialog
+const dark = document.documentElement.dataset.theme === 'dark';
 interface Section { id: string; title: string; height: number; config: ChartConfiguration }
 const sections: Section[] = [];
 const s = props.statistics;
@@ -42,7 +44,7 @@ if (points.length) {
     config: {
       type: 'scatter',
       data: { datasets: [
-        { label: 'Meting', data: points, backgroundColor: P.navy, pointRadius: 2 },
+        { label: 'Meting', data: points, backgroundColor: dark ? '#B8C0CB' : P.navy, pointRadius: 2 },
         { label: 'Trend', data: trend, type: 'line', borderColor: P.blue, borderWidth: 2, pointRadius: 0 },
       ] },
       options: {
@@ -96,8 +98,10 @@ onMounted(async () => {
   if (!sections.length) return;
   const { Chart, registerables } = await import('chart.js');
   Chart.register(...registerables);
-  const ink = getComputedStyle(document.documentElement).getPropertyValue('--ink-2').trim() || '#4A525E';
-  Chart.defaults.color = ink;
+  const token = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  Chart.defaults.color = token('--ink-2', '#4A525E');
+  Chart.defaults.borderColor = token('--line', 'rgba(20, 24, 31, 0.1)');
+  Chart.defaults.elements.arc.borderColor = token('--solid', '#FFFFFF');
   Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
   Chart.defaults.animation = false;
   Chart.defaults.maintainAspectRatio = false;
@@ -114,20 +118,25 @@ onBeforeUnmount(() => charts.forEach((c) => c.destroy()));
 <template>
   <dialog ref="dialog" class="glass" aria-labelledby="stats-title" @close="emit('close')">
     <header><h2 id="stats-title">Statistieken</h2><button class="icon" aria-label="Sluiten" @click="dialog?.close()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button></header>
-    <p v-if="!sections.length" class="muted">Er zijn geen statistieken beschikbaar voor dit pand.</p>
-    <section v-for="sec in sections" :key="sec.id">
-      <h3>{{ sec.title }}</h3>
-      <div class="chart" :style="{ height: `${sec.height}px` }"><canvas :data-chart="sec.id" role="img" :aria-label="sec.title"></canvas></div>
-    </section>
+    <div class="charts">
+      <p v-if="!sections.length" class="muted">Er zijn geen statistieken beschikbaar voor dit pand.</p>
+      <section v-for="sec in sections" :key="sec.id">
+        <h3>{{ sec.title }}</h3>
+        <div class="chart" :style="{ height: `${sec.height}px` }"><canvas :data-chart="sec.id" role="img" :aria-label="sec.title"></canvas></div>
+      </section>
+    </div>
   </dialog>
 </template>
 
 <style scoped>
-dialog { width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: 20px 22px; color: var(--ink); background: var(--solid); }
-dialog::backdrop { background: rgba(10, 14, 20, .45); }
-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-h2 { margin: 0; font-size: 18px; font-weight: 650; }
-h3 { margin: 18px 0 8px; font-size: 14px; font-weight: 620; }
+/* the title stays in sight while the charts scroll under it */
+dialog { width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: 0; scrollbar-width: thin; }
+header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 14px 24px; background: var(--solid); border-bottom: 1px solid var(--line); }
+h2 { margin: 0; font-size: 18px; font-weight: 680; letter-spacing: -0.015em; }
+.charts { padding: 4px 24px 24px; }
+section { padding: 20px 0; }
+section + section { border-top: 1px solid var(--line); }
+h3 { margin: 0 0 12px; font-size: 14px; font-weight: 650; }
 .chart { position: relative; }
-.muted { color: var(--ink-2); font-size: 13.5px; }
+.muted { margin: 20px 0 0; color: var(--ink-2); font-size: 13.5px; }
 </style>

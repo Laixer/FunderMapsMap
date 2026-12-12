@@ -8,13 +8,14 @@ import { mercatorX, mercatorY, type Frame } from './frame';
 import { softwareRenderer } from './gpu';
 import type { LoadedTile } from './tiles';
 import type { Cutaway, Footprint } from './foundation';
+import { SELECTION } from './basemap';
 
 export type Mode = 'light' | 'dark';
 
 interface Lighting { sky: number[]; ground: number[]; sun: number[]; fog: string; edgeMode: number; edgeOpacity: number; selected: string; shadowTint: string; shadowStrength: number }
 const LIGHTING: Record<Mode, Lighting> = {
-  light: { sky: [0.64, 0.67, 0.72], ground: [0.45, 0.42, 0.38], sun: [0.5, 0.47, 0.42], fog: '#F3F1EC', edgeMode: 0, edgeOpacity: 0.62, selected: '#3E63DD', shadowTint: '#2A3140', shadowStrength: 0.3 },
-  dark: { sky: [0.5, 0.54, 0.64], ground: [0.2, 0.2, 0.24], sun: [0.52, 0.47, 0.4], fog: '#12161C', edgeMode: 1, edgeOpacity: 0.28, selected: '#7C9BFF', shadowTint: '#000000', shadowStrength: 0.45 },
+  light: { sky: [0.64, 0.67, 0.72], ground: [0.45, 0.42, 0.38], sun: [0.5, 0.47, 0.42], fog: '#F3F1EC', edgeMode: 0, edgeOpacity: 0.62, selected: SELECTION, shadowTint: '#2A3140', shadowStrength: 0.3 },
+  dark: { sky: [0.5, 0.54, 0.64], ground: [0.2, 0.2, 0.24], sun: [0.52, 0.47, 0.4], fog: '#12161C', edgeMode: 1, edgeOpacity: 0.28, selected: SELECTION, shadowTint: '#000000', shadowStrength: 0.45 },
 };
 /** direction towards the sun in the local frame (x east, y south, z up): south-west, 38° high */
 const SUN = new THREE.Vector3(-0.557, 0.557, 0.616).normalize();

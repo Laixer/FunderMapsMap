@@ -71,10 +71,12 @@ export interface UiState {
   /** a logged-in user whose organisation has no map: nothing to show but that, and the way out */
   noMapsets: boolean;
   legend: { title: string; total: string; note: string; sections: { title: string; rows: LegendRowView[] }[]; message: string; anyOff: boolean };
-  status: { text: string; busy: boolean };
-  tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; facts: [string, string][] };
+  /** `quiet`: nothing is loading and the line only counts what is drawn: shown with ?debug, otherwise left out */
+  status: { text: string; busy: boolean; quiet: boolean };
+  /** `valueNone`: the building has no class in the active layer (not in it, outside the area, no data) */
+  tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean; facts: [string, string][] };
   info: null | {
-    eyebrow: string; title: string; sub: string; swatch: string; valueTitle: string; valueLabel: string;
+    eyebrow: string; title: string; sub: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean;
     stats: [string, string][]; rows: [string, string][]; bag: [string, string][]; id: string; hasData: boolean;
   };
 }
@@ -89,7 +91,7 @@ export function initialUi(): UiState {
     // and hovered building keep theirs
     lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', notice: '', noMapsets: false,
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false },
-    status: { text: 'Laden…', busy: true },
+    status: { text: 'Laden…', busy: true, quiet: false },
     tooltip: null, info: null,
   };
 }
@@ -340,6 +342,9 @@ export class MapController {
     this.map.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
     this.map.addControl(new GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), 'top-right');
     this.map.addControl(new ScaleControl({ maxWidth: 110 }), 'bottom-right');
+    // on a phone the credits start folded behind their button, one tap away: MapLibre shows them in full until the map
+    // is first dragged, and there that covers a fifth of the map
+    if (matchMedia('(max-width: 640px)').matches) container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     // a 3D map has asked for its engine already (create): this takes it from there and starts its workers
     if (!this.wantFlat) void this.load3d();
     if (mapset) this.setMapset(mapset);
@@ -355,7 +360,7 @@ export class MapController {
       this.map.addSource('selection', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       this.map.addLayer({
         id: 'selection-ring', type: 'circle', source: 'selection',
-        paint: { 'circle-pitch-alignment': 'map', 'circle-color': '#3E63DD', 'circle-opacity': 0.08, 'circle-stroke-color': '#3E63DD', 'circle-stroke-width': 1.5, 'circle-stroke-opacity': 0.6, 'circle-radius': 0 },
+        paint: { 'circle-pitch-alignment': 'map', 'circle-color': LOOKS[ui.mode].selection, 'circle-opacity': 0.1, 'circle-stroke-color': LOOKS[ui.mode].selection, 'circle-stroke-width': 2, 'circle-stroke-opacity': 0.8, 'circle-radius': 0 },
       }, firstSymbol);
       // the place of the 3D buildings: they are put here once their engine is loaded (addLayer3d)
       this.map.addLayer({ id: SLOT_3D, type: 'background', layout: { visibility: 'none' } }, firstSymbol);
@@ -363,7 +368,7 @@ export class MapController {
       this.map.addSource('fm', { type: 'vector', url: `${TILESERVER}/buildings` });
       this.map.addLayer({
         id: 'fm-flat-selected', type: 'line', source: 'fm', 'source-layer': 'buildings', minzoom: 13,
-        filter: ['==', ['get', 'building_id'], ''], paint: { 'line-color': LOOKS[ui.mode].accent, 'line-width': 3 },
+        filter: ['==', ['get', 'building_id'], ''], paint: { 'line-color': LOOKS[ui.mode].selection, 'line-width': 3 },
       }, firstSymbol);
       // without a GPU the shadow pass costs seconds per frame: start with shadows off there (?shadows=on forces them)
       const forced = new URLSearchParams(location.search).get('shadows');
@@ -918,9 +923,9 @@ export class MapController {
     if (!s) return;
     const px = (zoom: number) => (s.radius + 3) * this.frame.scale * 512 * 2 ** zoom;
     this.map.setPaintProperty('selection-ring', 'circle-radius', ['interpolate', ['exponential', 2], ['zoom'], 10, px(10), 22, px(22)]);
-    const accent = LOOKS[this.ui.mode].accent;
-    this.map.setPaintProperty('selection-ring', 'circle-color', accent);
-    this.map.setPaintProperty('selection-ring', 'circle-stroke-color', accent);
+    const colour = LOOKS[this.ui.mode].selection;
+    this.map.setPaintProperty('selection-ring', 'circle-color', colour);
+    this.map.setPaintProperty('selection-ring', 'circle-stroke-color', colour);
   }
 
   // ---- mapsets and the address ----------------------------------------------------------------------------------------
@@ -1220,7 +1225,7 @@ export class MapController {
     this.renderRing();
     this.renderLegend();
     this.renderFlat();
-    if (this.map.getLayer('fm-flat-selected')) this.map.setPaintProperty('fm-flat-selected', 'line-color', LOOKS[this.ui.mode].accent);
+    if (this.map.getLayer('fm-flat-selected')) this.map.setPaintProperty('fm-flat-selected', 'line-color', LOOKS[this.ui.mode].selection);
   }
 
   // ---- UI state -------------------------------------------------------------------------------------------------------
@@ -1279,26 +1284,28 @@ export class MapController {
     const panden = ready.reduce((s, e) => s + (e.view?.tile.buildings ?? 0), 0);
     const mb = ready.reduce((s, e) => s + (e.view?.tile.bytes ?? 0), 0) / 1e6;
     let text: string;
-    if (this.wantFlat) text = this.map.getZoom() < 13 ? 'Zoom in voor de panden' : 'Panden in 2D';
+    // the lines that only say what is drawn: of use when looking into the map (?debug), not to its visitors
+    let counts = false;
+    if (this.wantFlat) { counts = this.map.getZoom() >= 13; text = counts ? 'Panden in 2D' : 'Zoom in voor de panden'; }
     else if (this.flat) text = '3D-modellen niet bereikbaar · panden als blokken';
     // the 3D engine itself is on its way (the first time the 3D view is shown)
     else if (this.loading3d) text = '3D-panden laden…';
     else if (this.map.getZoom() < MIN_ZOOM_3D) text = 'Zoom in om de panden in 3D te laden';
     else if (loading) text = `3D-panden laden… ${nf.format(panden)} in beeld`;
-    else text = `${nf.format(panden)} panden in 3D${this.blockIds.size ? ` · ${nf.format(this.blockIds.size)} als blok` : ''}${this.layer?.treeCount ? ` · ${nf.format(this.layer.treeCount)} bomen` : ''} · ${ready.length} tegels · ${nf1.format(mb)} MB`;
-    this.ui.status = { text, busy: loading > 0 };
+    else { counts = true; text = `${nf.format(panden)} panden in 3D${this.blockIds.size ? ` · ${nf.format(this.blockIds.size)} als blok` : ''}${this.layer?.treeCount ? ` · ${nf.format(this.layer.treeCount)} bomen` : ''} · ${ready.length} tegels · ${nf1.format(mb)} MB`; }
+    this.ui.status = { text, busy: loading > 0, quiet: counts && loading === 0 };
   }
 
   /** the legend row a building falls in for the active layer */
-  private valueOf(b: number, pand?: string): { color: number; label: string; title: string } {
+  private valueOf(b: number, pand?: string): { color: number; label: string; title: string; none: boolean } {
     const neutral = NEUTRAL[this.ui.mode].noData;
-    if (b < 0 && pand && this.data.outside.has(pand)) return { color: neutral, label: this.ui.ownerOnly ? 'Niet in de selectie (eigendom of gebied)' : 'Buiten het gebied van deze kaart', title: this.theme.name };
-    if (b < 0 || !this.result) return { color: neutral, label: 'Geen FunderMaps-gegevens', title: this.theme.name };
+    if (b < 0 && pand && this.data.outside.has(pand)) return { color: neutral, label: this.ui.ownerOnly ? 'Niet in de selectie (eigendom of gebied)' : 'Buiten het gebied van deze kaart', title: this.theme.name, none: true };
+    if (b < 0 || !this.result) return { color: neutral, label: 'Geen FunderMaps-gegevens', title: this.theme.name, none: true };
     const r = this.result.rows[b];
-    if (r === -1) return { color: neutral, label: this.theme.stacked ? 'Niet in deze lagen' : 'Niet in deze laag', title: this.theme.name };
-    if (r === -2) return { color: this.result.colors[b], label: 'Overig', title: this.theme.name };
+    if (r === -1) return { color: neutral, label: this.theme.stacked ? 'Niet in deze lagen' : 'Niet in deze laag', title: this.theme.name, none: true };
+    if (r === -2) return { color: this.result.colors[b], label: 'Overig', title: this.theme.name, none: false };
     const section = this.result.sections[r >> 8];
-    return { color: section.rows[r & 255].color, label: section.rows[r & 255].name, title: this.result.sections.length > 1 ? section.title : this.theme.name };
+    return { color: section.rows[r & 255].color, label: section.rows[r & 255].name, title: this.result.sections.length > 1 ? section.title : this.theme.name, none: false };
   }
 
   private props(hit: Hit): { b: number; p: Props } {
@@ -1333,7 +1340,7 @@ export class MapController {
       x, y,
       title: b >= 0 ? 'Pand' : 'Pand zonder FunderMaps-gegevens',
       more: count > 1 ? `${nf.format(count)} adressen` : count === 1 ? '1 adres' : '',
-      swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label,
+      swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label, valueNone: v.none,
       facts: facts.filter((x): x is [string, string] => !!x[1]).slice(0, 6),
     };
   }
@@ -1384,7 +1391,7 @@ export class MapController {
       eyebrow: [place?.neighborhood_name, place?.municipality_name].filter(Boolean).join(' · '),
       title: address ?? (this.infoFor && !place ? 'Adres laden…' : 'Pand zonder adres'),
       sub: [place?.postal_code ? `${place.postal_code.slice(0, 4)} ${place.postal_code.slice(4)}` : null, count > 1 ? `en ${nf.format(count - 1)} ander${count > 2 ? 'e' : ''} adres${count > 2 ? 'sen' : ''}` : null].filter(Boolean).join(' · '),
-      swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label,
+      swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label, valueNone: v.none,
       hasData: b >= 0,
       stats: [
         ['Bouwjaar', String(p.construction_year ?? f?.builtYear ?? '–')],
