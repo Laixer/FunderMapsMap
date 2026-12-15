@@ -46,6 +46,12 @@ pnpm build      # type check + production build into dist/
   for, merged per building as `candidate_type` and `candidate_grade`, and the layer listed. A colour per type and its
   pale shade where the model's grade is "zwak"; the legend has a row for each. Rule and legend are written out in
   `src/engine/themes.ts`, not frozen. The source has no tile list, so the 2D map names its tiles itself.
+- **A mapset that shows another model:** the buildings of another model than the one in use are a source for some
+  readers only with the vector layer and fields of `buildings` (today `buildings_2027_1`). A mapset whose tile token
+  names it shows that model: every buildings tile of that mapset, in 2D and in 3D, is asked at that source
+  (`withTileToken` and `buildingsSource` in `src/data/tile-token.ts`), so every layer, legend and count follows without
+  a rule of its own. The layer panel says which model the map shows; the building panel reads the API and keeps
+  showing the model in use, and says so.
 - **Mapsets and links:** `/map/<mapset>` opens a public mapset from the API (`/api/mapset/<id or slug>`): its layer
   set, note, disclaimer, centre and fence. `/map/<mapset>/building/<pand id>(/<panel>)` opens a building on it; the
   earlier map app's old forms (`/kaart/…`, `…/gebouw/…`) and `?lat=…&lng=…` work too. The camera is in the hash

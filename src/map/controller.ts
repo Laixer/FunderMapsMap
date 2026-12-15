@@ -28,7 +28,7 @@ import { countAreaKm2, countAreaOutline } from '@/map/count-area';
 import { markdown } from '@/lib/markdown';
 import type { LeafTile } from '@/engine/bag3d-tileset';
 import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER } from '@/config';
-import { namedSources, setTileToken, tileBase, tokenScope, tokenSources, withTileToken } from '@/data/tile-token';
+import { buildingsSource, modelOf, namedSources, setTileToken, tileBase, tokenScope, tokenSources, withTileToken } from '@/data/tile-token';
 import { CANDIDATE_SOURCE } from '@/engine/themes';
 
 setWorkerUrl(maplibreWorker);
@@ -58,7 +58,7 @@ export interface UiState {
   /** the building-block outlines ("Bouwkundige eenheid") on the ground */
   clusters: boolean;
   /** the open mapset (/map/<slug>): its name, note and disclaimer as HTML */
-  mapset: null | { id: string; name: string; note: string; consent: string };
+  mapset: null | { id: string; name: string; note: string; consent: string; model: string };
   /** the mapsets to choose from (a user's organisation's), for the picker */
   mapsets: { id: string; slug: string; name: string }[];
   /** the trees of the BGT in the 3D view */
@@ -214,6 +214,8 @@ export class MapController {
   private mapset: Mapset | null = null;
   /** the tile token in use (the open mapset's), and the timer that renews it */
   private tileToken: string | null = null;
+  /** the tile source the buildings on the map were read from (`buildings`, or another model's buildings) */
+  private buildingsAt = 'buildings';
   private renewTimer = 0;
   /** the open mapset's fence as a MapLibre filter (flat mode) */
   private fence: unknown[] | null = null;
@@ -1027,7 +1029,7 @@ export class MapController {
     this.ui.groups = this.catalog.groups;
     this.ui.group = this.chosen.group;
     this.ui.themeId = this.chosen.id;
-    this.ui.mapset = { id: m.id, name: m.name, note: m.note ? markdown(m.note) : '', consent: m.consent ? markdown(m.consent) : '' };
+    this.ui.mapset = { id: m.id, name: m.name, note: m.note ? markdown(m.note) : '', consent: m.consent ? markdown(m.consent) : '', model: modelOf(buildingsSource(tokenSources(m.tileToken))) };
     store.set(m.public ? 'last-viewed-public-mapset' : 'last-viewed-private-mapset', m.id);
     store.set('fm-last-mapset', m.id);
     this.useTileToken(m);
@@ -1050,10 +1052,33 @@ export class MapController {
     this.scheduleTokenRenewal(m);
   }
 
+  /**
+   * The 2D map's buildings source again, with nothing loaded, and every layer drawn from it back in its place. For
+   * when the buildings are read somewhere else than before (another model): then no tile that is loaded may stay.
+   * Asking the source to load again is not enough for that: a tile that is being redrawn at that moment keeps what it
+   * holds, and the map would show one model under the other's name.
+   */
+  private rebuildBuildingsSource() {
+    if (!this.map.getSource('fm')) return;
+    const all = this.map.getStyle()?.layers ?? [];
+    const from = (l: unknown) => (l as { source?: string }).source === 'fm';
+    // each layer of the source, with the first layer above it that stays
+    const mine = all.map((l, i) => ({ l, before: all.slice(i + 1).find((n) => !from(n))?.id })).filter(({ l }) => from(l));
+    for (const { l } of mine) this.map.removeLayer(l.id);
+    this.map.removeSource('fm');
+    this.map.addSource('fm', { type: 'vector', url: `${TILESERVER}/buildings` });
+    for (const { l, before } of mine) this.map.addLayer(l, before);
+  }
+
   /** every data tile again: our own per-building data and the map's vector sources on our tile server */
   private reloadDataTiles() {
     this.data.reset();
+    // where the buildings are read from now on, also when the map's style is not there yet
+    const at = buildingsSource(namedSources());
+    const moved = at !== this.buildingsAt;
+    this.buildingsAt = at;
     try {
+      if (moved) this.rebuildBuildingsSource();
       // a source for some readers only that the token of now does not name leaves the map, with the layer drawn from
       // it: asked with this token the tile server has nothing to give
       const named = `fm-${CANDIDATE_SOURCE}`;
@@ -1064,6 +1089,8 @@ export class MapController {
       }
       for (const id of Object.keys(this.map.getStyle()?.sources ?? {})) {
         const source = this.map.getSource(id) as (VectorTileSource & { url?: string }) | undefined;
+        // (the buildings source that was just made again loads by itself)
+        if (moved && id === 'fm') continue;
         if (source?.type === 'vector' && typeof source.url === 'string' && source.url.startsWith(`${TILESERVER}/`) && !source.url.includes('/style/')) source.setUrl(source.url);
         // a source without a tile list (sourceFor): the same tiles again, asked with the token of now
         else if (source?.type === 'vector' && id === named) source.setTiles(source.tiles);
@@ -1094,11 +1121,19 @@ export class MapController {
     this.mapset.tileTokenExpires = fresh.tileTokenExpires;
     const held = this.mapsets.find((x) => x.id === id);
     if (held) { held.tileToken = fresh.tileToken; held.tileTokenExpires = fresh.tileTokenExpires; }
+    const readBefore = buildingsSource(tokenSources(this.tileToken));
     this.tileToken = fresh.tileToken;
     setTileToken(fresh.tileToken);
-    // tiles that were refused while the old token had ended are asked again
-    this.data.retryFailed();
-    if (this.started) this.onMoveEnd();
+    const readNow = buildingsSource(tokenSources(fresh.tileToken));
+    if (readNow !== readBefore) {
+      // the mapset reads its buildings somewhere else than an hour ago: what is loaded is the other model's
+      if (this.ui.mapset?.id === id) this.ui.mapset.model = modelOf(readNow);
+      this.reloadDataTiles();
+    } else {
+      // tiles that were refused while the old token had ended are asked again
+      this.data.retryFailed();
+      if (this.started) this.onMoveEnd();
+    }
     this.scheduleTokenRenewal(this.mapset);
   }
 

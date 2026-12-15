@@ -78,6 +78,8 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
           <option v-for="m in more" :key="m.id" :value="m.slug">{{ m.name }}</option>
         </select>
       </div>
+      <!-- a mapset that shows another model than the one in use says so: the building panel keeps the one in use -->
+      <p v-if="ui.mapset?.model" class="notice model" role="note">De kaart toont <strong>model {{ ui.mapset.model }}</strong>. Het pandpaneel toont het huidige model.</p>
       <details v-if="ui.mapset?.note" class="about">
         <summary>Over deze kaartbundel</summary>
         <div class="md" v-html="ui.mapset.note"></div>
@@ -181,6 +183,7 @@ h1 { margin: 0; font-size: 16px; font-weight: 680; letter-spacing: -0.015em; lin
 /* the open mapset is the one in the select: marked as an open tab is */
 .more.on { color: var(--accent-text); font-weight: 650; border-color: var(--accent-line); background-color: var(--accent-soft); }
 .notice { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--raise); font-size: 12.5px; color: var(--ink-2); }
+.notice.model strong { color: var(--ink); font-weight: 600; }
 .about { border-radius: 12px; background: var(--raise); font-size: 13px; }
 .about summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 12px; cursor: pointer; font-weight: 600; color: var(--ink-2); list-style: none; transition: background var(--fast) ease-out; }
 .about summary::-webkit-details-marker { display: none; }
