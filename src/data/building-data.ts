@@ -3,6 +3,7 @@
 // tiles around the view (bounded, farthest dropped first) and offers one flat list + an index by pand number, which the
 // map joins to the 3D BAG features. This replaces the prototype's per-city export files: it works for the whole country.
 import type { DataReply, Props } from './data-worker';
+import { buildingsSource } from './tile-token';
 
 export type { Props };
 
@@ -88,7 +89,7 @@ export class BuildingData {
     const id = this.next++;
     this.tiles.set(key, { key, x, y, state: 'loading', buildings: [] });
     this.pending.set(id, key);
-    this.workers[this.turn++ % this.workers.length].postMessage({ id, base: this.base(), z: Z, x, y, named: this.named() });
+    this.workers[this.turn++ % this.workers.length].postMessage({ id, base: this.base(), z: Z, x, y, named: this.named(), buildings: buildingsSource(this.named()) });
   }
 
   private receive(reply: DataReply) {

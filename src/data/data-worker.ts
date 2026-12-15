@@ -1,6 +1,7 @@
 // Web Worker: for one zoom-14 tile, fetches our three per-building vector tile sources (Martin) and returns one property
 // object per building, keyed by the 16-digit BAG pand number:
-//   buildings    every building with every field of the model (building_id)
+//   buildings    every building with every field of the model (building_id); read from the source the request names
+//                (`buildings`): another model's buildings for a mapset that shows that model, the same vector layer
 //   facade_scan  the latest facade scan of a building (external_id): risk, facade_scan_risk, facade_type, skewed_*, …
 //   incident     buildings with a melding (id): adds incident = true
 // and, only when the open mapset's tile token names it (a source for some readers only):
@@ -11,7 +12,7 @@ import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 
 export type Props = Record<string, string | number | boolean>;
-export interface DataRequest { id: number; base: string; z: number; x: number; y: number; named?: string[] }
+export interface DataRequest { id: number; base: string; z: number; x: number; y: number; named?: string[]; buildings?: string }
 export interface DataReply { id: number; buildings?: Props[]; error?: string }
 
 const scope = self as unknown as { onmessage: ((e: MessageEvent<DataRequest>) => void) | null; postMessage: (msg: DataReply) => void };
@@ -33,11 +34,11 @@ async function layer(url: string, name: string, optional = false): Promise<Props
 }
 
 scope.onmessage = async (e) => {
-  const { id, base, z, x, y, named } = e.data;
+  const { id, base, z, x, y, named, buildings: buildingsAt } = e.data;
   try {
     const at = (source: string) => `${base}/${source}/${z}/${x}/${y}`;
     const [buildings, facades, incidents, candidates] = await Promise.all([
-      layer(at('buildings'), 'buildings'),
+      layer(at(buildingsAt ?? 'buildings'), 'buildings'),
       layer(at('facade_scan'), 'facade_scan'),
       layer(at('incident'), 'incident'),
       named?.includes('foundation_candidate') ? layer(at('foundation_candidate'), 'foundation_candidate', true) : [],

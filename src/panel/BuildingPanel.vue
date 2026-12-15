@@ -13,7 +13,8 @@ import OwnAssessment from './OwnAssessment.vue';
 import { reloadAssessments, saveAssessment } from './data';
 import StatisticsDialog from './StatisticsDialog.vue';
 
-const props = defineProps<{ pand: string; info: NonNullable<UiState['info']>; orbiting?: boolean }>();
+/** `model`: the model the map shows when that is another one than the one in use (which this panel always shows) */
+const props = defineProps<{ pand: string; info: NonNullable<UiState['info']>; orbiting?: boolean; model?: string }>();
 const emit = defineEmits<{ close: []; orbit: [] }>();
 // the address of this page as it stands (the building and where the map looks), for "Link kopiëren"
 const pageUrl = () => location.href;
@@ -258,6 +259,7 @@ const ICON = {
         </button>
       </div>
     </header>
+    <p v-if="model" class="model-note" role="note">Dit paneel toont het huidige model. De kaart toont model {{ model }}.</p>
 
     <div v-if="!data?.ready" class="body" aria-busy="true">
       <div class="skeleton tall"></div>
@@ -418,6 +420,7 @@ const ICON = {
 .eyebrow { margin: 0 0 4px; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); min-height: 1em; }
 h2 { margin: 0; font-size: 20px; font-weight: 680; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
 .sub { margin: 4px 0 0; color: var(--ink-2); font-size: 13.5px; }
+.model-note { margin: 12px 16px 0; padding: 8px 12px; border-radius: 10px; background: var(--raise); font-size: 12.5px; color: var(--ink-2); }
 .pand { margin: 6px 0 0; font: 400 11.5px var(--mono); letter-spacing: .02em; color: var(--muted); }
 /* rows as tall as what is in them: a part that clips itself (a list, a clamped note) is not squeezed when the body scrolls */
 .body { overflow: auto; padding: 16px; display: grid; gap: 12px; grid-auto-rows: max-content; align-content: start; scrollbar-width: thin; }
