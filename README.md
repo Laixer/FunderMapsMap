@@ -111,7 +111,8 @@ pnpm build      # type check + production build into dist/
   scene, the tile workers and the tileset walk, behind `src/engine/engine3d.ts`) is a part of the build of its own,
   fetched the first time the 3D view is shown: a 2D map downloads none of it.
 - **Trees (a prototype):** in the 3D view, from zoom 15, every tree the BGT has registered stands on the map: the
-  BGT's tree points from PDOK (`src/data/trees.ts`, per map cell, removed trees left out) drawn as one low-poly tree
+  BGT's standing trees from our tile server (source `trees`, one tile per map cell of ~600 m, `src/data/trees.ts`;
+  the tile server keeps a copy of the BGT's trees from PDOK, refreshed monthly) drawn as one low-poly tree
   per point with instancing (`BuildingLayer.setTrees`), lit like the buildings and casting shadows. The BGT says where a
   tree stands, not how tall it is: the height drawn (6 to 15 m) is made up from the position, the same on every visit.
   A "Bomen" switch turns them off. Nothing is done with them yet beyond showing them.
