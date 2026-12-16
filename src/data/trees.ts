@@ -1,15 +1,16 @@
-// The trees of the Netherlands as points, straight from the BGT (Basisregistratie Grootschalige Topografie, PDOK, open
-// data, CC0): every tree a municipality or other source holder has registered. Fetched per map cell around the view and
-// kept while it is near. The BGT says where a tree stands, not how tall it is or what kind it is.
-import { BGT } from '@/config';
+// The trees of the Netherlands as points: every standing tree of the BGT (Basisregistratie Grootschalige Topografie,
+// PDOK, open data, CC0), from our tile server (source `trees`, one vector layer of points; the tile server keeps a
+// copy of the BGT's trees up to date). Asked per map cell around the view, one tile per cell, and kept while it is
+// near. The BGT says where a tree stands, not how tall it is or what kind it is.
+import { VectorTile } from '@mapbox/vector-tile';
+import { PbfReader } from 'pbf';
+import { TILESERVER } from '@/config';
 
 /** web-mercator zoom of the cells the trees are asked for in (about 600 m across here) */
 const Z = 16;
 /** at most this many cells are asked for per view, the nearest first, and this many are kept */
 const MAX_WANTED = 20;
 const MAX_KEPT = 60;
-/** a cell of a park can hold thousands of trees: the service gives 1000 per page */
-const MAX_PAGES = 6;
 
 const tileX = (lon: number) => ((lon + 180) / 360) * 2 ** Z;
 const tileY = (lat: number) => ((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** Z;
@@ -17,6 +18,22 @@ const lonOf = (x: number) => (x / 2 ** Z) * 360 - 180;
 const latOf = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** Z))) * 180) / Math.PI;
 
 interface Cell { key: string; x: number; y: number; state: 'loading' | 'ready' | 'error'; abort: AbortController; n: number }
+
+/**
+ * The trees of one tile as lon/lat pairs. The tile server puts every tree in one tile only (a tree on the edge
+ * between two belongs to one of them), so cells side by side never draw a tree twice. An empty tile has no bytes.
+ */
+export function treesOfTile(bytes: Uint8Array, x: number, y: number): Float64Array {
+  if (!bytes.length) return new Float64Array(0);
+  const layer = new VectorTile(new PbfReader(bytes)).layers.trees;
+  if (!layer) return new Float64Array(0);
+  const out: number[] = [];
+  for (let i = 0; i < layer.length; i++) {
+    const f = layer.feature(i);
+    for (const part of f.loadGeometry()) for (const p of part) out.push(lonOf(x + p.x / f.extent), latOf(y + p.y / f.extent));
+  }
+  return new Float64Array(out);
+}
 
 export class TreeData {
   private cells = new Map<string, Cell>();
@@ -64,28 +81,15 @@ export class TreeData {
     this.cells.set(key, cell);
     this.loading++;
     try {
-      const bbox = [lonOf(x), latOf(y + 1), lonOf(x + 1), latOf(y)].map((v) => v.toFixed(6)).join(',');
-      let url: string | null = `${BGT}/collections/vegetatieobject_punt/items?bbox=${bbox}&limit=1000&f=json`;
-      const out: number[] = [];
-      for (let page = 0; url && page < MAX_PAGES; page++) {
-        const res: Response = await fetch(url, { signal: cell.abort.signal });
-        if (!res.ok) throw new Error(`BGT ${res.status}`);
-        const json = await res.json();
-        for (const f of json.features ?? []) {
-          const p = f.properties ?? {};
-          // only trees that stand there now: the BGT keeps what was removed, with the day it ended
-          if (p.eind_registratie || p.status !== 'bestaand' || (p.plus_type ?? 'boom') !== 'boom') continue;
-          const c = f.geometry?.coordinates;
-          // a point on the cell's edge comes with both cells: it belongs to the one it lies in
-          if (Array.isArray(c) && Math.floor(tileX(c[0])) === x && Math.floor(tileY(c[1])) === y) out.push(c[0], c[1]);
-        }
-        url = (json.links ?? []).find((l: { rel: string; href: string }) => l.rel === 'next')?.href ?? null;
-      }
+      // the plain address: the trees are open data, the tile server asks no token for them
+      const res = await fetch(`${TILESERVER}/trees/${Z}/${x}/${y}`, { signal: cell.abort.signal });
+      if (!res.ok) throw new Error(`trees ${res.status}`);
+      const lonLat = treesOfTile(new Uint8Array(await res.arrayBuffer()), x, y);
       if (this.cells.get(key) !== cell) return;
       cell.state = 'ready';
-      cell.n = out.length / 2;
+      cell.n = lonLat.length / 2;
       this.count += cell.n;
-      this.onCell(key, new Float64Array(out));
+      this.onCell(key, lonLat);
     } catch (err) {
       if (this.cells.get(key) !== cell) return;
       if (!String(err).includes('abort')) console.error(err);
