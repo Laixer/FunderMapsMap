@@ -301,7 +301,7 @@ const ICON = {
           </div>
           <p class="section">Weet u meer over dit pand?</p>
           <div class="ways">
-            <a class="way" :href="meldenLink(pand)" target="_blank" rel="noopener" data-melden-link><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.report" /></svg>Funderingsinformatie doorgeven</a>
+            <a class="way" :href="meldenLink(pand)" target="_blank" rel="noopener" data-melden-link><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.report" /></svg>Informatie doorgeven</a>
           </div>
         </nav>
       </template>
