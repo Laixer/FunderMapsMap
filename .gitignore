@@ -5,3 +5,4 @@ dist/
 # never commit per-building exports or presigned data: the map reads our tiles, nothing private lives in this repo
 *.json.gz
 data-private/
+dist-e2e
