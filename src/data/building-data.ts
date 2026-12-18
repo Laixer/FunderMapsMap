@@ -39,9 +39,11 @@ export class BuildingData {
 
   /**
    * `base`: where the data tiles are asked right now (it changes with the open mapset's tile token). `named`: the
-   * sources for some readers only that this token names, asked for along with the others.
+   * sources for some readers only that this token names, asked for along with the others. `onRefused`: the tile server
+   * refused a tile (403, with the address that was asked): its token had ended, most likely.
    */
-  constructor(private base: () => string, private onChange: () => void, private named: () => string[] = () => []) {
+  constructor(private base: () => string, private onChange: () => void, private named: () => string[] = () => [],
+    private onRefused: (url: string) => void = () => {}) {
     this.workers = Array.from({ length: 2 }, () => new Worker(new URL('./data-worker.ts', import.meta.url), { type: 'module' }));
     for (const w of this.workers) w.onmessage = (e: MessageEvent<DataReply>) => this.receive(e.data);
   }
@@ -100,6 +102,7 @@ export class BuildingData {
     if (reply.error) {
       console.error(reply.error);
       tile.state = 'error';
+      if (reply.error.startsWith('403 ')) this.onRefused(reply.error.slice(4));
     } else {
       tile.state = 'ready';
       tile.buildings = reply.buildings ?? [];

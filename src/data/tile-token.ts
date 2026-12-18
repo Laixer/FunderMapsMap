@@ -38,6 +38,12 @@ export function withTileToken(url: string): string {
   return `${m[1]}/t/${token}/${path}`;
 }
 
+/** the token a data tile's address carries (`<tileserver>/t/<token>/…`); null for any other address */
+export function tokenIn(url: string): string | null {
+  if (!url.startsWith(`${TILESERVER}/t/`)) return null;
+  return url.slice(TILESERVER.length + 3).split('/')[0] || null;
+}
+
 /** where the buildings are read, given the sources a token names: the model source among them, else `buildings` */
 export function buildingsSource(named: string[]): string {
   return named.find((s) => MODEL_BUILDINGS.includes(s)) ?? 'buildings';

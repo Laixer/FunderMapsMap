@@ -28,7 +28,7 @@ import { countAreaKm2, countAreaOutline } from '@/map/count-area';
 import { markdown } from '@/lib/markdown';
 import type { LeafTile } from '@/engine/bag3d-tileset';
 import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER } from '@/config';
-import { buildingsSource, modelOf, namedSources, setTileToken, tileBase, tokenScope, tokenSources, withTileToken } from '@/data/tile-token';
+import { buildingsSource, modelOf, namedSources, setTileToken, tileBase, tokenIn, tokenScope, tokenSources, withTileToken } from '@/data/tile-token';
 import { CANDIDATE_SOURCE } from '@/engine/themes';
 
 setWorkerUrl(maplibreWorker);
@@ -217,6 +217,13 @@ export class MapController {
   /** the tile source the buildings on the map were read from (`buildings`, or another model's buildings) */
   private buildingsAt = 'buildings';
   private renewTimer = 0;
+  /** the renewal under way, for which mapset (one at a time per mapset) */
+  private renewing: { id: string; done: Promise<void> } | null = null;
+  /** when a refused tile last asked for a fresh token: at most once in two minutes, so a refusing server makes no loop */
+  private refusedAt = 0;
+  /** tiles of the map's own sources (2D) that were refused, per source: asked again after the next renewal */
+  private flatRefused = new Map<string, { z: number; x: number; y: number }[]>();
+  private retryTimer = 0;
   /** the open mapset's fence as a MapLibre filter (flat mode) */
   private fence: unknown[] | null = null;
   /** the mapset, building and panel in the address */
@@ -331,7 +338,7 @@ export class MapController {
     this.route = { ...route, building: target?.pand ?? route.building };
     this.pendingSelect = target?.pand ?? null;
     this.frame = makeFrame(start.center[0], start.center[1]);
-    this.data = new BuildingData(tileBase, () => this.onData(), namedSources);
+    this.data = new BuildingData(tileBase, () => this.onData(), namedSources, (url) => this.onTileRefused(url));
     // the trees of each cell go to whichever scene is current (the scene starts over far across the country); a scene
     // that comes later gets the cells kept here
     this.trees = new TreeData((key, lonLat) => {
@@ -367,6 +374,16 @@ export class MapController {
     // address naming a mapset that did not open is left as it was.
     if (!route.mapset || mapset) writeRoute(this.route, false);
     addEventListener('popstate', () => this.followRoute(parseRoute()));
+    // The renewal timer alone misses a computer that slept or a tab the browser froze: the token can end while nothing
+    // runs, and the tiles asked on waking are refused. So also look when the page is seen again, comes back from the
+    // back-forward cache or the network returns, and when the tile server refuses a tile.
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.renewIfEnding(); });
+    addEventListener('pageshow', () => this.renewIfEnding());
+    addEventListener('online', () => this.renewIfEnding());
+    this.map.on('error', (e) => {
+      const { error: err, sourceId } = e as { error?: { status?: number; url?: string }; sourceId?: string };
+      if (err?.status === 403 && err.url) this.onTileRefused(err.url, sourceId);
+    });
 
     this.map.on('load', () => {
       this.started = true;
@@ -1105,16 +1122,69 @@ export class MapController {
   private scheduleTokenRenewal(m: Mapset) {
     clearTimeout(this.renewTimer);
     if (!m.tileToken || !m.tileTokenExpires) return;
-    this.renewTimer = window.setTimeout(() => void this.renewTileToken(m.id), Math.max(0, m.tileTokenExpires - Date.now() - 10 * 60_000));
+    this.renewTimer = window.setTimeout(() => this.renewNow(), Math.max(0, m.tileTokenExpires - Date.now() - 10 * 60_000));
+  }
+
+  /** the open mapset's token ends within ten minutes, or has ended: a fresh one now, not when the timer says */
+  private renewIfEnding() {
+    const m = this.mapset;
+    if (!m?.tileToken || !m.tileTokenExpires || m.tileTokenExpires - Date.now() > 10 * 60_000) return;
+    this.renewNow();
+  }
+
+  /** a fresh tile token for the open mapset now; a renewal for it that is under way already is not started again */
+  private renewNow() {
+    const id = this.mapset?.id;
+    if (!id) return;
+    clearTimeout(this.renewTimer);
+    if (this.renewing?.id === id) return;
+    const done: Promise<void> = this.renewTileToken(id).finally(() => { if (this.renewing?.done === done) this.renewing = null; });
+    this.renewing = { id, done };
+  }
+
+  /**
+   * The tile server refused a data tile (403). Asked with an earlier token (it was renewed meanwhile): only the tile
+   * again. Asked with the token in use: that token has ended, most likely (the machine slept past the timer), so a
+   * fresh one, and the refused tiles again once it is there. Once in two minutes at most: a server that refuses every
+   * token gets no stream of renewals.
+   */
+  private onTileRefused(url: string, flatSource?: string) {
+    const used = tokenIn(url);
+    if (!used || !this.mapset) return;
+    const zxy = /\/(\d+)\/(\d+)\/(\d+)$/.exec(url);
+    if (flatSource && zxy) {
+      const list = this.flatRefused.get(flatSource) ?? [];
+      list.push({ z: Number(zxy[1]), x: Number(zxy[2]), y: Number(zxy[3]) });
+      this.flatRefused.set(flatSource, list);
+    }
+    if (used !== this.tileToken) { this.retryRefused(); return; }
+    if (this.renewing?.id === this.mapset.id) return;   // its end asks for the tiles again
+    if (Date.now() - this.refusedAt < 120_000) return;
+    this.refusedAt = Date.now();
+    this.renewNow();
+  }
+
+  /** the refused tiles again, asked with the token of now (once for a burst of refusals) */
+  private retryRefused() {
+    if (this.retryTimer) return;
+    this.retryTimer = window.setTimeout(() => {
+      this.retryTimer = 0;
+      this.data.retryFailed();
+      for (const [source, tiles] of this.flatRefused) {
+        try { if (this.map.getSource(source)) this.map.refreshTiles(source, tiles); } catch { /* gone meanwhile */ }
+      }
+      this.flatRefused.clear();
+      if (this.started) this.onMoveEnd();
+    }, 300);
   }
 
   private async renewTileToken(id: string) {
     if (this.mapset?.id !== id) return;
-    const fresh = await renewMapset(this.mapset, this.isUser, AbortSignal.timeout(8000)).catch(() => null);
+    const fresh = await renewMapset(this.mapset, this.isUser, AbortSignal.timeout(8000), (all) => this.freshTokens(all)).catch(() => null);
     if (this.mapset?.id !== id) return;
     if (!fresh?.tileToken) {
       // not now (offline, the API busy): the tiles already on the map stay; try again in a minute
-      this.renewTimer = window.setTimeout(() => void this.renewTileToken(id), 60_000);
+      this.renewTimer = window.setTimeout(() => this.renewNow(), 60_000);
       return;
     }
     this.mapset.tileToken = fresh.tileToken;
@@ -1131,10 +1201,17 @@ export class MapController {
       this.reloadDataTiles();
     } else {
       // tiles that were refused while the old token had ended are asked again
-      this.data.retryFailed();
-      if (this.started) this.onMoveEnd();
+      this.retryRefused();
     }
     this.scheduleTokenRenewal(this.mapset);
+  }
+
+  /** the user's other mapsets keep a fresh token too: switching to one after hours would otherwise use an ended one */
+  private freshTokens(all: Mapset[]) {
+    for (const held of this.mapsets) {
+      const f = all.find((x) => x.id === held.id);
+      if (f?.tileToken) { held.tileToken = f.tileToken; held.tileTokenExpires = f.tileTokenExpires; }
+    }
   }
 
   /**

@@ -83,11 +83,14 @@ function fromApi(raw: any): Mapset {
 
 /**
  * The same mapset asked again, for its fresh tile token: a user's own mapset comes with their list, any other by its
- * slug. Null when it is no longer there for this visitor.
+ * slug. Null when it is no longer there for this visitor. `onList` gets the user's whole list (every mapset in it with
+ * a fresh token), so the others they can switch to are fresh too.
  */
-export async function renewMapset(m: Mapset, withLogin: boolean, signal?: AbortSignal): Promise<Mapset | null> {
+export async function renewMapset(m: Mapset, withLogin: boolean, signal?: AbortSignal, onList?: (all: Mapset[]) => void): Promise<Mapset | null> {
   if (withLogin) {
-    const own = (await listMapsets(signal).catch(() => [] as Mapset[])).find((x) => x.id === m.id);
+    const all = await listMapsets(signal).catch(() => [] as Mapset[]);
+    if (all.length) onList?.(all);
+    const own = all.find((x) => x.id === m.id);
     if (own) return own;
   }
   return loadMapset(m.slug, withLogin, signal);
