@@ -152,7 +152,7 @@ onMounted(async () => {
 
 <template>
   <main class="auth">
-    <a class="brand" href="/" aria-label="Naar de kaart">
+    <a class="brand" href="/" aria-label="FunderMaps, naar de kaart">
       <span class="mark" aria-hidden="true"><img src="/fundermaps-mark.svg" alt="" width="27" height="31" /></span>
       FunderMaps
     </a>

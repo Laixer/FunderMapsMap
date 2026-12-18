@@ -50,7 +50,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside); do
   <div ref="root" class="user">
     <button v-if="!session.user" class="login" :disabled="!session.ready" @click="login">Inloggen</button>
     <template v-else>
-      <button class="avatar" aria-haspopup="menu" :aria-expanded="open" :aria-label="`Account van ${session.user.name}`" @click="open = !open">{{ initials(session.user.name) }}</button>
+      <button class="avatar" aria-haspopup="menu" :aria-expanded="open" :aria-label="`Account van ${session.user.name}, ${initials(session.user.name)}`" @click="open = !open">{{ initials(session.user.name) }}</button>
       <div v-if="open" ref="menu" class="menu glass" role="menu" :style="shift ? { transform: `translateX(${shift}px)` } : undefined">
         <div class="who"><b>{{ session.user.name }}</b><small>{{ session.user.organizations[0]?.name ?? session.user.email }}</small></div>
         <button role="menuitem" @click="open = false; $emit('profile')">Profiel</button>
