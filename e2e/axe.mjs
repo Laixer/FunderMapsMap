@@ -8,21 +8,17 @@ import { MAP, accept, browser, done, login, ok, page, post } from './lib.mjs'
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
 const PAND = '0344100000000210'
-// Broken today, known, and left for a decision (2026-12-18): the gate fails on anything else. Remove a line once fixed.
-//   - light mode, login page: the button's white on green is 4.45:1 and the green links 4.15:1, under 4.5 (a colour choice;
-//     the links are reported by Chrome, not by every headless build)
-//   - the avatar button says "TT" while its name is "Account van …"; the login page's logo link likewise (label in name)
-const KNOWN = [
-  { id: 'color-contrast', target: '.primary', where: /^login page · light/ },
-  { id: 'color-contrast', target: '.link', where: /^login page · light/ },
-  { id: 'label-content-name-mismatch', target: '.avatar' },
-  { id: 'label-content-name-mismatch', target: '.brand' },
-]
+// A rule that is broken and left open on purpose goes here as { id, target, where?: /state name/ }, with its reason.
+// Empty since 2026-12-18: the login page's contrast was measured mid fade-in (the card's "pop"), the settled colours pass
+// (button 4.89:1, links 6.37:1); the avatar and the logo link now carry their visible text in their names.
+const KNOWN = []
 const known = (name, id, target) => KNOWN.some((k) => k.id === id && k.target === target && (!k.where || k.where.test(name)))
 const b = await browser()
 await post('/__reset')
 
 async function audit(p, name) {
+  // the settled page: a card or dialog fading in has lighter colours for a moment, which is not what a reader sees
+  await p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))))
   if (!(await p.evaluate(() => !!window.axe))) await p.evaluate(AXE)
   const r = await p.evaluate(async () => {
     const res = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }, resultTypes: ['violations', 'incomplete'] })
