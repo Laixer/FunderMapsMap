@@ -110,6 +110,44 @@ http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && p === '/api/auth/sign-out') return send(res, 200, { success: true }, 'application/json', { 'Set-Cookie': 'stub=; Path=/; Max-Age=0' })
     if (p === '/api/user/me') return user ? send(res, 200, ME) : send(res, 401, { message: 'Unauthorized' })
+    // ---- the building panel: made-up data, the same for every building (the address and place from the grid) ----
+    let g = /^\/api\/geocoder\/building-info\/(?:NL\.IMBAG\.PAND\.)?(\d{16})$/i.exec(p)
+    if (g) {
+      const b = BUILDINGS.find((x) => x.props.building_id.endsWith(g[1]))
+      if (!b) return send(res, 404, { message: 'Not Found' })
+      return send(res, 200, { building_id: `NL.IMBAG.PAND.${g[1]}`, building_lon: (b.box[0] + b.box[2]) / 2, building_lat: (b.box[1] + b.box[3]) / 2,
+        street: 'Voorbeeldstraat', building_number: '12', postal_code: '3511AB', city: 'Voorbeeldstad',
+        neighborhood_name: 'Voorbeeldbuurt', neighborhood_external_id: 'BU03440101', district_name: 'Centrum', district_external_id: 'WK034401',
+        municipality_name: 'Voorbeeldstad', municipality_external_id: 'GM0344', state_name: 'Utrecht', state_external_id: 'PV26' })
+    }
+    if (/^\/api\/(product|report|incident|assessment)\//.test(p) && !user) return send(res, 401, { message: 'Unauthorized' })
+    if (/^\/api\/product\/[^/]+\/analysis$/.test(p)) return send(res, 200, {
+      building_id: 'x', construction_year: 1908, construction_year_reliability: 'established', recovery_type: 'pile_in_wall', restoration_costs: 54000,
+      height: 11.4, velocity: -2.31, ground_water_level: 1.62, ground_level: -0.4, soil: 'ni_hz', surface_area: 86, damage_cause: 'drystand', enforcement_term: 5,
+      overall_quality: 'mediocre', inquiry_type: 'foundation_research', foundation_type: 'wood_charger', foundation_type_reliability: 'established',
+      drystand: 0.42, drystand_risk_reliability: 'established', drystand_risk: 'd', dewatering_depth: null, dewatering_depth_risk_reliability: 'indicative',
+      dewatering_depth_risk: null, bio_infection_risk_reliability: 'indicative', bio_infection_risk: 'b', unclassified_risk: 'c' })
+    if (/^\/api\/product\/[^/]+\/statistics$/.test(p)) return send(res, 200, {
+      foundation_type_distribution: [{ foundation_type: 'wood', percentage: 41.5 }, { foundation_type: 'concrete', percentage: 52.5 }, { foundation_type: 'no_pile', percentage: 6 }],
+      construction_year_distribution: [{ year_from: 1900, count: 120 }, { year_from: 1910, count: 85 }, { year_from: 1920, count: 240 }],
+      foundation_risk_distribution: [{ foundation_risk: 'a', percentage: 22 }, { foundation_risk: 'b', percentage: 30 }, { foundation_risk: 'c', percentage: 25 }, { foundation_risk: 'd', percentage: 15 }, { foundation_risk: 'e', percentage: 8 }],
+      data_collected_percentage: 12, total_building_restored_count: 14, total_incident_count: [], municipality_incident_count: [{ year: 2024, count: 6 }],
+      total_report_count: [{ year: 2021, count: 7 }], municipality_report_count: [] })
+    if (/^\/api\/product\/[^/]+\/subsidence\/historic$/.test(p)) return send(res, 200, Array.from({ length: 12 }, (_, i) => ({ velocity: -(i * 0.21), mark_at: new Date(Date.UTC(2023, i * 3, 1)).toISOString() })))
+    if (/^\/api\/report\/[^/]+$/.test(p)) {
+      const by = { attribution_contractor_name: 'Voorbeeld Funderingstechniek B.V.', attribution_owner_name: 'Gemeente Voorbeeld', attribution_data_owner_name: null }
+      return send(res, 200, {
+        incidents: [],
+        inquiries: [{ id: 120154, document_name: 'Funderingsonderzoek Voorbeeldstraat 12', type: 'foundation_research', document_date: '2019-06-14', document_file: null, note: null,
+          inspection: true, joint_measurement: true, floor_measurement: false, standard_f3o: true, audit_status: 'done', create_date: '2019-07-01T00:00:00Z', ...by }],
+        inquiry_samples: [{ id: 1, inquiry_id: 120154, building_id: 'x', address: 'A1', damage_cause_list: ['drystand'], damage_characteristics_list: ['crack'], built_year: '1908-01-01',
+          foundation_type: 'wood_charger', recovery_advised: true, enforcement_term: 'term05', damage_cause: 'drystand', overall_quality: 'mediocre', note: null }],
+        recoveries: [{ id: 771, document_name: 'Herstel 2021', type: 'permit', document_date: '2021-09-01', document_file: null, note: null, audit_status: 'done', create_date: '2021-10-01T00:00:00Z', ...by }],
+        recovery_samples: [{ id: 9, recovery_id: 771, building_id: 'x', type: 'pile_in_wall', pile_type: 'press', status: 'executed', facade: ['front'], permit: null, permit_date: null, recovery_date: '2021-09-01', contractor_id: 12, note: null }],
+      })
+    }
+    if (/^\/api\/incident\/building\//.test(p)) return send(res, 200, [])
+    if (/^\/api\/assessment\//.test(p)) return send(res, 404, { message: 'Not Found' })
     if (p === '/api/mapset') return user ? send(res, 200, [mapset(MAPSETS.public), mapset(MAPSETS.own)]) : send(res, 401, { message: 'Unauthorized' })
     const m = /^\/api\/mapset\/([^/]+)$/.exec(p)
     if (m) {

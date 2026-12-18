@@ -22,6 +22,11 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
 - `guest.mjs`: a visitor without a login: public mapsets only, the disclaimer, the mapset's own layers and legend,
   buildings drawn, no card per building, back to the public map looked at last;
 - `login.mjs`: a wrong password, logging in on to the page asked for, the user's menu and mapsets, logging out;
+- `panel.mjs`: a building link: nothing per building for a guest (and no call that needs a login), the panel with
+  address, tab title and the facts in words for a user;
+- `legend.mjs`: legend rows as switches: one off takes its buildings' colour away, "Alles tonen" brings it back;
+- `axe.mjs`: axe-core (WCAG 2.x A and AA) over the main states, light and dark; a broken rule fails the check unless
+  it is on the short `KNOWN` list at the top of the file (each with the reason it is still open);
 - `token.mjs`: the tile token after a sleep, with a fake clock: a fresh one on waking, one renewal for refused tiles,
   no stream of renewals from a server that refuses every token.
 

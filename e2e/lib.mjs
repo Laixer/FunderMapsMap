@@ -45,3 +45,12 @@ export async function accept(p, wait = 8000) {
   await a.first().waitFor({ timeout: wait }).catch(() => {})
   if (await a.count()) await a.first().click()
 }
+
+/** log in on the map's own login page as the stand-in's user, on to `to` */
+export async function login(p, to = '/') {
+  await p.goto(`${MAP}/login?redirect=${encodeURIComponent(to)}`)
+  await p.getByLabel('E-mailadres').fill('test@example.test')
+  await p.getByLabel('Wachtwoord').fill('goed-wachtwoord')
+  await p.getByRole('button', { name: 'Inloggen', exact: true }).click()
+  await p.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 20000 }).catch(() => {})
+}
