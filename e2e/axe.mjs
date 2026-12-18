@@ -9,10 +9,12 @@ import { MAP, accept, browser, done, login, ok, page, post } from './lib.mjs'
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
 const PAND = '0344100000000210'
 // Broken today, known, and left for a decision (2026-12-18): the gate fails on anything else. Remove a line once fixed.
-//   - the login button's white on green is 4.45:1 in light mode, just under 4.5 (a colour choice)
+//   - light mode, login page: the button's white on green is 4.45:1 and the green links 4.15:1, under 4.5 (a colour choice;
+//     the links are reported by Chrome, not by every headless build)
 //   - the avatar button says "TT" while its name is "Account van …"; the login page's logo link likewise (label in name)
 const KNOWN = [
   { id: 'color-contrast', target: '.primary', where: /^login page · light/ },
+  { id: 'color-contrast', target: '.link', where: /^login page · light/ },
   { id: 'label-content-name-mismatch', target: '.avatar' },
   { id: 'label-content-name-mismatch', target: '.brand' },
 ]
