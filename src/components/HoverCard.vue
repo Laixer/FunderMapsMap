@@ -29,10 +29,11 @@ const shown = computed(() => !!props.tip);
 </script>
 
 <template>
-  <div v-show="shown" ref="el" class="tooltip glass" :style="pos">
+  <!-- a card without a layer value (a quay wall, a bridge) is only as wide as its title -->
+  <div v-show="shown" ref="el" class="tooltip glass" :class="{ small: tip && !tip.valueTitle }" :style="pos">
     <template v-if="tip">
       <div class="head"><b>{{ tip.title }}</b><span>{{ tip.more }}</span></div>
-      <div class="value" :class="{ none: tip.valueNone }"><span class="sw" :style="{ background: tip.swatch }"></span><span>{{ tip.valueTitle }} · <b>{{ tip.valueLabel }}</b></span></div>
+      <div v-if="tip.valueTitle" class="value" :class="{ none: tip.valueNone }"><span class="sw" :style="{ background: tip.swatch }"></span><span>{{ tip.valueTitle }} · <b>{{ tip.valueLabel }}</b></span></div>
       <div v-if="tip.facts.length" class="facts">
         <template v-for="[k, v] in tip.facts" :key="k"><span>{{ k }}</span><b>{{ v }}</b></template>
       </div>
@@ -42,7 +43,9 @@ const shown = computed(() => !!props.tip);
 
 <style scoped>
 .tooltip { position: absolute; z-index: 4; pointer-events: none; padding: 12px; border-radius: 12px; font-size: 12.5px; width: 300px; box-shadow: var(--shadow-s); }
+.tooltip.small { width: auto; }
 .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.small .head { gap: 12px; }
 .head b { font-size: 13.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .head span { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .value { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--raise); color: var(--ink-2); }

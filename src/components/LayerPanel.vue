@@ -127,6 +127,7 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
         <div class="switches">
           <label class="switch">3D-panden<input type="checkbox" :checked="!ui.flat" @change="ctl.setView(!($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
           <label class="switch" :class="{ off: ui.flat }">Bomen<input type="checkbox" :checked="ui.trees" :disabled="ui.flat" @change="ctl.setTrees(($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
+          <label class="switch" :class="{ off: ui.flat }">Kades en bruggen<input type="checkbox" :checked="ui.quays" :disabled="ui.flat" @change="ctl.setQuays(($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
           <label class="switch">Bouwkundige eenheid<input type="checkbox" :checked="ui.clusters" @change="ctl.setClusters(($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
           <label v-if="ui.owner" class="switch">Filter op eigendom<input type="checkbox" :checked="ui.ownerOnly" @change="ctl.setOwnerOnly(($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
         </div>
