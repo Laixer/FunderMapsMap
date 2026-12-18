@@ -58,6 +58,8 @@ export const TIP_DEPTH: Record<Kind, number> = { wood: 13, charger: 14, concrete
 export const UNDER_EXAGGERATION = 2.5;
 /** …and the piles only down to this depth (metres, real): the rest would only fill the picture */
 export const DRAWN_DEPTH = 6;
+/** the foot of a quay wall under the street, metres (schematic: brickwork on a wooden floor on piles) */
+export const QUAY_DEPTH = 2.4;
 /** floats per beam handed to the 3D engine: x1, y1, x2, y2, z, r, g, b (engine/sim.ts BEAM_STRIDE, the same) */
 export const BEAM_STRIDE = 8;
 /** the risk ramp (palette.ts): good to bad */

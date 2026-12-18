@@ -18,6 +18,7 @@ import { toHex, type PaletteName } from '@/engine/palette';
 import * as L from '@/engine/labels';
 import { BuildingData, type Props } from '@/data/building-data';
 import { TreeData } from '@/data/trees';
+import { PublicSpaceData, cellBox, markWater, waterTest, type BridgeShape, type PublicSpaceCell, type QuayShape } from '@/data/public-space';
 import { bagId, buildingInfo, type BuildingInfo } from '@/search/search';
 import { fenceExpression, fenceTest, findMapset, listMapsets, loadMapset, namesMapset, renewMapset, type Mapset } from '@/map/mapsets';
 import { loadPosition, savePosition, type Position } from '@/map/position';
@@ -32,7 +33,7 @@ import { buildingsSource, modelOf, namedSources, setTileToken, tileBase, tokenIn
 import { CANDIDATE_SOURCE } from '@/engine/themes';
 import {
   initialSim, simInput, dryness, dryColor, sunkCm, sinkColor, floodColor, legendFor, noteFor, gridFrom, fmtCount,
-  KIND_COLOR, HEAD_DEPTH, TIP_DEPTH, SINK_EXAGGERATION, NOW_YEAR, PILE_STRIDE, UNDER_EXAGGERATION, DRAWN_DEPTH, type SimMode, type SimUi, type SimInput, type Sample,
+  KIND_COLOR, HEAD_DEPTH, TIP_DEPTH, SINK_EXAGGERATION, NOW_YEAR, PILE_STRIDE, UNDER_EXAGGERATION, DRAWN_DEPTH, QUAY_DEPTH, type SimMode, type SimUi, type SimInput, type Sample,
 } from '@/map/sim';
 
 setWorkerUrl(maplibreWorker);
@@ -67,6 +68,8 @@ export interface UiState {
   mapsets: { id: string; slug: string; name: string }[];
   /** the trees of the BGT in the 3D view */
   trees: boolean;
+  /** the quay walls and bridges of the BGT in the 3D view */
+  quays: boolean;
   /** the outline of the area the legend counts is drawn on the map */
   countArea: boolean;
   /** buildings as plain blocks from our own tiles instead of 3D models: the visitor's choice, or the device's default */
@@ -101,7 +104,7 @@ export function initialUi(): UiState {
     groups: GROUPS, group: THEMES[0].group, themeId: THEMES[0].id, layers: [],
     // building outlines: off (Yorick 2026-10-22: "remove the outline on the 3d buildings, its convoluted"); the selected
     // and hovered building keep theirs
-    lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
+    lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', quays: store.get('fm-quays') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
     status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(),
     tooltip: null, info: null,
@@ -111,7 +114,7 @@ export function initialUi(): UiState {
 // ---- constants ------------------------------------------------------------------------------------------------------
 const START = { center: [4.4655, 51.9145] as [number, number], zoom: 15.5, pitch: 66, bearing: 72 };
 const MIN_ZOOM_3D = 13.5;
-/** trees are loaded from this zoom on: further out there are too many for what they add */
+/** trees, quay walls and bridges are loaded from this zoom on: further out there are too many for what they add */
 const MIN_ZOOM_TREES = 15;
 /** load 3D tiles up to this many metres from the view centre: the far horizon of a tilted view stays empty */
 const tileDistance = (zoom: number) => Math.min(4500, Math.max(1200, 2200 * 2 ** (16 - zoom)));
@@ -274,6 +277,12 @@ export class MapController {
    */
   private trees: TreeData;
   private treeCells = new Map<string, Float64Array>();
+  /** quay walls and bridges, per map cell as the trees; a cell waits for the base map's water before it is drawn */
+  private publicSpace: PublicSpaceData;
+  private spaceCells = new Map<string, PublicSpaceCell>();
+  /** cells that wait for the water, with how often they were tried */
+  private spaceWaiting = new Map<string, number>();
+  private spaceTimer = 0;
   private flat = false;
   /** the map has had its 'load': there is a view to ask data for (it stays true while tiles are on their way) */
   private started = false;
@@ -382,6 +391,18 @@ export class MapController {
       this.layer?.setTrees(key, lonLat);
       this.renderStatus();
     });
+    this.publicSpace = new PublicSpaceData((key, cell) => {
+      if (cell) {
+        this.spaceCells.set(key, cell);
+        // an empty cell has nothing to draw and no water to wait for
+        if (cell.quays.length || cell.bridges.length) { this.spaceWaiting.set(key, 0); this.markSpace(); }
+        return;
+      }
+      this.spaceCells.delete(key);
+      this.spaceWaiting.delete(key);
+      this.layer?.publicSpace.setCell(key, null);
+      this.renderStatus();
+    });
     this.map = new MapLibreMap({
       container,
       style,
@@ -472,8 +493,13 @@ export class MapController {
           this.tooltipFor(b, b >= 0 ? this.data.buildings[b] : this.data.outside.has(id) ? {} : p, null, e.point.x, e.point.y, id);
           return;
         }
-        const hit = this.layer?.pick(e.point.x, e.point.y, this.visible) ?? null;
+        const building = this.layer?.pick(e.point.x, e.point.y, this.visible) ?? null;
+        // a quay wall or a bridge in front of the building (or with none behind it): only what it is
+        const found = this.ui.quays ? this.layer?.pickPublicSpace(e.point.x, e.point.y) ?? null : null;
+        const space = found && (!building || found.distance < building.distance) ? found : null;
+        const hit = space ? null : building;
         this.setHover(hit);
+        if (space) { this.ui.tooltip = spaceTip(space.shape, e.point.x, e.point.y); return; }
         // a building drawn as a block (its 3D model is unusable) is found the way the flat map finds one
         const block = !hit && this.blockIds.size ? this.flatAt(e.point.x, e.point.y) : null;
         if (block) {
@@ -521,6 +547,7 @@ export class MapController {
     }
     this.updateTiles();
     this.updateTrees();
+    this.updatePublicSpace();
     if (this.ui.sim.mode !== 'off') this.scheduleSimGeometry();
     savePosition(this.isUser, { lng: c.lng, lat: c.lat, zoom: this.map.getZoom(), pitch: this.map.getPitch(), bearing: this.map.getBearing() });
   }
@@ -569,6 +596,7 @@ export class MapController {
     if (this.flat) this.map.setLayoutProperty(layer.id, 'visibility', 'none');
     layer.setMode(this.ui.mode);
     for (const [key, lonLat] of this.treeCells) layer.setTrees(key, lonLat);
+    for (const [key, cell] of this.spaceCells) if (!this.spaceWaiting.has(key)) layer.publicSpace.setCell(key, cell);
     // a scene started over (far across the country) picks the simulation up where it was
     if (this.ui.sim.mode !== 'off') queueMicrotask(() => this.setSim(this.ui.sim.mode));
   }
@@ -582,6 +610,56 @@ export class MapController {
     }
     const b = this.map.getBounds(), c = this.map.getCenter();
     this.trees.update([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], [c.lng, c.lat]);
+  }
+
+  // ---- quay walls and bridges ----
+  /** as the trees: the 3D view, from close by */
+  private updatePublicSpace() {
+    if (!this.ui.quays || this.wantFlat || this.flat || this.map.getZoom() < MIN_ZOOM_TREES) {
+      if (this.spaceCells.size) this.publicSpace.clear();
+      return;
+    }
+    const b = this.map.getBounds(), c = this.map.getCenter();
+    this.publicSpace.update([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], [c.lng, c.lat]);
+  }
+
+  /**
+   * Tell each waiting cell where the water is (the base map's water areas, data/public-space.ts markWater) and hand it
+   * to the 3D scene. Cells that come together are done together: the base map is asked once. A cell with no water near
+   * it while the base map is still loading waits for it a little (a few tries), so its walls do not first show on the
+   * wrong side; after that it is drawn as it is.
+   */
+  private markSpace(ms = 60) {
+    clearTimeout(this.spaceTimer);
+    this.spaceTimer = window.setTimeout(() => {
+      const water = this.map.getLayer('water');
+      const source = water?.source;
+      const features = source ? this.map.querySourceFeatures(source, { sourceLayer: water.sourceLayer }) : [];
+      const settled = !source || this.map.isSourceLoaded(source);
+      let later = false;
+      for (const [key, tries] of this.spaceWaiting) {
+        const cell = this.spaceCells.get(key);
+        if (!cell) { this.spaceWaiting.delete(key); continue; }
+        const box = cellBox(key);
+        // a little around the cell: a wall on its edge looks a few metres out
+        const m = 0.0002;
+        const test = waterTest(features, [box[0] - m, box[1] - m, box[2] + m, box[3] + m]);
+        if (!test && !settled && tries < 4) { this.spaceWaiting.set(key, tries + 1); later = true; continue; }
+        markWater(cell, test);
+        this.layer?.publicSpace.setCell(key, cell);
+        this.spaceWaiting.delete(key);
+      }
+      if (later) this.markSpace(900);
+      this.renderStatus();
+    }, ms);
+  }
+
+  /** quay walls and bridges on or off; remembered in this browser */
+  setQuays(on: boolean) {
+    this.ui.quays = on;
+    store.set('fm-quays', on ? 'on' : 'off');
+    this.updatePublicSpace();
+    this.renderStatus();
   }
 
   /** the outline of the area the legend counts: the data tiles that are loaded (map/count-area.ts) */
@@ -868,6 +946,7 @@ export class MapController {
       this.entryOfView.clear();
       this.setFlat(true);
       this.updateTrees();
+      this.updatePublicSpace();
       // a 2D map is looked at from straight above
       this.map.easeTo({ pitch: 0, duration: 600 });
     } else {
@@ -1525,6 +1604,8 @@ export class MapController {
       // the underground view has its own light: no sun shadows on a street you look through
       layer.shadows = mode === 'under' ? false : this.ui.shadows;
       layer.showTrees(mode !== 'under');
+      // underground the quay walls go deeper, as the piles do
+      layer.publicSpace.setUnder(mode === 'under' ? QUAY_DEPTH * UNDER_EXAGGERATION : 0);
       if (mode !== 'under') { layer.sim.setPiles(null); layer.sim.setBeams(null); layer.sim.setTable(null); layer.sim.setSoil(null); }
       if (mode !== 'flood') { layer.sim.setFlood(null); layer.sim.setRain(0, null); }
     }
@@ -1814,7 +1895,7 @@ export class MapController {
     else if (this.loading3d) text = '3D-panden laden…';
     else if (this.map.getZoom() < MIN_ZOOM_3D) text = 'Zoom in om de panden in 3D te laden';
     else if (loading) text = `3D-panden laden… ${nf.format(panden)} in beeld`;
-    else { counts = true; text = `${nf.format(panden)} panden in 3D${this.blockIds.size ? ` · ${nf.format(this.blockIds.size)} als blok` : ''}${this.layer?.treeCount ? ` · ${nf.format(this.layer.treeCount)} bomen` : ''} · ${ready.length} tegels · ${nf1.format(mb)} MB`; }
+    else { counts = true; text = `${nf.format(panden)} panden in 3D${this.blockIds.size ? ` · ${nf.format(this.blockIds.size)} als blok` : ''}${this.layer?.treeCount ? ` · ${nf.format(this.layer.treeCount)} bomen` : ''}${this.layer?.publicSpace.quays ? ` · ${nf.format(this.layer.publicSpace.quays)} kademuren` : ''}${this.layer?.publicSpace.bridges ? ` · ${nf.format(this.layer.publicSpace.bridges)} brugdelen` : ''} · ${ready.length} tegels · ${nf1.format(mb)} MB`; }
     this.ui.status = { text, busy: loading > 0, quiet: counts && loading === 0 };
   }
 
@@ -1955,6 +2036,14 @@ async function locate(id: string, signal?: AbortSignal): Promise<{ pand: string;
   const info = await buildingInfo(bagId(id) ?? id, signal);
   if (!info?.building_id || typeof info.building_lon !== 'number' || typeof info.building_lat !== 'number') return null;
   return { pand: info.building_id.slice(-16), lon: info.building_lon, lat: info.building_lat };
+}
+
+/** the hover card of a quay wall or bridge part (BGT): what it is, no layer value */
+function spaceTip(shape: QuayShape | BridgeShape, x: number, y: number): UiState['tooltip'] {
+  const base = { x, y, swatch: '', valueTitle: '', valueLabel: '', valueNone: true, facts: [] as [string, string][] };
+  if (!('part' in shape)) return { ...base, title: 'Kademuur', more: '' };
+  const title = shape.movable ? 'Beweegbare brug' : shape.kind === 'viaduct' || shape.kind === 'fly-over' ? 'Viaduct' : 'Brug';
+  return { ...base, title, more: shape.part === 'deck' ? 'Brugdek' : shape.part === 'abutment' ? 'Landhoofd' : 'Pijler' };
 }
 
 /** ridge height above ground from 3D BAG, else the height in our own data */

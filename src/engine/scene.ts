@@ -10,6 +10,8 @@ import type { LoadedTile } from './tiles';
 import type { Cutaway, Footprint } from './foundation';
 import { SELECTION } from './basemap';
 import { SimScene } from './sim';
+import { PublicSpaceScene } from './public-space';
+import type { BridgeShape, QuayShape } from '@/data/public-space';
 
 export type Mode = 'light' | 'dark';
 
@@ -442,6 +444,8 @@ export class BuildingLayer implements CustomLayerInterface {
   ground: THREE.Mesh;
   /** the simulation's own objects: piles and groundwater, the soil, water on the street, rain (sim.ts) */
   sim: SimScene;
+  /** the quay walls and bridges of the BGT (public-space.ts) */
+  publicSpace: PublicSpaceScene;
   /** where the see-through and the sinking are heading: they glide there (about 0.8 s to 95%) */
   private glassTarget = 0;
   private sinkTarget = 0;
@@ -507,6 +511,8 @@ export class BuildingLayer implements CustomLayerInterface {
     this.treeDepth = new THREE.ShaderMaterial({ vertexShader: TREE_DEPTH_VERTEX, fragmentShader: TREE_DEPTH_FRAGMENT, side: THREE.DoubleSide, colorWrite: false });
     this.sim = new SimScene(this.shared);
     this.scene.add(this.sim.group);
+    this.publicSpace = new PublicSpaceScene(this.shared, (lon, lat) => this.toLocal(lon, lat));
+    this.scene.add(this.publicSpace.group);
     this.setMode('light');
   }
 
@@ -542,6 +548,7 @@ export class BuildingLayer implements CustomLayerInterface {
     this.treeMaterial.uniforms.uCrown.value.copy(colorVec(TREE_COLORS[mode].crown));
     this.treeMaterial.uniforms.uTrunk.value.copy(colorVec(TREE_COLORS[mode].trunk));
     this.sim.setMode(mode);
+    this.publicSpace.setMode(mode);
     this.map?.triggerRepaint();
   }
 
@@ -855,8 +862,9 @@ export class BuildingLayer implements CustomLayerInterface {
       view.outlines.forEach((o) => (o.visible = false));
       view.xrays.forEach((o) => (o.visible = false));
     }
-    // the trees cast shadows too
+    // the trees, quays and bridges cast shadows too
     for (const t of this.trees.values()) t.material = this.treeDepth;
+    this.publicSpace.depthPass(true);
     this.renderer.resetState();
     this.renderer.setRenderTarget(this.shadowTarget);
     this.renderer.clear(false, true, false);
@@ -864,6 +872,7 @@ export class BuildingLayer implements CustomLayerInterface {
     this.renderer.setRenderTarget(null);
     for (const [m, material] of swapped) m.material = material;
     for (const t of this.trees.values()) t.material = this.treeMaterial;
+    this.publicSpace.depthPass(false);
     this.ground.position.set(target.x, target.y, 0);
     this.ground.scale.set(radius, radius, 1);
     this.ground.updateMatrix();
@@ -912,6 +921,7 @@ export class BuildingLayer implements CustomLayerInterface {
     this.inverse.copy(this.mvp).invert();
     this.camera.projectionMatrix.copy(this.mvp);
     this.camera.projectionMatrixInverse.copy(this.inverse);
+    if (this.publicSpace.update(this.inverse, dt)) animating = true;
 
     // fog: relative to the distance of the view centre, whatever units the projection uses
     const c = this.map.getCenter();
@@ -942,17 +952,30 @@ export class BuildingLayer implements CustomLayerInterface {
   }
 
   // ---- picking: ray against each building's box first, then only that building's triangles ----
-  pick(x: number, y: number, visible: (view: TileView, feature: number) => boolean): { view: TileView; feature: number } | null {
+  /** the ray (local metres) under a screen point (CSS pixels) */
+  private rayAt(x: number, y: number): THREE.Ray | null {
     if (!this.map) return null;
     const canvas = this.map.getCanvas();
     const nx = (x / canvas.clientWidth) * 2 - 1;
     const ny = -(y / canvas.clientHeight) * 2 + 1;
     const near = new THREE.Vector3(nx, ny, -1).applyMatrix4(this.inverse);
     const far = new THREE.Vector3(nx, ny, 1).applyMatrix4(this.inverse);
-    const ray = new THREE.Ray(near, far.sub(near).normalize());
+    return new THREE.Ray(near, far.sub(near).normalize());
+  }
+
+  /** the quay wall or bridge part under a screen point and how far it is (local metres), or null */
+  pickPublicSpace(x: number, y: number): { shape: QuayShape | BridgeShape; distance: number } | null {
+    const ray = this.rayAt(x, y);
+    return ray ? this.publicSpace.pick(ray) : null;
+  }
+
+  /** the building under a screen point and how far it is (local metres), or null */
+  pick(x: number, y: number, visible: (view: TileView, feature: number) => boolean): { view: TileView; feature: number; distance: number } | null {
+    const ray = this.rayAt(x, y);
+    if (!ray) return null;
     const box = new THREE.Box3();
     const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3(), hit = new THREE.Vector3();
-    let best: { view: TileView; feature: number } | null = null;
+    let best: { view: TileView; feature: number; distance: number } | null = null;
     let bestDistance = Infinity;
     for (const view of this.views) {
       for (const part of view.tile.parts) {
@@ -973,7 +996,7 @@ export class BuildingLayer implements CustomLayerInterface {
             vc.fromArray(pos, index[t + 2] * 3);
             if (!ray.intersectTriangle(va, vb, vc, false, hit)) continue;
             const d = hit.distanceToSquared(ray.origin);
-            if (d < bestDistance) { bestDistance = d; best = { view, feature: f }; }
+            if (d < bestDistance) { bestDistance = d; best = { view, feature: f, distance: Math.sqrt(d) }; }
           }
         }
       }

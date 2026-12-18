@@ -169,8 +169,9 @@ http.createServer(async (req, res) => {
   }
   t = /^\/tiles\/([a-z0-9_]+)\/(\d+\/\d+\/\d+)$/.exec(p)
   if (t) {
-    // open sources (trees, boundaries) give nothing here; data sources are only given with a token, as live
-    const open = t[1] === 'trees'
+    // open sources (trees, quay walls and bridges, boundaries) give nothing here; data sources are only given with a
+    // token, as live
+    const open = t[1] === 'trees' || t[1] === 'public_space'
     log.tiles.push({ at: now, status: open ? 204 : 403, token: null, source: t[1], zxy: t[2] })
     return send(res, open ? 204 : 403, null)
   }
