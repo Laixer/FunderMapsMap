@@ -13,6 +13,7 @@ import NoMapsets from '@/components/NoMapsets.vue';
 import ToastHost from '@/components/ToastHost.vue';
 import ShortcutHelp from '@/components/ShortcutHelp.vue';
 import SimDock from '@/components/SimDock.vue';
+import AskPanel from '@/components/AskPanel.vue';
 import { copyText } from '@/ui/toast';
 
 const ui = reactive(initialUi());
@@ -21,7 +22,8 @@ const ctl = shallowRef<MapController>();
 const help = ref(false);
 
 // The keys of the page itself (the map has its own for moving, turning and zooming): "/" goes to the search, "?" lists
-// the keys, "L" copies the address of this view, "R" looks around. Never while typing, and never with Ctrl, Alt or Cmd held.
+// the keys, "L" copies the address of this view, "R" looks around, "V" opens "Vraag de kaart" (a user). Never while
+// typing, and never with Ctrl, Alt or Cmd held.
 function onKey(e: KeyboardEvent) {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape' && help.value) { help.value = false; e.preventDefault(); return; }
@@ -32,6 +34,7 @@ function onKey(e: KeyboardEvent) {
   else if (e.key === '?') { e.preventDefault(); help.value = true; }
   else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); void copyText(location.href, 'Link naar dit beeld gekopieerd'); }
   else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); ctl.value?.toggleOrbit(); }
+  else if ((e.key === 'v' || e.key === 'V') && session.user && ctl.value) { e.preventDefault(); ui.ask.open = true; }
 }
 onMounted(() => document.addEventListener('keydown', onKey));
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
@@ -55,6 +58,8 @@ onMounted(async () => {
   <!-- "Wat als": for everyone in the 3D view, guests on a public map too (Yorick 2026-12-18). It draws from the data the
        open map's tiles carry, inside its fence; a guest still gets no card or panel of a building. -->
   <SimDock v-if="ctl && !ui.flat && !ui.noMapsets" :ui="ui" :ctl="ctl" />
+  <!-- "Vraag de kaart": for a logged-in user, as the building panel is -->
+  <AskPanel v-if="ctl && session.user && !ui.noMapsets" :ui="ui" :ctl="ctl" />
   <StatusPill v-if="!ui.noMapsets" :status="ui.status" />
   <ConsentModal v-if="ui.mapset?.consent" :key="ui.mapset.id" :mapset="ui.mapset" />
   <NoMapsets v-if="ui.noMapsets" />

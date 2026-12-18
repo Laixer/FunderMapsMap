@@ -76,7 +76,8 @@ export function initialSim(): SimUi {
   return { mode: 'off', year: 2051, water: 0, flood: 25, stats: [], legend: [], note: '', demo };
 }
 
-function kindOf(type: unknown): Kind | null {
+/** the group of a foundation_type code (wood, wood under a charger, concrete or steel, shallow, other); null = unknown */
+export function kindOf(type: unknown): Kind | null {
   const t = typeof type === 'string' ? type : '';
   if (!t) return null;
   if (t === 'wood_charger') return 'charger';
@@ -86,7 +87,7 @@ function kindOf(type: unknown): Kind | null {
   return 'other';
 }
 
-const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+export const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
 
 /** 0 ≤ h < 1, the same for the same pand number and salt */
 function hash(id: string, salt: number): number {

@@ -27,6 +27,8 @@ import { parseRoute, writeRoute, type Route } from '@/map/route';
 import { startOrbit, type Orbit } from '@/map/orbit';
 import { countAreaKm2, countAreaOutline } from '@/map/count-area';
 import { markdown } from '@/lib/markdown';
+import { FIELDS, conditionLabel, groups, matcher, pandIn, toExpression, validConditions, type Condition, type Field, type Match } from '@/map/filter';
+import type { AskMessage } from '@/map/ask';
 import type { LeafTile } from '@/engine/bag3d-tileset';
 import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER } from '@/config';
 import { buildingsSource, modelOf, namedSources, setTileToken, tileBase, tokenIn, tokenScope, tokenSources, withTileToken } from '@/data/tile-token';
@@ -88,6 +90,13 @@ export interface UiState {
   orbiting: boolean;
   /** the simulation ("Wat als"): its mode, sliders, counters and legend (map/sim.ts) */
   sim: SimUi;
+  /**
+   * The filter on the map (map/filter.ts): its conditions, how they combine, a label per condition for the chips, and
+   * how many of the buildings counted pass ("312 van 4.210 panden"; empty without a filter or without buildings).
+   */
+  filter: { conditions: Condition[]; match: Match; chips: string[]; summary: string };
+  /** "Vraag de kaart" (map/ask.ts): the card open or not, the conversation, an answer on its way, what went wrong */
+  ask: { open: boolean; messages: AskMessage[]; busy: boolean; error: string };
   /** `valueNone`: the building has no class in the active layer (not in it, outside the area, no data) */
   tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean; facts: [string, string][] };
   info: null | {
@@ -107,6 +116,8 @@ export function initialUi(): UiState {
     lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', quays: store.get('fm-quays') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
     status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(),
+    filter: { conditions: [], match: 'all', chips: [], summary: '' },
+    ask: { open: false, messages: [], busy: false, error: '' },
     tooltip: null, info: null,
   };
 }
@@ -310,6 +321,12 @@ export class MapController {
   /** an orbit that waits for the camera to tilt first */
   private orbitStart: (() => void) | null = null;
   private offFor = '';
+  /** the filter (map/filter.ts): its conditions and how they combine */
+  private filter: { conditions: Condition[]; match: Match } = { conditions: [], match: 'all' };
+  /** the active layer's answer before the filter; `result` is this with the buildings that do not pass taken out */
+  private raw: ThemeResult | null = null;
+  /** per building (BuildingData.buildings) 1 when it passes the filter; null when there is no filter */
+  private pass: Uint8Array | null = null;
 
   /**
    * Start the map on the basemap already restyled, so the original basemap never shows while it loads. A mapset and a
@@ -873,7 +890,8 @@ export class MapController {
     const shown = `${this.mapset?.id ?? 'all'}:${this.theme.id}`;
     if (shown !== this.offFor) { this.offFor = shown; this.offRows.clear(); this.soloRow = null; this.ui.legend.focus = null; }
     // an area theme colours no buildings (they stay neutral) and draws its layer on the ground
-    this.result = this.data.buildings.length && !this.theme.area ? evaluateTheme(this.theme, this.data.buildings, this.ui.palette) : null;
+    this.raw = this.data.buildings.length && !this.theme.area ? evaluateTheme(this.theme, this.data.buildings, this.ui.palette) : null;
+    this.result = this.filtered();
     this.renderLayers();
     this.renderLegend();
     this.repaintAll(animate);
@@ -881,6 +899,134 @@ export class MapController {
     this.renderFlat();
     this.renderInfo();
     if (this.ui.sim.mode !== 'off') { this.simStats(); this.scheduleSimGeometry(); }
+  }
+
+  // ---- the filter (map/filter.ts) -----------------------------------------------------------------------------------------
+  /** the layer's answer with the buildings that do not pass the filter taken out: they count and draw as not in it */
+  private filtered(): ThemeResult | null {
+    this.pass = null;
+    if (!this.filter.conditions.length) return this.raw;
+    const test = matcher(this.filter.conditions, this.filter.match);
+    const buildings = this.data.buildings;
+    const pass = new Uint8Array(buildings.length);
+    for (let i = 0; i < buildings.length; i++) pass[i] = test(buildings[i]) ? 1 : 0;
+    this.pass = pass;
+    if (!this.raw) return null;
+    const rows = this.raw.rows.slice(), colors = this.raw.colors.slice();
+    for (let i = 0; i < pass.length; i++) if (!pass[i]) { rows[i] = -1; colors[i] = NONE; }
+    return { ...this.raw, rows, colors };
+  }
+
+  /** a building (index in BuildingData.buildings) that the filter takes out */
+  private filteredOut(b: number): boolean {
+    return b >= 0 && this.pass !== null && this.pass[b] === 0;
+  }
+
+  /**
+   * Keep only the buildings that pass these conditions (all of them, or any one); the rest draw and count as not in the
+   * layer. Replaces the filter there was. Gives back the conditions that made sense (the rest is left out).
+   */
+  setFilter(conditions: Condition[], match: Match = 'all'): Condition[] {
+    const kept = validConditions(conditions);
+    this.filter = { conditions: kept, match: match === 'any' ? 'any' : 'all' };
+    this.applyFilter();
+    return kept;
+  }
+
+  clearFilter() {
+    if (!this.filter.conditions.length) return;
+    this.filter = { conditions: [], match: 'all' };
+    this.applyFilter();
+  }
+
+  /** one condition out of the filter (a chip's ×) */
+  removeCondition(index: number) {
+    const conditions = this.filter.conditions.filter((_, i) => i !== index);
+    this.filter = { conditions, match: this.filter.match };
+    this.applyFilter();
+  }
+
+  private applyFilter() {
+    const f = this.filter;
+    this.ui.filter.conditions = f.conditions;
+    this.ui.filter.match = f.match;
+    this.ui.filter.chips = f.conditions.map(conditionLabel);
+    this.result = this.filtered();
+    this.renderLegend();
+    this.repaintAll(true);
+    this.renderFlat();
+    this.renderInfo();
+  }
+
+  /**
+   * How many of the buildings loaded around the view (the legend's area, inside the mapset's fence) pass the map's
+   * filter and these conditions as well, out of how many; with `groupBy` also per class of that field.
+   */
+  count(conditions: Condition[] = [], groupBy?: Field): { matched: number; total: number; labels: string[]; groups: { name: string; count: number }[]; loaded: boolean } {
+    const extra = validConditions(conditions);
+    // the map's filter (all or any one of its conditions) and every one of these
+    const onMap = matcher(this.filter.conditions, this.filter.match);
+    const also = matcher(extra);
+    const passes = (p: Props) => onMap(p) && also(p);
+    const split = groupBy && Object.hasOwn(FIELDS, groupBy) ? groups(groupBy) : null;
+    const tally = split ? new Array<number>(split.names.length).fill(0) : [];
+    let matched = 0;
+    for (const p of this.data.buildings) {
+      if (!passes(p)) continue;
+      matched++;
+      if (split) tally[split.of(p)]++;
+    }
+    const labels = [...this.filter.conditions, ...extra].map(conditionLabel);
+    return {
+      matched, total: this.data.buildings.length, labels, loaded: this.data.buildings.length > 0 && this.map.getZoom() >= MIN_ZOOM_3D,
+      groups: split ? split.names.map((name, i) => ({ name, count: tally[i] })).filter((g) => g.count > 0) : [],
+    };
+  }
+
+  /**
+   * Resolves once the camera has stopped and the data around the view is in (true), or after `ms` (false): a count right
+   * after a flight counts the buildings of where it went.
+   */
+  async settled(ms = 15000): Promise<boolean> {
+    const end = Date.now() + ms;
+    const wait = (t: number) => new Promise((r) => setTimeout(r, t));
+    await wait(60);
+    while (Date.now() < end) {
+      if (!this.map.isMoving() && !this.data.busy && !this.themeTimer) return true;
+      await wait(150);
+    }
+    return false;
+  }
+
+  /** resolves once the 3D view is drawn (its engine loaded), or after `ms` (false) */
+  async ready3d(ms = 10000): Promise<boolean> {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (this.layer && !this.flat) return true;
+      if (this.wantFlat) return false;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    return false;
+  }
+
+  /** every layer of the open mapset (or of the whole map), to choose from by id */
+  get layerChoices(): { id: string; name: string }[] {
+    return this.catalog.themes.map((t) => ({ id: t.id, name: t.name }));
+  }
+
+  /** show a layer by its id, in its own tab; its name, or null when there is no such layer */
+  showLayer(id: string): string | null {
+    const t = this.catalog.themes.find((x) => x.id === id);
+    if (!t) return null;
+    if (t.group !== this.ui.group) this.setGroup(t.group);
+    this.setTheme(t.id);
+    return t.name;
+  }
+
+  get zoom(): number { return this.map.getZoom(); }
+
+  zoomBy(step: 1 | -1) {
+    if (step > 0) this.map.zoomIn(); else this.map.zoomOut();
   }
 
   // ---- ground layers (areas, building blocks) ----------------------------------------------------------------------------
@@ -984,6 +1130,7 @@ export class MapController {
     // under it (in 3D the first layer that draws a building decides, and there it turns grey).
     const offs = offExpressions(this.theme, this.rowsOff(), this.ui.palette);
     const offAbove: unknown[] = [];
+    const kept = this.flatFilter();
     const styles = this.theme.layers.map((rule) => {
       const style = layerStyle(rule, this.ui.palette);
       const hide = style.source === 'buildings' ? offs.get(rule) : undefined;
@@ -994,6 +1141,8 @@ export class MapController {
       if (hide) offAbove.push(style.filter ? ['all', style.filter, hide] : hide);
       // outside the mapset's fence a building stays grey, as in 3D
       if (this.fence) parts.push(this.fence);
+      // and so does a building the filter takes out
+      if (kept) parts.push(style.source === 'buildings' ? kept.buildings : kept.other());
       const filter = parts.length > 1 ? ['all', ...parts] : parts[0] ?? null;
       return { rule, ...style, filter };
     });
@@ -1022,6 +1171,28 @@ export class MapController {
       }, 'fm-flat-selected');
       this.flatLayers.push(id);
     }
+  }
+
+  /**
+   * The filter for the 2D map: an expression on our building tiles and, for a layer drawn from tiles of its own (facade
+   * scans, meldingen), the pand numbers of the loaded buildings it draws that pass. Null without a filter.
+   */
+  private flatFilter(): { buildings: unknown; other: () => unknown } | null {
+    if (!this.filter.conditions.length) return null;
+    const incidents = this.data.buildings.filter((p) => p.incident === true).map((p) => String(p.id));
+    const buildings = toExpression(this.filter.conditions, this.filter.match, incidents);
+    if (buildings === null) return null;
+    let other: unknown = null;
+    return {
+      buildings,
+      other: () => {
+        if (other !== null) return other;
+        const ids: string[] = [];
+        const pass = this.pass, raw = this.raw;
+        if (pass && raw) for (let i = 0; i < pass.length; i++) if (pass[i] && raw.rows[i] !== -1) ids.push(String(this.data.buildings[i].id));
+        return (other = pandIn(ids));
+      },
+    };
   }
 
   /** properties of the building under the pointer in flat mode */
@@ -1661,8 +1832,10 @@ export class MapController {
     const sim = this.ui.sim;
     for (let i = 0; i < n; i++) {
       const b = entry.featureBuilding?.[i] ?? -1;
-      const known = b >= 0 || sim.demo;
-      let c = known ? neutral.noData : neutral.context;
+      // a building the filter takes out stays out of the simulation's colours too
+      const kept = !this.filteredOut(b);
+      const known = (b >= 0 || sim.demo) && kept;
+      let c = known || b >= 0 ? neutral.noData : neutral.context;
       let solid = true, half = false;
       if (known) {
         const s = this.simIn(features[i].id, b);
@@ -1674,7 +1847,7 @@ export class MapController {
           if (s.velocity !== null) c = parseInt(sinkColor(sunkCm(s, sim.year)).slice(1), 16);
         }
       } else if (sim.mode === 'under') solid = false;
-      if (sim.mode === 'flood') {
+      if (sim.mode === 'flood' && kept) {
         const d = this.floodDepth.get(features[i].id) ?? 0;
         if (d > 0.01) c = parseInt(floodColor(d).slice(1), 16);
       }
@@ -1682,7 +1855,7 @@ export class MapController {
       out[i * 4 + 1] = (c >> 8) & 255;
       out[i * 4 + 2] = c & 255;
       // underground: a building with dry wood stays half there, the rest turns to glass
-      out[i * 4 + 3] = known || this.ui.context ? (sim.mode === 'under' ? (half ? 222 : 180) : solid ? 255 : 180) : 0;
+      out[i * 4 + 3] = known || b >= 0 || this.ui.context ? (sim.mode === 'under' ? (half ? 222 : 180) : solid ? 255 : 180) : 0;
     }
     return out;
   }
@@ -1846,6 +2019,7 @@ export class MapController {
     const legendUi = this.ui.legend;
     legendUi.title = this.theme.name;
     legendUi.note = this.theme.note ?? '';
+    this.ui.filter.summary = '';
     if (this.theme.area) {
       // an area layer: the database legend, no counts (it counts meldingen per area, not buildings)
       legendUi.total = '';
@@ -1865,7 +2039,12 @@ export class MapController {
     }
     const n = this.data.buildings.length;
     const legend = countLegend(this.result, 0, n);
-    const max = Math.max(1, ...legend.sections.flatMap((s) => s.rows.map((r) => r.count)), legend.none);
+    // the buildings the filter takes out are a row of their own, apart from those the layer does not draw
+    let out = 0;
+    if (this.pass) for (const v of this.pass) out += v ? 0 : 1;
+    const none = legend.none - out;
+    const max = Math.max(1, ...legend.sections.flatMap((s) => s.rows.map((r) => r.count)), none, out);
+    if (this.pass) this.ui.filter.summary = `${nf.format(n - out)} van ${nf.format(n)} panden`;
     const row = (color: number, name: string, count: number, key: number | null = null): LegendRowView => ({
       color: toHex(color), name, count: nf.format(count), width: count ? Math.max(1.5, (count / max) * 100) : 0, empty: !count,
       key, off: key !== null && this.offRows.has(key),
@@ -1878,7 +2057,11 @@ export class MapController {
       rows: [...s.rows.map((r, k) => row(r.color, r.name, r.count, si * 256 + k)), ...(s.other ? [row(0x71decc, 'Overig', s.other)] : [])],
     }));
     legendUi.anyOff = this.offRows.size > 0;
-    if (legend.none) legendUi.sections.push({ title: ' ', rows: [row(NEUTRAL[this.ui.mode].noData, this.theme.stacked ? 'Niet in deze lagen' : 'Niet in deze laag', legend.none)] });
+    const rest = [
+      ...(none ? [row(NEUTRAL[this.ui.mode].noData, this.theme.stacked ? 'Niet in deze lagen' : 'Niet in deze laag', none)] : []),
+      ...(out ? [row(NEUTRAL[this.ui.mode].noData, 'Buiten het filter', out)] : []),
+    ];
+    if (rest.length) legendUi.sections.push({ title: ' ', rows: rest });
   }
 
   private renderStatus() {
@@ -1904,6 +2087,7 @@ export class MapController {
     const neutral = NEUTRAL[this.ui.mode].noData;
     if (b < 0 && pand && this.data.outside.has(pand)) return { color: neutral, label: this.ui.ownerOnly ? 'Niet in de selectie (eigendom of gebied)' : 'Buiten het gebied van deze kaart', title: this.theme.name, none: true };
     if (b < 0 || !this.result) return { color: neutral, label: 'Geen FunderMaps-gegevens', title: this.theme.name, none: true };
+    if (this.filteredOut(b)) return { color: neutral, label: 'Buiten het filter', title: this.theme.name, none: true };
     const r = this.result.rows[b];
     if (r === -1) return { color: neutral, label: this.theme.stacked ? 'Niet in deze lagen' : 'Niet in deze laag', title: this.theme.name, none: true };
     if (r === -2) return { color: this.result.colors[b], label: 'Overig', title: this.theme.name, none: false };
