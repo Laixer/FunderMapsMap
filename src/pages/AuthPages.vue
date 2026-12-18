@@ -224,6 +224,9 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+/* The login pages in light mode: the FunderMaps green one shade darker than on the map (Yorick 2026-12-18), for the
+   button (white on it 5.96:1) and the links (7.82:1). Dark mode keeps the map's green. */
+:root:not([data-theme="dark"]) .auth { --accent: #09724D; --accent-text: #065E41; }
 .auth { position: absolute; inset: 0; overflow: auto; display: grid; place-content: center; justify-items: center; gap: 20px; padding: 24px 16px; background: var(--page); }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 680; letter-spacing: -0.015em; color: var(--ink); text-decoration: none; border-radius: 8px; }
 .mark { width: 36px; height: 36px; display: grid; place-items: center; }
