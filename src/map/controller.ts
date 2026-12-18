@@ -24,6 +24,7 @@ import { fenceExpression, fenceTest, findMapset, listMapsets, loadMapset, namesM
 import { loadPosition, savePosition, type Position } from '@/map/position';
 import { loadSession, toLogin } from '@/api/session';
 import { parseRoute, writeRoute, type Route } from '@/map/route';
+import { SIM_SLIDER, parseLink, simLabel, writeLink, type LinkSim } from '@/map/link';
 import { startOrbit, type Orbit } from '@/map/orbit';
 import { countAreaKm2, countAreaOutline } from '@/map/count-area';
 import { markdown } from '@/lib/markdown';
@@ -331,6 +332,14 @@ export class MapController {
   private raw: ThemeResult | null = null;
   /** per building (BuildingData.buildings) 1 when it passes the filter; null when there is no filter */
   private pass: Uint8Array | null = null;
+  /**
+   * What a link says besides the route (map/link.ts): its layers, taken once by restoreTheme, and its "Wat als", kept
+   * until the 3D view can show it (with the line that says so in 2D). `linkTimer`: the address follows a moment later.
+   */
+  private linkLayers: string[] | null = null;
+  private linkSim: LinkSim | null = null;
+  private simNotice = '';
+  private linkTimer = 0;
 
   /**
    * Start the map on the basemap already restyled, so the original basemap never shows while it loads. A mapset and a
@@ -446,12 +455,22 @@ export class MapController {
     if (matchMedia('(max-width: 640px)').matches) container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     // a 3D map has asked for its engine already (create): this takes it from there and starts its workers
     if (!this.wantFlat) void this.load3d();
+    // a link's layers, filter and "Wat als" (map/link.ts); "Wat als" starts once the 3D view is there (applyLinkSim)
+    const link = parseLink();
+    this.linkLayers = link.layers;
+    if (link.sim) {
+      if (link.sim.value !== null) ui.sim[SIM_SLIDER[link.sim.mode].key] = link.sim.value;
+      this.linkSim = link.sim;
+      // in 2D it waits, and says so as "Vraag de kaart" does
+      if (flat) ui.notice = [ui.notice, (this.simNotice = `“Wat als” (${simLabel(link.sim.mode, ui.sim[SIM_SLIDER[link.sim.mode].key])}) werkt in de 3D-weergave: zet 3D-panden aan.`)].filter(Boolean).join(' ');
+    }
     if (mapset) this.setMapset(mapset);
     else { this.restoreTheme(); ui.group = this.chosen.group; ui.themeId = this.chosen.id; this.renderLayers(); this.renderLegend(); }
+    if (link.filter) this.setFilter(link.filter.conditions, link.filter.match);
     // the address follows the map from here: canonical form (old /kaart/… and …/gebouw/… links), Back and Forward. An
     // address naming a mapset that did not open is left as it was.
     if (!route.mapset || mapset) writeRoute(this.route, false);
-    addEventListener('popstate', () => this.followRoute(parseRoute()));
+    addEventListener('popstate', () => { this.followRoute(parseRoute()); this.scheduleLink(); });
     // The renewal timer alone misses a computer that slept or a tab the browser froze: the token can end while nothing
     // runs, and the tiles asked on waking are refused. So also look when the page is seen again, comes back from the
     // back-forward cache or the network returns, and when the tile server refuses a tile.
@@ -620,6 +639,7 @@ export class MapController {
     for (const [key, cell] of this.spaceCells) if (!this.spaceWaiting.has(key)) layer.publicSpace.setCell(key, cell);
     // a scene started over (far across the country) picks the simulation up where it was
     if (this.ui.sim.mode !== 'off') queueMicrotask(() => this.setSim(this.ui.sim.mode));
+    else if (this.linkSim) queueMicrotask(() => this.applyLinkSim());
   }
 
   // ---- trees ----
@@ -960,6 +980,7 @@ export class MapController {
     this.repaintAll(true);
     this.renderFlat();
     this.renderInfo();
+    this.scheduleLink();
   }
 
   /**
@@ -1078,6 +1099,7 @@ export class MapController {
     this.renderFlat();
     this.syncBlocks();
     this.renderStatus();
+    if (!on) this.applyLinkSim();
   }
 
   /** the visitor's choice between the 3D models and plain blocks; remembered in this browser */
@@ -1605,11 +1627,14 @@ export class MapController {
   /** the layer chosen on this mapset (or on the map without one) the last time, when it still exists */
   private restoreTheme() {
     const key = this.mapset?.id ?? 'all';
-    const id = store.get(`fm-layer-${key}`);
+    // the layers a link names come first, once, when this mapset has them
+    const link = this.linkLayers && this.catalog.themes.some((x) => x.id === this.linkLayers![0]) ? this.linkLayers : null;
+    this.linkLayers = null;
+    const id = link?.[0] ?? store.get(`fm-layer-${key}`);
     const t = id ? this.catalog.themes.find((x) => x.id === id) : undefined;
     if (t) this.chosen = t;
     // the layers that were on along with it, when it is the same layer and they still exist
-    this.also = new Set(t ? (store.get(`fm-layers-also-${key}`) ?? '').split(',').filter((x) => this.stackable(this.catalog.themes.find((y) => y.id === x))) : []);
+    this.also = new Set(t ? (link?.slice(1) ?? (store.get(`fm-layers-also-${key}`) ?? '').split(',')).filter((x) => this.stackable(this.catalog.themes.find((y) => y.id === x))) : []);
     this.compose();
   }
 
@@ -1622,6 +1647,25 @@ export class MapController {
   private compose() {
     const on = this.catalog.themes.filter((t) => t.id === this.chosen.id || (this.also.has(t.id) && this.stackable(t)));
     this.theme = stackThemes(on.length ? on : [this.chosen]);
+    this.scheduleLink();
+  }
+
+  /**
+   * The layers, the filter and "Wat als" into the address, in place (map/link.ts). A moment later: a slider that moves
+   * writes once, and a switch of mapset writes into its own history entry. An address naming a mapset that did not
+   * open is left as it was.
+   */
+  private scheduleLink() {
+    window.clearTimeout(this.linkTimer);
+    this.linkTimer = window.setTimeout(() => {
+      if (this.route.mapset && !this.mapset) return;
+      const also = this.catalog.themes.filter((t) => t.id !== this.chosen.id && this.also.has(t.id) && this.stackable(t)).map((t) => t.id);
+      const mode = this.linkSim?.mode ?? this.ui.sim.mode;
+      writeLink({
+        layers: [this.chosen.id, ...also], conditions: this.filter.conditions, match: this.filter.match,
+        sim: mode === 'off' ? null : { mode, value: this.ui.sim[SIM_SLIDER[mode].key] },
+      });
+    }, 150);
   }
 
   private rememberLayers() {
@@ -1764,9 +1808,12 @@ export class MapController {
   }
 
   // ---- the simulation ("Wat als", map/sim.ts) ----------------------------------------------------------------------------
-  /** switch the simulation's mode; 'off' = the map as it is */
-  setSim(mode: SimMode) {
+  /** switch the simulation's mode; 'off' = the map as it is. `ease`: the camera leans in (not for a link's own view) */
+  setSim(mode: SimMode, ease = true) {
     const sim = this.ui.sim;
+    // a choice made here replaces the one a link brought
+    if (this.linkSim) { this.linkSim = null; this.scheduleLink(); }
+    if (this.simNotice) { this.ui.notice = this.ui.notice.replace(this.simNotice, '').trim(); this.simNotice = ''; }
     if (mode !== 'off' && (this.flat || !this.layer)) return;
     const was = sim.mode;
     sim.mode = mode;
@@ -1787,8 +1834,9 @@ export class MapController {
     this.repaintAll(true);
     this.simGeometry();
     this.simStats();
+    this.scheduleLink();
     // the camera leans in for a look under the street, and back when leaving
-    if (mode !== was) {
+    if (mode !== was && ease) {
       const pitch = mode === 'under' ? 70 : mode === 'off' ? undefined : 62;
       const zoom = mode === 'under' ? Math.max(this.map.getZoom(), 16.6) : undefined;
       if (pitch !== undefined) this.map.easeTo({ pitch, zoom, duration: 1100, easing: (t) => 1 - Math.pow(1 - t, 3) });
@@ -1807,6 +1855,12 @@ export class MapController {
       this.simStats();
     }, 120);
     if (key !== 'year') this.scheduleSimGeometry(140);
+    this.scheduleLink();
+  }
+
+  /** a link's "Wat als", once the 3D view is there to show it, on the link's own camera */
+  private applyLinkSim() {
+    if (this.linkSim && !this.flat && this.layer) this.setSim(this.linkSim.mode, false);
   }
 
   private simIn(id: string, b: number): SimInput {

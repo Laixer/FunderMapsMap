@@ -3,6 +3,7 @@
 //   /map/:mapset/building/:id(/:panel)        a building on it (id: NL.IMBAG.PAND.… or the 16 digits)
 //   /kaart/:mapset(…), …/gebouw/…             old forms, rewritten to the above
 //   ?lat=…&lng=…                              where to look (the map's own #zoom/lat/lng/bearing/pitch wins)
+//   ?layer=…&f=…&match=…&sim=…                the layers, the filter and "Wat als" (map/link.ts)
 // The camera position lives in the hash (MapLibre), which every change here keeps.
 export interface Route {
   mapset: string | null;
@@ -50,11 +51,19 @@ export function routePath(r: Pick<Route, 'mapset' | 'building' | 'panel'>): stri
   return `${base}/building/${id}${r.panel ? `/${encodeURIComponent(r.panel)}` : ''}`;
 }
 
+/**
+ * A query string as URLSearchParams writes it, with ":", "," and ";" left as they are (they need no escaping in a
+ * query, and a link's filter reads better with them: map/link.ts). A value's own ones stay escaped (as %253A, …).
+ */
+export function readable(search: string): string {
+  return search.replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%3B/gi, ';');
+}
+
 /** the address with this route, keeping the hash (camera) and dropping ?lat&lng once the hash holds the camera */
 function href(r: Route): string {
   const q = new URLSearchParams(location.search);
   if (location.hash.length > 1) { q.delete('lat'); q.delete('lng'); }
-  const search = q.toString();
+  const search = readable(q.toString());
   return `${routePath(r)}${search ? `?${search}` : ''}${location.hash}`;
 }
 
