@@ -30,6 +30,10 @@ import type { LeafTile } from '@/engine/bag3d-tileset';
 import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER } from '@/config';
 import { buildingsSource, modelOf, namedSources, setTileToken, tileBase, tokenIn, tokenScope, tokenSources, withTileToken } from '@/data/tile-token';
 import { CANDIDATE_SOURCE } from '@/engine/themes';
+import {
+  initialSim, simInput, dryness, dryColor, sunkCm, sinkColor, floodColor, legendFor, noteFor, gridFrom, fmtCount,
+  KIND_COLOR, HEAD_DEPTH, TIP_DEPTH, SINK_EXAGGERATION, NOW_YEAR, PILE_STRIDE, UNDER_EXAGGERATION, DRAWN_DEPTH, type SimMode, type SimUi, type SimInput, type Sample,
+} from '@/map/sim';
 
 setWorkerUrl(maplibreWorker);
 
@@ -79,6 +83,8 @@ export interface UiState {
   status: { text: string; busy: boolean; quiet: boolean };
   /** the camera is circling ("Rondkijken") */
   orbiting: boolean;
+  /** the simulation ("Wat als"): its mode, sliders, counters and legend (map/sim.ts) */
+  sim: SimUi;
   /** `valueNone`: the building has no class in the active layer (not in it, outside the area, no data) */
   tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean; facts: [string, string][] };
   info: null | {
@@ -97,7 +103,7 @@ export function initialUi(): UiState {
     // and hovered building keep theirs
     lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
-    status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false,
+    status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(),
     tooltip: null, info: null,
   };
 }
@@ -170,6 +176,30 @@ function distanceTo(bounds: number[], c: { lng: number; lat: number }): number {
 function ramp(colors: number[]): string {
   const step = 100 / colors.length;
   return `linear-gradient(90deg, ${colors.map((c, i) => `${toHex(c)} ${(i * step).toFixed(1)}% ${((i + 1) * step).toFixed(1)}%`).join(', ')})`;
+}
+
+/** per sample the tenth percentile of the ground within `reach` metres: the neighbourhood's low spot */
+function localLows(samples: { x: number; y: number; g: number }[], reach: number): number[] {
+  const key = (x: number, y: number) => `${Math.floor(x / reach)},${Math.floor(y / reach)}`;
+  const buckets = new Map<string, number[]>();
+  samples.forEach((s, i) => { const k = key(s.x, s.y); const b = buckets.get(k); if (b) b.push(i); else buckets.set(k, [i]); });
+  return samples.map((s) => {
+    const bx = Math.floor(s.x / reach), by = Math.floor(s.y / reach);
+    const near: number[] = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      for (const j of buckets.get(`${bx + dx},${by + dy}`) ?? []) {
+        const o = samples[j];
+        if ((o.x - s.x) ** 2 + (o.y - s.y) ** 2 <= reach * reach) near.push(o.g);
+      }
+    }
+    near.sort((a, b) => a - b);
+    return near[Math.floor(near.length * 0.1)] ?? s.g;
+  });
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const v = parseInt(hex.slice(1), 16);
+  return [(v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
 }
 
 function fmt(value: unknown, labels?: Record<string, string>): string | null {
@@ -258,6 +288,12 @@ export class MapController {
    * rows that are on stand out. Kept per mapset and layer; a change of either starts with every row on.
    */
   private offRows = new Set<number>();
+  /** the simulation's inputs per pand number, made once per data change (map/sim.ts) */
+  private simInputs = new Map<string, SimInput>();
+  /** "Hoosbui": the water depth at each building's foot (metres), by pand number */
+  private floodDepth = new Map<string, number>();
+  private simGeoTimer = 0;
+  private simColorTimer = 0;
   /** the legend row under the pointer: while set, only its buildings keep their colour */
   private soloRow: number | null = null;
   private soloTimer = 0;
@@ -485,6 +521,7 @@ export class MapController {
     }
     this.updateTiles();
     this.updateTrees();
+    if (this.ui.sim.mode !== 'off') this.scheduleSimGeometry();
     savePosition(this.isUser, { lng: c.lng, lat: c.lat, zoom: this.map.getZoom(), pitch: this.map.getPitch(), bearing: this.map.getBearing() });
   }
 
@@ -532,6 +569,8 @@ export class MapController {
     if (this.flat) this.map.setLayoutProperty(layer.id, 'visibility', 'none');
     layer.setMode(this.ui.mode);
     for (const [key, lonLat] of this.treeCells) layer.setTrees(key, lonLat);
+    // a scene started over (far across the country) picks the simulation up where it was
+    if (this.ui.sim.mode !== 'off') queueMicrotask(() => this.setSim(this.ui.sim.mode));
   }
 
   // ---- trees ----
@@ -683,6 +722,7 @@ export class MapController {
           this.entryOfView.set(entry.view, entry);
           this.linkFeatures(entry);
           layer.setColors(entry.view, this.tileColors(entry), false);
+          if (this.ui.sim.mode === 'sink') layer.setSink(entry.view, this.sinkRates(entry));
           this.trySelectPending(entry);
         })
         .catch((err) => {
@@ -708,6 +748,7 @@ export class MapController {
   }
 
   private tileColors(entry: TileEntry): Uint8Array {
+    if (this.ui.sim.mode !== 'off' && entry.view) return this.simTileColors(entry);
     const n = entry.featureBuilding!.length;
     const out = new Uint8Array(n * 4);
     const neutral = NEUTRAL[this.ui.mode];
@@ -724,7 +765,11 @@ export class MapController {
   }
 
   private repaintAll(animate: boolean) {
-    for (const entry of this.entries.values()) if (entry.view) this.layer?.setColors(entry.view, this.tileColors(entry), animate);
+    const sink = this.ui.sim.mode === 'sink';
+    for (const entry of this.entries.values()) if (entry.view) {
+      this.layer?.setColors(entry.view, this.tileColors(entry), animate);
+      if (sink) this.layer?.setSink(entry.view, this.sinkRates(entry));
+    }
   }
 
   // ---- data -----------------------------------------------------------------------------------------------------------
@@ -733,6 +778,7 @@ export class MapController {
     if (this.themeTimer) return;
     this.themeTimer = window.setTimeout(() => {
       this.themeTimer = 0;
+      this.simInputs.clear();
       for (const e of this.entries.values()) if (e.view) this.linkFeatures(e);
       this.applyTheme(false);
       this.renderCountArea();
@@ -756,6 +802,7 @@ export class MapController {
     this.renderArea();
     this.renderFlat();
     this.renderInfo();
+    if (this.ui.sim.mode !== 'off') { this.simStats(); this.scheduleSimGeometry(); }
   }
 
   // ---- ground layers (areas, building blocks) ----------------------------------------------------------------------------
@@ -807,6 +854,8 @@ export class MapController {
 
   /** the visitor's choice between the 3D models and plain blocks; remembered in this browser */
   setView(flat: boolean) {
+    // the simulation lives in the 3D scene: the blocks have nothing to show it on
+    if (flat && this.ui.sim.mode !== 'off') this.setSim('off');
     store.set('fm-view', flat ? 'flat' : '3d');
     this.wantFlat = this.ui.flat = flat;
     if (flat) {
@@ -1458,6 +1507,246 @@ export class MapController {
     this.renderFlat();
     this.renderCountArea();
     if (this.map.getLayer('fm-flat-selected')) this.map.setPaintProperty('fm-flat-selected', 'line-color', LOOKS[this.ui.mode].selection);
+  }
+
+  // ---- the simulation ("Wat als", map/sim.ts) ----------------------------------------------------------------------------
+  /** switch the simulation's mode; 'off' = the map as it is */
+  setSim(mode: SimMode) {
+    const sim = this.ui.sim;
+    if (mode !== 'off' && (this.flat || !this.layer)) return;
+    const was = sim.mode;
+    sim.mode = mode;
+    sim.legend = legendFor(mode);
+    sim.note = noteFor(mode, sim.demo);
+    const layer = this.layer;
+    if (layer) {
+      layer.setGlass(mode === 'under' ? 0.8 : 0, mode === 'sink');
+      layer.setSinkScale(mode === 'sink' ? (sim.year - NOW_YEAR) * SINK_EXAGGERATION : 0);
+      // the underground view has its own light: no sun shadows on a street you look through
+      layer.shadows = mode === 'under' ? false : this.ui.shadows;
+      layer.showTrees(mode !== 'under');
+      if (mode !== 'under') { layer.sim.setPiles(null); layer.sim.setBeams(null); layer.sim.setTable(null); layer.sim.setSoil(null); }
+      if (mode !== 'flood') { layer.sim.setFlood(null); layer.sim.setRain(0, null); }
+    }
+    this.repaintAll(true);
+    this.simGeometry();
+    this.simStats();
+    // the camera leans in for a look under the street, and back when leaving
+    if (mode !== was) {
+      const pitch = mode === 'under' ? 70 : mode === 'off' ? undefined : 62;
+      const zoom = mode === 'under' ? Math.max(this.map.getZoom(), 16.6) : undefined;
+      if (pitch !== undefined) this.map.easeTo({ pitch, zoom, duration: 1100, easing: (t) => 1 - Math.pow(1 - t, 3) });
+    }
+  }
+
+  /** move one of the simulation's sliders */
+  setSimValue(key: 'year' | 'water' | 'flood', value: number) {
+    const sim = this.ui.sim;
+    sim[key] = value;
+    if (key === 'year') this.layer?.setSinkScale((value - NOW_YEAR) * SINK_EXAGGERATION);
+    // colours and geometry follow at most a few times a second while the slider moves
+    if (!this.simColorTimer) this.simColorTimer = window.setTimeout(() => {
+      this.simColorTimer = 0;
+      this.repaintAll(true);
+      this.simStats();
+    }, 120);
+    if (key !== 'year') this.scheduleSimGeometry(140);
+  }
+
+  private simIn(id: string, b: number): SimInput {
+    let s = this.simInputs.get(id);
+    if (!s) this.simInputs.set(id, (s = simInput(b >= 0 ? this.data.buildings[b] : undefined, id, this.ui.sim.demo)));
+    return s;
+  }
+
+  /** per feature its subsidence rate, metres a year (negative = down) */
+  private sinkRates(entry: TileEntry): Float32Array {
+    const features = entry.view!.tile.features;
+    const out = new Float32Array(features.length);
+    for (let i = 0; i < features.length; i++) {
+      const b = entry.featureBuilding?.[i] ?? -1;
+      if (b < 0 && !this.ui.sim.demo) continue;
+      const v = this.simIn(features[i].id, b).velocity;
+      if (v !== null) out[i] = Math.min(0, v) / 1000;
+    }
+    return out;
+  }
+
+  private simTileColors(entry: TileEntry): Uint8Array {
+    const features = entry.view!.tile.features;
+    const n = features.length;
+    const out = new Uint8Array(n * 4);
+    const neutral = NEUTRAL[this.ui.mode];
+    const sim = this.ui.sim;
+    for (let i = 0; i < n; i++) {
+      const b = entry.featureBuilding?.[i] ?? -1;
+      const known = b >= 0 || sim.demo;
+      let c = known ? neutral.noData : neutral.context;
+      let solid = true, half = false;
+      if (known) {
+        const s = this.simIn(features[i].id, b);
+        if (sim.mode === 'under') {
+          const d = dryness(s, sim.water);
+          if (d > 0) { c = parseInt(dryColor(d).slice(1), 16); half = true; }
+          else { solid = false; if (s.kind) c = parseInt(KIND_COLOR[s.kind].slice(1), 16); }
+        } else if (sim.mode === 'sink') {
+          if (s.velocity !== null) c = parseInt(sinkColor(sunkCm(s, sim.year)).slice(1), 16);
+        }
+      } else if (sim.mode === 'under') solid = false;
+      if (sim.mode === 'flood') {
+        const d = this.floodDepth.get(features[i].id) ?? 0;
+        if (d > 0.01) c = parseInt(floodColor(d).slice(1), 16);
+      }
+      out[i * 4] = c >> 16;
+      out[i * 4 + 1] = (c >> 8) & 255;
+      out[i * 4 + 2] = c & 255;
+      // underground: a building with dry wood stays half there, the rest turns to glass
+      out[i * 4 + 3] = known || this.ui.context ? (sim.mode === 'under' ? (half ? 222 : 180) : solid ? 255 : 180) : 0;
+    }
+    return out;
+  }
+
+  private scheduleSimGeometry(ms = 350) {
+    clearTimeout(this.simGeoTimer);
+    this.simGeoTimer = window.setTimeout(() => this.simGeometry(), ms);
+  }
+
+  /** each 3D feature near the view centre, nearest first: its tile, index, centre (local metres) and distance */
+  private featuresNear(radius: number): { entry: TileEntry; f: number; x: number; y: number; d: number }[] {
+    const layer = this.layer!;
+    const c = this.map.getCenter();
+    const centre = layer.toLocal(c.lng, c.lat);
+    const out: { entry: TileEntry; f: number; x: number; y: number; d: number }[] = [];
+    for (const entry of this.entries.values()) {
+      const view = entry.view;
+      if (!view) continue;
+      for (const part of view.tile.parts) {
+        const boxes = part.featureBoxes;
+        for (let f = 0; f < part.featureTriStart.length - 1; f++) {
+          if (part.featureTriStart[f + 1] <= part.featureTriStart[f]) continue;
+          const x = (boxes[f * 6] + boxes[f * 6 + 3]) / 2, y = (boxes[f * 6 + 1] + boxes[f * 6 + 4]) / 2;
+          const d = Math.hypot(x - centre.x, y - centre.y);
+          if (d <= radius) out.push({ entry, f, x, y, d });
+        }
+      }
+    }
+    return out.sort((a, b) => a.d - b.d);
+  }
+
+  /** piles and the groundwater table ("Ondergrond"), or the street water and the rain ("Hoosbui"), around the view */
+  private simGeometry() {
+    const layer = this.layer;
+    const sim = this.ui.sim;
+    if (!layer || this.flat) return;
+    const c = this.map.getCenter();
+    const l = layer.toLocal(c.lng, c.lat);
+    const centre: [number, number] = [l.x, l.y];
+    if (sim.mode === 'under') {
+      const near = this.featuresNear(380);
+      const pieces: number[] = [];
+      const beams: number[] = [];
+      const U = UNDER_EXAGGERATION;
+      const samples: Sample[] = [];
+      const seen = new Set<string>();
+      const shift = sim.water / 100;
+      let piled = 0;
+      for (const { entry, f, x, y, d } of near) {
+        const view = entry.view!;
+        const id = view.tile.features[f].id;
+        const b = entry.featureBuilding?.[f] ?? -1;
+        if (b < 0 && !sim.demo) continue;
+        const s = this.simIn(id, b);
+        if (s.water !== null && !seen.has(id)) { seen.add(id); samples.push({ x, y, v: -(s.water - shift) * U }); }
+        if (!s.kind || d > 240 || piled > 1400 || pieces.length > 60000 * PILE_STRIDE) continue;
+        piled++;
+        const head = -HEAD_DEPTH[s.kind] * U, tip = -Math.min(TIP_DEPTH[s.kind], DRAWN_DEPTH) * U;
+        const water = s.water === null ? null : -(s.water - shift) * U;
+        const dry = dryness(s, sim.water);
+        const wet = hexRgb(s.kind === 'concrete' ? KIND_COLOR.concrete : s.kind === 'shallow' ? '#B9A48F' : KIND_COLOR.wood);
+        const dryRgb = dry > 0 ? hexRgb(dryColor(dry)) : wet;
+        const spacing = s.kind === 'shallow' ? 0.9 : 1.7;
+        const { segments } = layer.footprint(view, f);
+        for (let k = 0; k < segments.length; k += 4) {
+          const [x1, y1, x2, y2] = [segments[k], segments[k + 1], segments[k + 2], segments[k + 3]];
+          const len = Math.hypot(x2 - x1, y2 - y1);
+          // the beam on the pile heads along this wall (the footing, for a shallow foundation)
+          if (s.kind !== 'concrete') beams.push(x1, y1, x2, y2, s.kind === 'shallow' ? -0.5 * U : head, ...(dry > 0 ? dryRgb : wet));
+          const count = Math.max(1, Math.floor(len / spacing));
+          for (let i = 0; i < count; i++) {
+            const t = (i + 0.5) / count;
+            const px = x1 + (x2 - x1) * t, py = y1 + (y2 - y1) * t;
+            if (s.kind === 'charger') pieces.push(px, py, -0.3 * U, head, ...hexRgb(KIND_COLOR.concrete));
+            if (water !== null && water < head && dry > 0) {
+              // the dry part of the wood, from its top down to the water, then the wet part
+              const w = Math.max(water, tip);
+              pieces.push(px, py, head, w, ...dryRgb);
+              if (w > tip) pieces.push(px, py, w, tip, ...wet);
+            } else if (s.kind !== 'shallow') pieces.push(px, py, head, tip, ...wet);
+          }
+        }
+      }
+      layer.sim.setPiles(pieces.length ? new Float32Array(pieces) : null);
+      layer.sim.setBeams(beams.length ? new Float32Array(beams) : null);
+      layer.sim.setTable(samples.length > 3 ? gridFrom(samples, centre, 360, 6, 48) : null);
+      layer.sim.setSoil(centre, 460);
+    } else if (sim.mode === 'flood') {
+      const near = this.featuresNear(560);
+      const grounds: { x: number; y: number; g: number; id: string }[] = [];
+      for (const { entry, f, x, y } of near) {
+        const ft = entry.view!.tile.features[f];
+        const g = ft.groundLevel;
+        if (g !== null && Number.isFinite(g) && g > -8 && g < 60) grounds.push({ x, y, g, id: ft.id });
+      }
+      if (grounds.length > 10) {
+        // the water finds the low spots of each neighbourhood: at most the slider's depth where the ground is lowest
+        // within some 120 m (its tenth percentile), less where it is higher, none 1 cm above that
+        const lows = localLows(grounds, 120);
+        const rise = sim.flood / 100;
+        const depth = new Map<string, number>();
+        const samples: Sample[] = grounds.map((s, i) => ({ x: s.x, y: s.y, v: Math.min(rise, rise - (s.g - lows[i])) }));
+        grounds.forEach((s, i) => { if (samples[i].v > 0.01) depth.set(s.id, Math.max(depth.get(s.id) ?? 0, samples[i].v)); });
+        this.floodDepth = depth;
+        this.repaintAll(true);
+        layer.sim.setFlood(gridFrom(samples, centre, 540, 6, 38));
+      } else layer.sim.setFlood(null);
+      layer.sim.setRain(Math.min(1, sim.flood / 60), centre);
+    }
+    this.simStats();
+    this.map.triggerRepaint();
+  }
+
+  /** the simulation's counters, over the buildings whose data is loaded (as the legend counts them) */
+  private simStats() {
+    const sim = this.ui.sim;
+    const stats: SimUi['stats'] = [];
+    if (sim.mode === 'under' || sim.mode === 'sink') {
+      let wood = 0, dryNow = 0, dryThen = 0, deep = 0, total = 0, sum = 0;
+      this.data.buildings.forEach((p, i) => {
+        const s = this.simIn(String(p.id), i);
+        if (sim.mode === 'under') {
+          if (s.kind === 'wood' || s.kind === 'charger') wood++;
+          if (dryness(s, 0) > 0) dryNow++;
+          if (dryness(s, sim.water) > 0) dryThen++;
+        } else if (s.velocity !== null) {
+          const cm = sunkCm(s, sim.year);
+          total++; sum += cm;
+          if (cm >= 10) deep++;
+        }
+      });
+      if (sim.mode === 'under') {
+        stats.push({ value: fmtCount(wood), label: 'panden op houten palen', worse: false });
+        stats.push({ value: fmtCount(dryThen), label: sim.water ? `met droge paalkoppen (nu ${fmtCount(dryNow)})` : 'met droge paalkoppen', worse: dryThen > dryNow });
+      } else {
+        stats.push({ value: fmtCount(deep), label: `panden ≥ 10 cm gezakt in ${sim.year}`, worse: sim.year > NOW_YEAR && deep > 0 });
+        stats.push({ value: total ? `${(sum / total).toLocaleString('nl-NL', { maximumFractionDigits: 1 })} cm` : '–', label: 'gemiddeld gezakt', worse: false });
+      }
+    } else if (sim.mode === 'flood' && this.layer) {
+      let deepest = 0;
+      for (const d of this.floodDepth.values()) deepest = Math.max(deepest, d);
+      stats.push({ value: fmtCount(this.floodDepth.size), label: 'panden met water aan de gevel', worse: this.floodDepth.size > 0 });
+      stats.push({ value: `${Math.round(deepest * 100)} cm`, label: 'diepste water op straat', worse: false });
+    }
+    sim.stats = stats;
   }
 
   // ---- UI state -------------------------------------------------------------------------------------------------------

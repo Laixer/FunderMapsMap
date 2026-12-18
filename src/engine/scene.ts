@@ -9,6 +9,7 @@ import { softwareRenderer } from './gpu';
 import type { LoadedTile } from './tiles';
 import type { Cutaway, Footprint } from './foundation';
 import { SELECTION } from './basemap';
+import { SimScene } from './sim';
 
 export type Mode = 'light' | 'dark';
 
@@ -31,11 +32,19 @@ const COMMON = /* glsl */ `
   uniform float uGrow;
   uniform float uSelected;
   uniform float uHovered;
+  // simulation: how far a building has sunk (metres, negative), the per-building rate times uSinkScale (sim.ts)
+  uniform sampler2D uSink;
+  uniform float uSinkScale;
   vec4 featureColor() {
     int i = int(featureIndex + 0.5);
     ivec2 size = textureSize(uColors, 0);
     ivec2 uv = ivec2(i % size.x, i / size.x);
     return mix(texelFetch(uColorsPrev, uv, 0), texelFetch(uColors, uv, 0), uMix);
+  }
+  float featureSink() {
+    int i = int(featureIndex + 0.5);
+    ivec2 size = textureSize(uSink, 0);
+    return texelFetch(uSink, ivec2(i % size.x, i / size.x), 0).r * uSinkScale;
   }
   float featureState() {
     return abs(featureIndex - uSelected) < 0.5 ? 2.0 : abs(featureIndex - uHovered) < 0.5 ? 1.0 : 0.0;
@@ -53,11 +62,17 @@ const FACE_VERTEX = /* glsl */ `${COMMON}
   varying float vState;
   varying vec4 vShadow;
   varying vec2 vLocal;
+  varying float vSolid;
+  varying float vSink;
   void main() {
     vec4 c = featureColor();
+    // colour alpha: 1 = drawn solid; lower = how far it may turn to glass in the underground view (0.7 = all the way)
+    vSolid = smoothstep(0.7, 1.0, c.a);
     if (c.a < 0.5) { ${HIDE} }
     vec3 p = position;
     p.z *= uGrow;
+    vSink = featureSink();
+    p.z += vSink;
     vLocal = p.xy;
     vColor = c.rgb;
     vNormal = normal;
@@ -83,6 +98,8 @@ const FACE_FRAGMENT = /* glsl */ `
   uniform vec2 uShadowTexel;
   uniform sampler2DShadow uShadowMap;
   uniform float uCutOn;
+  uniform float uGlass;
+  uniform float uClip;
   varying vec3 vColor;
   varying vec3 vNormal;
   varying float vHeight;
@@ -90,6 +107,8 @@ const FACE_FRAGMENT = /* glsl */ `
   varying float vState;
   varying vec4 vShadow;
   varying vec2 vLocal;
+  varying float vSolid;
+  varying float vSink;
   // ordered 4x4 dither: see-through without sorting
   float bayer(vec2 p) {
     int i = int(mod(p.x, 4.0)) + 4 * int(mod(p.y, 4.0));
@@ -111,6 +130,10 @@ const FACE_FRAGMENT = /* glsl */ `
   void main() {
     // foundation cutaway: the building itself turns half see-through (the pit is drawn over the city)
     if (uCutOn > 0.5 && vState > 1.5 && bayer(gl_FragCoord.xy) >= 0.4) discard;
+    // simulation: what has sunk below street level is out of sight; the underground view sees through the buildings
+    if (uClip > 0.5 && vHeight < 0.0) discard;
+    float glass = uGlass * (1.0 - vSolid);
+    if (glass > 0.001 && vState < 1.5 && bayer(gl_FragCoord.xy) < glass) discard;
     vec3 n = normalize(vNormal);
     float ndl = dot(n, uSunDir);
     float sun = ndl > 0.0 ? ndl * sunShadow() : 0.0;
@@ -127,6 +150,10 @@ const FACE_FRAGMENT = /* glsl */ `
       albedo = mix(albedo, mix(vec3(grey), uFogColor, 0.25), 0.3 * uFocus);
     }
     vec3 col = albedo * (ambient + uSunColor * sun) * ao;
+    col = mix(col, uFogColor, glass * 0.25);
+    // a building that has sunk gets a dark band where the street swallows it
+    float rim = uClip * smoothstep(0.1, 0.6, -vSink) * (1.0 - smoothstep(0.0, 0.9, vHeight));
+    col = mix(col, col * 0.3, rim);
     col = mix(col, uFogColor, smoothstep(uFogNear, uFogFar, vDepth) * 0.92);
     gl_FragColor = vec4(min(col, vec3(1.0)), 1.0);
   }`;
@@ -140,6 +167,7 @@ const EDGE_VERTEX = /* glsl */ `${COMMON}
     if (c.a < 0.5) { ${HIDE} }
     vec3 p = position;
     p.z *= uGrow;
+    p.z += featureSink();
     vColor = c.rgb;
     vState = featureState();
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -175,7 +203,9 @@ const OUTLINE_VERTEX = /* glsl */ `${COMMON}
     vec3 p = position;
     p.z *= uGrow;
     vec3 s = 1.0 + uOutlineWidth / max(uSelSize, vec3(0.5));
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(uSelCenter + (p - uSelCenter) * s, 1.0);
+    vec3 q = uSelCenter + (p - uSelCenter) * s;
+    q.z += featureSink();
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.0);
   }`;
 
 const OUTLINE_FRAGMENT = /* glsl */ `
@@ -190,6 +220,7 @@ const XRAY_VERTEX = /* glsl */ `${COMMON}
     if (abs(featureIndex - uSelected) > 0.5) { ${HIDE} }
     vec3 p = position;
     p.z *= uGrow;
+    p.z += featureSink();
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   }`;
 
@@ -254,6 +285,7 @@ const DEPTH_VERTEX = /* glsl */ `${COMMON}
     if (c.a < 0.5) { ${HIDE} }
     vec3 p = position;
     p.z *= uGrow;
+    p.z += featureSink();
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   }`;
 
@@ -351,6 +383,8 @@ export interface TileView {
   xrays: THREE.Mesh[];
   colors: THREE.DataTexture;
   colorsPrev: THREE.DataTexture;
+  /** per building its subsidence rate (m a year) for the simulation; zeros until one is set (setSink) */
+  sink: THREE.DataTexture;
   uniforms: Record<string, THREE.IUniform>;
   depthMaterial: THREE.ShaderMaterial;
   materials: THREE.Material[];
@@ -406,6 +440,12 @@ export class BuildingLayer implements CustomLayerInterface {
   private shadowCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.5, 10);
   shared: Record<string, THREE.IUniform>;
   ground: THREE.Mesh;
+  /** the simulation's own objects: piles and groundwater, the soil, water on the street, rain (sim.ts) */
+  sim: SimScene;
+  /** where the see-through and the sinking are heading: they glide there (about 0.8 s to 95%) */
+  private glassTarget = 0;
+  private sinkTarget = 0;
+  private lastFrame = 0;
 
   constructor(private frame: Frame) {
     this.local = new THREE.Matrix4()
@@ -440,6 +480,10 @@ export class BuildingLayer implements CustomLayerInterface {
       uDebug: { value: 0 },
       uCutOn: { value: 0 },
       uPitRect: { value: new THREE.Vector4() },
+      // simulation: see-through buildings (0 = solid, ~0.6 = mostly glass), clip below the street, metres per (m/yr)
+      uGlass: { value: 0 },
+      uClip: { value: 0 },
+      uSinkScale: { value: 0 },
     };
     this.ground = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
@@ -461,6 +505,8 @@ export class BuildingLayer implements CustomLayerInterface {
       side: THREE.DoubleSide,
     });
     this.treeDepth = new THREE.ShaderMaterial({ vertexShader: TREE_DEPTH_VERTEX, fragmentShader: TREE_DEPTH_FRAGMENT, side: THREE.DoubleSide, colorWrite: false });
+    this.sim = new SimScene(this.shared);
+    this.scene.add(this.sim.group);
     this.setMode('light');
   }
 
@@ -495,10 +541,43 @@ export class BuildingLayer implements CustomLayerInterface {
     this.shared.uEdgeOpacity.value = l.edgeOpacity;
     this.treeMaterial.uniforms.uCrown.value.copy(colorVec(TREE_COLORS[mode].crown));
     this.treeMaterial.uniforms.uTrunk.value.copy(colorVec(TREE_COLORS[mode].trunk));
+    this.sim.setMode(mode);
+    this.map?.triggerRepaint();
+  }
+
+  // ---- simulation ----
+  /** how see-through the buildings are (0 solid … 0.75), and whether what sinks below the street is hidden */
+  setGlass(glass: number, clip: boolean) {
+    this.glassTarget = glass;
+    this.shared.uClip.value = clip ? 1 : 0;
+    this.map?.triggerRepaint();
+  }
+
+  /** each building's subsidence rate for one tile, metres a year (negative = down), one value per feature */
+  setSink(view: TileView, rates: Float32Array | null) {
+    const data = view.sink.image.data as Float32Array;
+    data.fill(0);
+    if (rates) data.set(rates.subarray(0, data.length));
+    view.sink.needsUpdate = true;
+    this.map?.triggerRepaint();
+  }
+
+  /** metres drawn per metre-a-year of subsidence: years ahead times the exaggeration (0 = every building where it is) */
+  setSinkScale(scale: number, now = false) {
+    this.sinkTarget = scale;
+    if (now) this.shared.uSinkScale.value = scale;
     this.map?.triggerRepaint();
   }
 
   // ---- trees ----
+  private treesShown = true;
+  /** the trees in sight or not (the underground view puts them away) */
+  showTrees(on: boolean) {
+    this.treesShown = on;
+    for (const t of this.trees.values()) t.visible = on;
+    this.map?.triggerRepaint();
+  }
+
   /** the trees of one map cell (lon/lat pairs), or null to take the cell away */
   setTrees(key: string, lonLat: Float64Array | null) {
     const old = this.trees.get(key);
@@ -519,6 +598,7 @@ export class BuildingLayer implements CustomLayerInterface {
     mesh.matrixAutoUpdate = false;
     // the instances spread over a whole cell: the one tree's own bounds must not decide whether the cell is drawn
     mesh.frustumCulled = false;
+    mesh.visible = this.treesShown;
     this.trees.set(key, mesh);
     this.scene.add(mesh);
     this.map?.triggerRepaint();
@@ -545,10 +625,15 @@ export class BuildingLayer implements CustomLayerInterface {
     padded.set(colors.subarray(0, padded.length));
     const colorsTex = texture(padded);
     const prevTex = texture(padded.slice());
+    const sinkTex = new THREE.DataTexture(new Float32Array(width * height), width, height, THREE.RedFormat, THREE.FloatType);
+    sinkTex.magFilter = THREE.NearestFilter;
+    sinkTex.minFilter = THREE.NearestFilter;
+    sinkTex.needsUpdate = true;
     const uniforms: Record<string, THREE.IUniform> = {
       ...this.shared,
       uColors: { value: colorsTex },
       uColorsPrev: { value: prevTex },
+      uSink: { value: sinkTex },
       uMix: { value: 1 },
       uGrow: { value: 0 },
       uSelected: { value: -1 },
@@ -574,7 +659,7 @@ export class BuildingLayer implements CustomLayerInterface {
       side: THREE.DoubleSide, colorWrite: false,
     });
     const view: TileView = {
-      tile, meshes: [], lines: [], outlines: [], xrays: [], colors: colorsTex, colorsPrev: prevTex, uniforms, depthMaterial,
+      tile, meshes: [], lines: [], outlines: [], xrays: [], colors: colorsTex, colorsPrev: prevTex, sink: sinkTex, uniforms, depthMaterial,
       materials: [faceMaterial, edgeMaterial, outlineMaterial, xrayMaterial, depthMaterial], geometries: [], born: performance.now(), mixStart: 0,
     };
     for (const part of tile.parts) {
@@ -625,6 +710,7 @@ export class BuildingLayer implements CustomLayerInterface {
     view.materials.forEach((m) => m.dispose());
     view.colors.dispose();
     view.colorsPrev.dispose();
+    view.sink.dispose();
     if (this.selectedView === view) { this.selectedView = null; this.selection = null; }
     if (this.hoveredView === view) this.hoveredView = null;
     this.views.delete(view);
@@ -809,6 +895,14 @@ export class BuildingLayer implements CustomLayerInterface {
       this.cutaway.uniforms.uReveal.value = easeOut((now - this.cutawayAt) / 1100);
       this.cutaway.uniforms.uTime.value = now / 1000;
       animating = true;
+    }
+    if (this.sim.update(now, this.map)) animating = true;
+    const dt = Math.min(0.05, Math.max(0, (now - (this.lastFrame || now)) / 1000));
+    this.lastFrame = now;
+    const k = 1 - Math.exp(-3.6 * dt);
+    for (const [u, target] of [[this.shared.uGlass, this.glassTarget], [this.shared.uSinkScale, this.sinkTarget]] as const) {
+      const d = target - u.value;
+      if (Math.abs(d) > 1e-3 * Math.max(1, Math.abs(target))) { u.value += d * k; animating = true; } else u.value = target;
     }
     const focusT = easeOut((now - this.focusAt) / 350);
     this.shared.uFocus.value = this.focusFrom + ((this.selectedView ? 1 : 0) - this.focusFrom) * focusT;

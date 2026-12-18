@@ -12,6 +12,7 @@ import BuildingPanel from '@/panel/BuildingPanel.vue';
 import NoMapsets from '@/components/NoMapsets.vue';
 import ToastHost from '@/components/ToastHost.vue';
 import ShortcutHelp from '@/components/ShortcutHelp.vue';
+import SimDock from '@/components/SimDock.vue';
 import { copyText } from '@/ui/toast';
 
 const ui = reactive(initialUi());
@@ -51,6 +52,8 @@ onMounted(async () => {
   <Transition name="bp">
     <BuildingPanel v-if="ui.info && session.user" :pand="ui.info.id.slice(-16)" :info="ui.info" :orbiting="ui.orbiting" :model="ui.mapset?.model || undefined" @close="ctl?.select(null)" @orbit="ctl?.toggleOrbit()" />
   </Transition>
+  <!-- "Wat als": the simulation reads per-building data, so it is for a logged-in user (or made-up values: ?simdemo) -->
+  <SimDock v-if="ctl && !ui.flat && !ui.noMapsets && (session.user || ui.sim.demo)" :ui="ui" :ctl="ctl" />
   <StatusPill v-if="!ui.noMapsets" :status="ui.status" />
   <ConsentModal v-if="ui.mapset?.consent" :key="ui.mapset.id" :mapset="ui.mapset" />
   <NoMapsets v-if="ui.noMapsets" />
