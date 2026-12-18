@@ -24,8 +24,8 @@ jobs:
         run: pnpm build
 
   # The regression gate before a merge deploys the public map: the map built against a stand-in API and tile server
-  # (e2e/stub.mjs, made-up data; nothing live is asked) and driven in Chrome: a guest, a login, the tile token after a
-  # sleep (fake clock). Run the same locally with `pnpm e2e`.
+  # (e2e/stub.mjs, made-up data; nothing live is asked) and driven in Chrome: a guest, a login, the building panel, the
+  # legend switches, an axe pass and the tile token after a sleep (fake clock). Run the same locally with `pnpm e2e`.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15
