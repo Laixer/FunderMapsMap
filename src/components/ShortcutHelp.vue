@@ -12,6 +12,7 @@ const KEYS: { keys: string[]; does: string }[] = [
   { keys: ['Shift', '↑/↓'], does: 'De kaart kantelen' },
   { keys: ['R'], does: 'Rondkijken om het gekozen pand' },
   { keys: ['L'], does: 'Link naar dit beeld kopiëren' },
+  { keys: ['V'], does: 'Vraag de kaart (ingelogd)' },
   { keys: ['?'], does: 'Deze lijst tonen' },
 ];
 </script>

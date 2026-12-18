@@ -54,6 +54,11 @@ export class BuildingData {
     return n;
   }
 
+  /** tiles on their way, or arrived and not yet in `buildings` */
+  get busy(): boolean {
+    return this.loading > 0 || this.rebuildTimer !== 0;
+  }
+
   get ready(): number {
     let n = 0;
     for (const t of this.tiles.values()) if (t.state === 'ready') n++;

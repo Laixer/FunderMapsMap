@@ -5,6 +5,8 @@
 //       http://127.0.0.1:<stub port>/tiles/…  the tile server: a plain base map, TileJSON, and made-up buildings as vector
 //                                             tiles at /tiles/t/<token>/<source>/z/x/y. A token ends two hours after the
 //                                             stub's clock; an ended one is refused (403), like the real tile proxy.
+//       POST /api/map/ask                   "Vraag de kaart": canned actions for a few known questions, and a 429 and a
+//                                             503 (no model is asked)
 // Control (for the checks): POST /__now {now} sets the stub's clock (ms); POST /__refuse {all} refuses every token;
 //                           GET /__log; POST /__reset.
 import http from 'node:http'
@@ -17,7 +19,7 @@ const BASE = `http://127.0.0.1:${STUB_PORT}`
 const TTL = 2 * 3600_000
 let now = Date.now()
 let refuseAll = false
-const log = { mapsetCalls: 0, issued: [], tiles: [], api: [] }
+const log = { mapsetCalls: 0, issued: [], tiles: [], api: [], ask: [] }
 
 // ---- made-up data ----
 const CENTER = [5.1214, 52.0907]
@@ -99,7 +101,7 @@ http.createServer(async (req, res) => {
   const user = /(^|;\s*)stub=1/.test(req.headers.cookie ?? '')
   if (p === '/__now') { now = Number(body.now); return send(res, 200, { now }) }
   if (p === '/__refuse') { refuseAll = !!body.all; return send(res, 200, { refuseAll }) }
-  if (p === '/__reset') { log.mapsetCalls = 0; log.issued.length = 0; log.tiles.length = 0; log.api.length = 0; refuseAll = false; now = Date.now(); return send(res, 200, {}) }
+  if (p === '/__reset') { log.mapsetCalls = 0; log.issued.length = 0; log.tiles.length = 0; log.api.length = 0; log.ask.length = 0; refuseAll = false; now = Date.now(); return send(res, 200, {}) }
   if (p === '/__log') return send(res, 200, log)
   if (p.startsWith('/api/')) {
     log.api.push(`${req.method} ${p}`)
@@ -147,6 +149,27 @@ http.createServer(async (req, res) => {
       })
     }
     if (/^\/api\/incident\/building\//.test(p)) return send(res, 200, [])
+    // ---- "Vraag de kaart": the shape of the API's answer, { reply, actions: [{ name, args }], dropped, usage } ----
+    if (req.method === 'POST' && p === '/api/map/ask') {
+      if (!user) return send(res, 401, { message: 'Unauthorized' })
+      const q = typeof body?.question === 'string' ? body.question.trim() : ''
+      if (!q || q.length > 500 || typeof body?.context !== 'object') return send(res, 400, { message: 'Bad Request' })
+      log.ask.push({ question: q, context: body.context })
+      const answer = (actions, reply = null, dropped = 0) => send(res, 200, { reply, actions, dropped, usage: { prompt_tokens: 812, completion_tokens: 41, cost_usd: null, ms: 230 } })
+      const l = q.toLowerCase()
+      if (/te veel/.test(l)) return send(res, 429, { message: 'Too Many Requests' })
+      if (/storing/.test(l)) return send(res, 503, { message: 'Service Unavailable' })
+      if (/houten pal/.test(l)) return answer([{ name: 'set_filter', args: { conditions: [{ field: 'foundation', op: 'in', value: ['wood', 'wood_charger'] }] } }], 'Ik laat alleen de panden op houten palen zien.')
+      // a number field split in classes, answered slowly (the busy line shows meanwhile)
+      if (/per bouwjaar/.test(l)) { await new Promise((r) => setTimeout(r, 1500)); return answer([{ name: 'count', args: { group_by: 'construction_year' } }]) }
+      if (/v[oó]{2}r 1930/.test(l)) return answer([{ name: 'count', args: { conditions: [{ field: 'construction_year', op: 'lt', value: 1930 }] } }])
+      if (/per funderingstype/.test(l)) return answer([{ name: 'count', args: { group_by: 'foundation' } }])
+      if (/risico droogstand/.test(l)) return answer([{ name: 'set_filter', args: { conditions: [{ field: 'risk_drystand', op: 'gte', value: 'D' }] } }])
+      if (/ga naar/.test(l)) return answer([{ name: 'go_to', args: { query: '0344100000000210', select: true } }])
+      if (/wis het filter/.test(l)) return answer([{ name: 'clear_filter', args: {} }])
+      if (/welke kant/.test(l)) return answer([{ name: 'ask_back', args: { question: 'Bedoel je de panden in beeld, of een andere plaats?' } }])
+      return answer([], 'Dat kan ik niet op de kaart laten zien.')
+    }
     if (/^\/api\/assessment\//.test(p)) return send(res, 404, { message: 'Not Found' })
     if (p === '/api/mapset') return user ? send(res, 200, [mapset(MAPSETS.public), mapset(MAPSETS.own)]) : send(res, 401, { message: 'Unauthorized' })
     const m = /^\/api\/mapset\/([^/]+)$/.exec(p)

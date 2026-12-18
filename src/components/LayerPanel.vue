@@ -5,6 +5,7 @@ import type { MapController, UiState } from '@/map/controller';
 import SearchBox from './SearchBox.vue';
 import UserMenu from './UserMenu.vue';
 import AccountDialog from './AccountDialog.vue';
+import FilterChips from './FilterChips.vue';
 
 const props = defineProps<{ ui: UiState; ctl: MapController }>();
 const collapsed = ref(matchMedia('(max-width: 640px)').matches);
@@ -108,6 +109,8 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
         <div class="legend-head"><strong>{{ ui.legend.title }}</strong><span class="muted">{{ ui.legend.total }}</span></div>
         <!-- the counts are of the buildings loaded around the view: this draws where that is -->
         <button v-if="ui.legend.total" type="button" class="area" :aria-pressed="ui.countArea" @click="ctl.setCountArea(!ui.countArea)">{{ ui.countArea ? 'Telgebied verbergen' : 'Telgebied tonen op de kaart' }}</button>
+        <!-- the filter "Vraag de kaart" set: its buildings are the ones counted in the rows below -->
+        <FilterChips v-if="ui.filter.chips.length" class="filtered" :ui="ui" :ctl="ctl" />
         <p v-if="ui.legend.message" class="muted">{{ ui.legend.message }}</p>
         <template v-for="(s, i) in ui.legend.sections" :key="i">
           <div v-if="s.title" class="section" :class="{ rule: !s.title.trim() }">{{ s.title }}</div>
@@ -234,6 +237,7 @@ h1 { margin: 0; font-size: 16px; font-weight: 680; letter-spacing: -0.015em; lin
 .legend-head strong { font-size: 14px; font-weight: 650; letter-spacing: -0.005em; }
 .area { display: block; margin: -4px 0 8px; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--accent-text, var(--accent)); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .area:hover { text-decoration-thickness: 2px; }
+.filtered { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--raise); }
 .legend-head span { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .section { font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 12px 0 4px; }
 /* a part without a name ("Niet in deze laag"): a line apart from the rows above */
