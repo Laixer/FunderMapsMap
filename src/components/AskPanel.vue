@@ -1,12 +1,13 @@
 <script setup lang="ts">
-// "Vraag de kaart": a small chat card for a logged-in user. A question in Dutch becomes map actions (map/ask.ts); the map
-// runs them and writes every number itself. On a computer it sits beside the layer panel, at the top, clear of the
-// building panel on the right and of "Wat als" at the bottom; on a phone it is a sheet from the bottom, opened from a
-// button under the map's own controls.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+// "Vraag de kaart": the chat for a logged-in user. A question in Dutch becomes map actions (map/ask.ts); the map runs them
+// and writes every number itself. On a computer it is a tall panel on the right (Yorick 2026-12-18: "on the right side and
+// larger"), where the building panel also opens: the one opened last is shown, and closing the building panel brings the
+// chat back. On a phone it is a sheet from the bottom, opened from a button under the map's own controls.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
 import type { IControl } from 'maplibre-gl';
 import type { MapController, UiState } from '@/map/controller';
 import { EXAMPLES, ask } from '@/map/ask';
+import { session } from '@/api/session';
 import FilterChips from './FilterChips.vue';
 
 const props = defineProps<{ ui: UiState; ctl: MapController }>();
@@ -36,12 +37,21 @@ onBeforeUnmount(() => {
   if (control) props.ctl.map.removeControl(control);
 });
 
-const open = () => { props.ui.ask.open = true; };
+// the right side holds the chat or the building panel: a building chosen on the map (or by the chat) comes to the front,
+// opening the chat brings it back to the front
+const panelOpen = computed(() => !!props.ui.info && !!session.user);
+const visible = computed(() => props.ui.ask.open && (props.ui.ask.front === 'ask' || !panelOpen.value));
+// a building the chat chose (while it is busy with its actions) keeps the chat in front: its answer offers the panel
+watch(() => props.ui.info?.id, (id) => { if (id && !props.ui.ask.busy) props.ui.ask.front = 'panel'; });
+watchEffect(() => { props.ui.ask.docked = visible.value && !phone.value; });
+onBeforeUnmount(() => { props.ui.ask.docked = false; });
+
+const open = () => { props.ui.ask.open = true; props.ui.ask.front = 'ask'; };
 function close() {
   props.ui.ask.open = false;
   void nextTick(() => (phone.value ? controlEl.value : pillEl.value)?.focus());
 }
-watch(() => props.ui.ask.open, (o) => { if (o) void nextTick(() => { inputEl.value?.focus(); toEnd(); }); });
+watch(visible, (v) => { if (v) void nextTick(() => { inputEl.value?.focus(); toEnd(); }); });
 
 async function send(text = question.value) {
   const q = text.trim();
@@ -81,9 +91,7 @@ watch(() => state.value.busy, (busy) => {
   if (busy) slowTimer = window.setTimeout(() => { slow.value = true; }, 8000);
 });
 onBeforeUnmount(() => window.clearTimeout(slowTimer));
-// "Wat als" takes the bottom of the map: the card stops above it
-const simOn = computed(() => props.ui.sim.mode !== 'off');
-watch(() => [state.value.messages.length, state.value.busy, state.value.error, simOn.value], () => void nextTick(toEnd));
+watch(() => [state.value.messages.length, state.value.busy, state.value.error], () => void nextTick(toEnd));
 // more above: the top of the conversation fades while there is something to scroll back to
 const above = ref(false);
 const onScroll = () => { above.value = (logEl.value?.scrollTop ?? 0) > 4; };
@@ -94,19 +102,19 @@ const BUBBLE = 'M20.5 11.8a8.3 8.3 0 0 1-12.1 7.4L3.5 20.5l1.3-4.6a8.3 8.3 0 1 1
 <template>
   <!-- on a phone: a button under the map's controls -->
   <Teleport v-if="slot" :to="slot">
-    <button ref="controlEl" type="button" class="ask-ctrl-btn" aria-label="Vraag de kaart" title="Vraag de kaart" :aria-expanded="ui.ask.open" aria-controls="ask-card" @click="ui.ask.open ? close() : open()">
+    <button ref="controlEl" type="button" class="ask-ctrl-btn" aria-label="Vraag de kaart" title="Vraag de kaart" :aria-expanded="visible" aria-controls="ask-card" @click="visible ? close() : open()">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="BUBBLE" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /><path :d="SPARK" fill="currentColor" /></svg>
     </button>
   </Teleport>
 
-  <button v-if="!ui.ask.open" ref="pillEl" type="button" class="pill glass" :aria-expanded="false" aria-controls="ask-card" aria-keyshortcuts="V" @click="open">
+  <button v-if="!visible && !panelOpen" ref="pillEl" type="button" class="pill glass" :aria-expanded="false" aria-controls="ask-card" aria-keyshortcuts="V" @click="open">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="BUBBLE" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /><path :d="SPARK" fill="currentColor" /></svg>
     <span>Vraag de kaart</span>
     <kbd aria-hidden="true">V</kbd>
   </button>
 
   <Transition name="ask">
-    <section v-if="ui.ask.open" id="ask-card" class="card glass" :class="{ simOn }" aria-labelledby="ask-title" @keydown.esc.stop.prevent="close">
+    <section v-if="visible" id="ask-card" class="card glass" aria-labelledby="ask-title" @keydown.esc.stop.prevent="close">
       <header>
         <span class="mark" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path :d="BUBBLE" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /><path :d="SPARK" fill="currentColor" /></svg>
@@ -140,6 +148,7 @@ const BUBBLE = 'M20.5 11.8a8.3 8.3 0 0 1-12.1 7.4L3.5 20.5l1.3-4.6a8.3 8.3 0 1 1
                 <span class="bar"><i :style="{ width: Math.max(2, r.share * 100) + '%' }"></i></span>
               </div>
             </div>
+            <button v-if="m.building && panelOpen" type="button" class="to-panel" @click="ui.ask.front = 'panel'">Open het pandpaneel</button>
             <ul v-if="m.done?.length" class="done">
               <li v-for="(d, i) in m.done" :key="i">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
@@ -168,9 +177,9 @@ const BUBBLE = 'M20.5 11.8a8.3 8.3 0 0 1-12.1 7.4L3.5 20.5l1.3-4.6a8.3 8.3 0 1 1
 </template>
 
 <style scoped>
-/* beside the layer panel (16 px from it), at the top: the building panel is on the right, "Wat als" at the bottom */
+/* on the right, where the building panel also opens, left of the map's own controls (as the building panel) */
 .pill {
-  position: absolute; z-index: 3; top: 16px; left: 432px; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 12px;
+  position: absolute; z-index: 3; top: 16px; right: 64px; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 12px;
   border-radius: 12px; box-shadow: var(--shadow-s); color: var(--ink); font-size: 13.5px; font-weight: 600; cursor: pointer;
   transition: background var(--fast) ease-out, box-shadow var(--fast) ease-out;
 }
@@ -179,7 +188,7 @@ const BUBBLE = 'M20.5 11.8a8.3 8.3 0 0 1-12.1 7.4L3.5 20.5l1.3-4.6a8.3 8.3 0 1 1
 kbd { min-width: 22px; padding: 1px 6px; font: 600 11.5px/1.5 var(--font); text-align: center; color: var(--muted); background: var(--raise); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; }
 
 .card {
-  position: absolute; z-index: 4; top: 16px; left: 432px; width: 400px; max-height: min(620px, calc(100% - 132px));
+  position: absolute; z-index: 4; top: 16px; right: 64px; bottom: 44px; width: min(460px, calc(100% - 496px)); min-width: 340px;
   display: flex; flex-direction: column; overflow: hidden; background: var(--surface-strong);
 }
 header { display: flex; align-items: center; gap: 10px; padding: 12px 10px 10px 14px; border-bottom: 1px solid var(--line); }
@@ -189,9 +198,9 @@ header { display: flex; align-items: center; gap: 10px; padding: 12px 10px 10px 
 h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; }
 .titles p { margin: 1px 0 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.log { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; }
+.log { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; }
 .log.above { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); }
-.intro p { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.intro p { margin: 0 0 12px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
 .examples { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
 .examples button {
   min-height: 30px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 99px; background: transparent; color: var(--ink-2);
@@ -200,14 +209,14 @@ h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; line
 .examples button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-text); }
 .examples button:disabled { opacity: 0.55; cursor: default; }
 
-.msg { margin: 0; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.msg { margin: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; max-width: 85%; padding: 7px 12px; border-radius: 14px 14px 4px 14px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); color: var(--ink); }
 .msg.user.failed { opacity: 0.65; }
 .msg.bot { align-self: flex-start; max-width: 94%; padding: 9px 12px; border-radius: 14px 14px 14px 4px; background: var(--raise); display: grid; gap: 6px; }
 .msg.bot.back { box-shadow: inset 3px 0 0 var(--accent); }
 .msg.bot p { margin: 0; }
-.answer { font-size: 13.5px; }
-.answer strong { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.answer { font-size: 14px; }
+.answer strong { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; color: var(--accent-text); font-variant-numeric: tabular-nums; }
 .breakdown { display: grid; gap: 2px; margin-top: 2px; }
 .breakdown .cap { margin-bottom: 2px; }
 .brow { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
@@ -217,6 +226,11 @@ h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; line
 .done { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 12.5px; color: var(--ink-2); }
 .done li { display: flex; align-items: flex-start; gap: 6px; }
 .done svg { width: 14px; height: 14px; margin-top: 2px; flex: none; color: var(--accent-text); }
+.to-panel {
+  justify-self: start; min-height: 30px; padding: 0 12px; border: 1px solid var(--accent-line); border-radius: 99px; background: var(--accent-soft);
+  color: var(--accent-text); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: filter var(--fast) ease-out;
+}
+.to-panel:hover { filter: brightness(1.05); }
 .busy { display: flex !important; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .dots { display: inline-flex; gap: 3px; }
 .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: blink 1.1s infinite ease-in-out both; }
@@ -229,7 +243,7 @@ h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; line
 .ask { display: flex; align-items: flex-end; gap: 8px; padding: 10px 10px 4px 14px; border-top: 1px solid var(--line); }
 textarea {
   flex: 1; min-width: 0; resize: none; max-height: 104px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: transparent;
-  color: var(--ink); font-size: 14px; line-height: 1.4; transition: border-color var(--fast) ease-out, box-shadow var(--fast) ease-out; scrollbar-width: thin;
+  color: var(--ink); font-size: 14.5px; line-height: 1.4; transition: border-color var(--fast) ease-out, box-shadow var(--fast) ease-out; scrollbar-width: thin;
 }
 textarea::placeholder { color: var(--muted); }
 textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -245,22 +259,19 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3
 
 .ask-enter-active { transition: opacity var(--slow) ease-out, transform var(--slow) var(--ease); }
 .ask-leave-active { transition: opacity var(--fast) ease-in, transform var(--fast) ease-in; }
-.ask-enter-from, .ask-leave-to { opacity: 0; transform: translateY(-6px) scale(0.985); }
+.ask-enter-from, .ask-leave-to { opacity: 0; transform: translateX(16px); }
 
 /* the buttons under the map's controls are for a phone */
 .ask-ctrl-btn { display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--accent-text); cursor: pointer; }
 .ask-ctrl-btn svg { width: 20px; height: 20px; }
 .ask-ctrl-btn[aria-expanded="true"] { background: var(--accent-soft); }
 
-/* with "Wat als" open, the card ends above its card (where the two would meet) */
-@media (max-width: 1799px) { .card.simOn { max-height: max(260px, calc(100% - 520px)); } }
 @media (max-width: 640px) {
   .pill { display: none; }
   .card {
-    position: fixed; z-index: 6; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 72%;
+    position: fixed; z-index: 6; top: auto; left: 0; right: 0; bottom: 0; width: auto; min-width: 0; max-height: 72%;
     border-radius: 20px 20px 0 0; border-bottom: 0; background: var(--solid);
   }
-  .card.simOn { max-height: 72%; }
   .log { min-height: 120px; }
   .ask-enter-from, .ask-leave-to { transform: translateY(24px); }
   textarea { font-size: 16px; }

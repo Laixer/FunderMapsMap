@@ -6,7 +6,8 @@ import type { MapController, UiState } from '@/map/controller';
 import type { SimMode } from '@/map/sim';
 import { LAST_YEAR, NOW_YEAR } from '@/map/sim';
 
-const props = defineProps<{ ui: UiState; ctl: MapController }>();
+/** `besidePanel`: the building panel stands on the right ("Wat als" moves aside for it, as for the chat) */
+const props = defineProps<{ ui: UiState; ctl: MapController; besidePanel?: boolean }>();
 const sim = computed(() => props.ui.sim);
 
 const MODES: { id: SimMode; label: string; icon: string }[] = [
@@ -41,7 +42,7 @@ const onInput = (e: Event) => { if (card.value) props.ctl.setSimValue(card.value
 </script>
 
 <template>
-  <section class="sim" aria-label="Wat als">
+  <section class="sim" :class="{ beside: ui.ask.docked, 'beside-panel': besidePanel && !ui.ask.docked }" aria-label="Wat als">
     <Transition name="card">
       <div v-if="card" :key="sim.mode" class="card glass">
         <header>
@@ -79,6 +80,10 @@ const onInput = (e: Event) => { if (card.value) props.ctl.setSimValue(card.value
 /* centred over the map beside the left panel; on a phone across the bottom */
 .sim { position: absolute; z-index: 3; left: 432px; right: 72px; bottom: 44px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
 .sim > * { pointer-events: auto; }
+/* the chat stands on the right: "Wat als" centres between the layer panel and the chat (on a small screen it waits) */
+.sim.beside { right: 540px; }
+.sim.beside-panel { right: 464px; }
+@media (max-width: 1279px) { .sim.beside, .sim.beside-panel { display: none; } }
 .modes { display: flex; gap: 2px; padding: 4px; border-radius: 14px; box-shadow: var(--shadow-s); }
 .modes button {
   display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px 0 11px; border: 0; border-radius: 10px;

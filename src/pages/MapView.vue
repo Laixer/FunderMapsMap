@@ -34,7 +34,7 @@ function onKey(e: KeyboardEvent) {
   else if (e.key === '?') { e.preventDefault(); help.value = true; }
   else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); void copyText(location.href, 'Link naar dit beeld gekopieerd'); }
   else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); ctl.value?.toggleOrbit(); }
-  else if ((e.key === 'v' || e.key === 'V') && session.user && ctl.value) { e.preventDefault(); ui.ask.open = true; }
+  else if ((e.key === 'v' || e.key === 'V') && session.user && ctl.value) { e.preventDefault(); ui.ask.open = true; ui.ask.front = 'ask'; }
 }
 onMounted(() => document.addEventListener('keydown', onKey));
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
@@ -53,11 +53,11 @@ onMounted(async () => {
   <!-- A user gets the building panel. A guest gets nothing per building (no card, no hover card): the colours and the
        legend of a public map are what is public, and "Inloggen" in the bar leads to the rest. -->
   <Transition name="bp">
-    <BuildingPanel v-if="ui.info && session.user" :pand="ui.info.id.slice(-16)" :info="ui.info" :orbiting="ui.orbiting" :model="ui.mapset?.model || undefined" @close="ctl?.select(null)" @orbit="ctl?.toggleOrbit()" />
+    <BuildingPanel v-if="ui.info && session.user && !(ui.ask.open && ui.ask.front === 'ask')" :pand="ui.info.id.slice(-16)" :info="ui.info" :orbiting="ui.orbiting" :model="ui.mapset?.model || undefined" @close="ctl?.select(null)" @orbit="ctl?.toggleOrbit()" />
   </Transition>
   <!-- "Wat als": for everyone in the 3D view, guests on a public map too (Yorick 2026-12-18). It draws from the data the
        open map's tiles carry, inside its fence; a guest still gets no card or panel of a building. -->
-  <SimDock v-if="ctl && !ui.flat && !ui.noMapsets" :ui="ui" :ctl="ctl" />
+  <SimDock v-if="ctl && !ui.flat && !ui.noMapsets" :ui="ui" :ctl="ctl" :beside-panel="!!ui.info && !!session.user && !(ui.ask.open && ui.ask.front === 'ask')" />
   <!-- "Vraag de kaart": for a logged-in user, as the building panel is -->
   <AskPanel v-if="ctl && session.user && !ui.noMapsets" :ui="ui" :ctl="ctl" />
   <StatusPill v-if="!ui.noMapsets" :status="ui.status" />

@@ -28,6 +28,8 @@ export interface AskMessage {
   result?: string;
   /** user: no answer came (an error): left out of the history */
   failed?: boolean;
+  /** assistant: the chat chose a building; the chat stays in front, its answer offers the building panel */
+  building?: boolean;
 }
 
 interface AskResponse { reply: string | null; actions: unknown[]; dropped?: number }
@@ -156,6 +158,7 @@ async function run(ctl: MapController, ui: UiState, actions: AskAction[], answer
         const found = await place(query, ctl.centre, args.select === true).catch(() => null);
         if (!found) { done.push(`Niet gevonden: ${clip(query, 80)}`); break; }
         ctl.goTo(found.target);
+        if (found.target.buildingId) answer.building = true;
         done.push(`Naar ${found.label}`);
         await ctl.settled();
         break;

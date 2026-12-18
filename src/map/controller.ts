@@ -96,7 +96,11 @@ export interface UiState {
    */
   filter: { conditions: Condition[]; match: Match; chips: string[]; summary: string };
   /** "Vraag de kaart" (map/ask.ts): the card open or not, the conversation, an answer on its way, what went wrong */
-  ask: { open: boolean; messages: AskMessage[]; busy: boolean; error: string };
+  /**
+   * "Vraag de kaart". `front`: the chat and the building panel share the right side; the one opened last is shown.
+   * `docked`: the chat stands on the right now ("Wat als" moves aside for it).
+   */
+  ask: { open: boolean; messages: AskMessage[]; busy: boolean; error: string; front: 'ask' | 'panel'; docked: boolean };
   /** `valueNone`: the building has no class in the active layer (not in it, outside the area, no data) */
   tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean; facts: [string, string][] };
   info: null | {
@@ -117,7 +121,7 @@ export function initialUi(): UiState {
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
     status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(),
     filter: { conditions: [], match: 'all', chips: [], summary: '' },
-    ask: { open: false, messages: [], busy: false, error: '' },
+    ask: { open: false, messages: [], busy: false, error: '', front: 'ask', docked: false },
     tooltip: null, info: null,
   };
 }
