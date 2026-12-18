@@ -93,10 +93,19 @@ await p.waitForFunction(() => !window.__ctl.ui.ask.busy, null, { timeout: 30000 
 const years = await p.locator('#ask-card .msg.bot').last().locator('.brow .name').allInnerTexts()
 ok(years.length >= 3 && years.every((y) => /^(Vóór 1900|\d{4}–\d{4}|2000 en later)$/.test(y.trim())), 'building years per period', years)
 
-// go to a building: the search finds it, the building panel opens
+// go to a building: the search finds it and selects it; the chat stays in front (the right side holds one of the two)
+// and its answer offers the building panel; closing that panel brings the chat back
 await askIt('Ga naar pand 0344100000000210')
+await p.waitForFunction(() => !!window.__ctl.ui.info, null, { timeout: 20000 }).catch(() => {})
+ok((await p.locator('#ask-card').isVisible()) && (await p.locator('aside.bp').count()) === 0, 'go_to selects the building, the chat stays in front')
+await p.locator('#ask-card').getByRole('button', { name: 'Open het pandpaneel' }).click()
 await p.locator('aside.bp > header').first().waitFor({ timeout: 20000 }).catch(() => {})
-ok((await text('aside.bp > header')).includes('Voorbeeldstraat 12'), 'go_to finds the building and opens its panel', await text('aside.bp > header'))
+await p.waitForTimeout(400) // the chat slides out
+ok((await text('aside.bp > header')).includes('Voorbeeldstraat 12') && (await p.locator('#ask-card').count()) === 0, '"Open het pandpaneel" shows the building in place of the chat', await text('aside.bp > header'))
+await p.locator('aside.bp > header').getByRole('button', { name: 'Sluiten' }).click()
+await p.locator('#ask-card').waitFor({ timeout: 5000 }).catch(() => {})
+await p.waitForTimeout(400) // the building panel slides out
+ok((await p.locator('#ask-card').isVisible()) && (await p.locator('aside.bp').count()) === 0, 'closing the building panel brings the chat back')
 
 // a question back
 await askIt('Welke kant op?')
