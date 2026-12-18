@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The map page: the map fills the window; the layer panel, the hover card, the building panel and the status float over it.
-import { onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
+import { defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
 import { MapController, initialUi } from '@/map/controller';
 import LayerPanel from '@/components/LayerPanel.vue';
 import HoverCard from '@/components/HoverCard.vue';
@@ -15,6 +15,11 @@ import ShortcutHelp from '@/components/ShortcutHelp.vue';
 import SimDock from '@/components/SimDock.vue';
 import AskPanel from '@/components/AskPanel.vue';
 import { copyText } from '@/ui/toast';
+import { HINTS, hintSeen } from '@/ui/hints';
+
+// the first-time hints (ui/hints.ts): fetched after the map, and only while one is left in this browser
+const Hint = defineAsyncComponent(() => import('@/components/Hint.vue'));
+const hintsLeft = HINTS.some((h) => !hintSeen(h.id));
 
 const ui = reactive(initialUi());
 const mapEl = ref<HTMLElement>();
@@ -63,6 +68,7 @@ onMounted(async () => {
   <StatusPill v-if="!ui.noMapsets" :status="ui.status" />
   <ConsentModal v-if="ui.mapset?.consent" :key="ui.mapset.id" :mapset="ui.mapset" />
   <NoMapsets v-if="ui.noMapsets" />
+  <Hint v-if="hintsLeft && ctl && !ui.noMapsets" :ui="ui" />
   <ShortcutHelp :open="help" @close="help = false" />
   <ToastHost />
 </template>

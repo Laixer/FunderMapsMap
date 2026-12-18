@@ -102,12 +102,12 @@ const BUBBLE = 'M20.5 11.8a8.3 8.3 0 0 1-12.1 7.4L3.5 20.5l1.3-4.6a8.3 8.3 0 1 1
 <template>
   <!-- on a phone: a button under the map's controls -->
   <Teleport v-if="slot" :to="slot">
-    <button ref="controlEl" type="button" class="ask-ctrl-btn" aria-label="Vraag de kaart" title="Vraag de kaart" :aria-expanded="visible" aria-controls="ask-card" @click="visible ? close() : open()">
+    <button ref="controlEl" type="button" class="ask-ctrl-btn" data-hint="ask" aria-label="Vraag de kaart" title="Vraag de kaart" :aria-expanded="visible" aria-controls="ask-card" @click="visible ? close() : open()">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="BUBBLE" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /><path :d="SPARK" fill="currentColor" /></svg>
     </button>
   </Teleport>
 
-  <button v-if="!visible && !panelOpen" ref="pillEl" type="button" class="pill glass" :aria-expanded="false" aria-controls="ask-card" aria-keyshortcuts="V" @click="open">
+  <button v-if="!visible && !panelOpen" ref="pillEl" type="button" class="pill glass" data-hint="ask" :aria-expanded="false" aria-controls="ask-card" aria-keyshortcuts="V" @click="open">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="BUBBLE" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /><path :d="SPARK" fill="currentColor" /></svg>
     <span>Vraag de kaart</span>
     <kbd aria-hidden="true">V</kbd>
