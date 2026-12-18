@@ -1,0 +1,8 @@
+# The FunderMaps map is an app, not a set of pages: no sitemap here (the website has one: https://fundermaps.com/sitemap.xml).
+# The login page stays findable; the password and account pages are of no use in a search result.
+User-agent: *
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /account
+Disallow: /forgotten
+Disallow: /reset/
