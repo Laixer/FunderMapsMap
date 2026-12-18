@@ -22,3 +22,22 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Type check and build
         run: pnpm build
+
+  # The regression gate before a merge deploys the public map: the map built against a stand-in API and tile server
+  # (e2e/stub.mjs, made-up data; nothing live is asked) and driven in Chrome: a guest, a login, the tile token after a
+  # sleep (fake clock). Run the same locally with `pnpm e2e`.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Checks in a browser
+        run: bash e2e/run.sh
+        env:
+          E2E_CHANNEL: chrome

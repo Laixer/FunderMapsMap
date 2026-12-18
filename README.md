@@ -13,6 +13,22 @@ pnpm dev        # http://localhost:5173
 pnpm build      # type check + production build into dist/
 ```
 
+## Checks before a merge
+
+A merge to `main` deploys the public map, so CI runs the map in a browser first (`e2e/`, job `e2e`): the app built
+against a stand-in for the API and the tile server (`e2e/stub.mjs`: one made-up public mapset, a made-up user, made-up
+buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other host), then
+
+- `guest.mjs`: a visitor without a login: public mapsets only, the disclaimer, the mapset's own layers and legend,
+  buildings drawn, no card per building, back to the public map looked at last;
+- `login.mjs`: a wrong password, logging in on to the page asked for, the user's menu and mapsets, logging out;
+- `token.mjs`: the tile token after a sleep, with a fake clock: a fresh one on waking, one renewal for refused tiles,
+  no stream of renewals from a server that refuses every token.
+
+Locally: `pnpm e2e` (or `bash e2e/run.sh guest`), ports 4981 and 4997; Playwright's own headless Chromium
+(`pnpm exec playwright-core install chromium-headless-shell` once), or the installed Chrome with `E2E_CHANNEL=chrome`.
+Never point these checks at the live tile server: it limits every caller.
+
 ## How it works
 
 - **MapLibre** draws the basemap (`tiles.fundermaps.com/style/fundermaps-basemap`, restyled light or dark), labels and
