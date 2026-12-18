@@ -102,7 +102,9 @@ export class BuildingData {
     if (reply.error) {
       console.error(reply.error);
       tile.state = 'error';
-      if (reply.error.startsWith('403 ')) this.onRefused(reply.error.slice(4));
+      // the worker sends the error as text: "Error: 403 <address>"
+      const refused = /\b403 (\S+)/.exec(reply.error);
+      if (refused) this.onRefused(refused[1]);
     } else {
       tile.state = 'ready';
       tile.buildings = reply.buildings ?? [];
