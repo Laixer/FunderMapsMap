@@ -4,8 +4,9 @@
 //               canal lying lower than the street. The face darkens towards the water line.
 //   bridge      a deck on its level (just above the street over a canal, higher over a road), the piers and abutments
 //               as blocks from under the deck down to the water.
-// A wall goes down only on the side where the water is (data/public-space.ts, markWater): the ground of the map hides
-// nothing under it, so a wall under the street would show through it. In the underground view ("Ondergrond") the walls
+// A wall goes down only on the side where the water is (data/public-space.ts, markWater: the BGT's water from the same
+// tiles, else the base map's): the ground of the map hides nothing under it, so a wall under the street would show
+// through it. A wall between two waters (a lock) goes down on both sides. In the underground view ("Ondergrond") the walls
 // go deeper, on both sides, as the piles do. Lit and hazed like the buildings (the same shared uniforms), in the layer's
 // local frame (x east, y south, z up, metres).
 import * as THREE from 'three';
