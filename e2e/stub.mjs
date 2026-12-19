@@ -5,10 +5,11 @@
 //       http://127.0.0.1:<stub port>/tiles/…  the tile server: a plain base map, TileJSON, and made-up buildings as vector
 //                                             tiles at /tiles/t/<token>/<source>/z/x/y. A token ends two hours after the
 //                                             stub's clock; an ended one is refused (403), like the real tile proxy.
+//                                             building_history: a made-up history of some of the buildings (HISTORY).
 //       POST /api/map/ask                   "Vraag de kaart": canned actions for a few known questions, and a 429 and a
 //                                             503 (no model is asked)
 // Control (for the checks): POST /__now {now} sets the stub's clock (ms); POST /__refuse {all} refuses every token;
-//                           GET /__log; POST /__reset.
+//                           POST /__src {src} makes the tokens name these sources (null: none); GET /__log; POST /__reset.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,6 +20,8 @@ const BASE = `http://127.0.0.1:${STUB_PORT}`
 const TTL = 2 * 3600_000
 let now = Date.now()
 let refuseAll = false
+/** the sources the tokens name (claim "src"), for a check; null: none, as for every mapset here */
+let namedSrc = null
 const log = { mapsetCalls: 0, issued: [], tiles: [], api: [], ask: [] }
 
 // ---- made-up data ----
@@ -30,7 +33,9 @@ const LAYERSET = [
 ]
 const MAPSETS = {
   public: { id: 'voorbeeld-1', name: 'Voorbeeld publiek', slug: 'voorbeeld-publiek', public: true, consent: CONSENT },
-  own: { id: 'eigen-1', name: 'Gemeente Voorbeeld', slug: 'eigen-kaart', public: false, consent: null },
+  // the organisation's own map has a risk layer as well
+  own: { id: 'eigen-1', name: 'Gemeente Voorbeeld', slug: 'eigen-kaart', public: false, consent: null, layerset: [...LAYERSET,
+    { id: 'drystand-risk', name: 'Droogstand', order: 3, fields: [{ name: 'A', color: '42FF33' }, { name: 'B', color: 'D1FF33' }, { name: 'C', color: 'FFEC33' }, { name: 'D', color: 'FFAC33' }, { name: 'E', color: 'FF5533' }] }] },
 }
 const RECOVERY = ['table', 'pile_in_wall', 'pile_lowering', 'injection', 'unknown', null, null, null]
 const FOUNDATION = ['wood', 'concrete', 'no_pile']
@@ -53,6 +58,33 @@ const BUILDINGS = []
     })
   }
 }
+// ---- a made-up history (the tile source building_history): the months there are, and per building that changed the
+// months it changed and its values from then on. Every tenth building had another drystand letter until 2025-08; every
+// 25th from the second came into the model in 2026-02; every 15th from the fourth was "indicative" until 2025-02.
+const HISTORY_MONTHS = ['2024-08', '2025-02', '2025-08', '2026-02', '2026-08', '2026-11']
+const HISTORY_FIELDS = ['foundation_type', 'foundation_type_reliability', 'drystand_risk', 'bio_infection_risk', 'dewatering_depth_risk', 'unclassified_risk', 'recovery_type']
+function history(n, props) {
+  const now = HISTORY_FIELDS.map((f) => props[f] ?? '')
+  let months = null, before = null
+  if (n % 10 === 0) { months = ['2024-08', '2025-08']; before = now.map((v, i) => (i === 2 ? RISK[(n + 2) % 5] : v)) }
+  else if (n % 25 === 1) months = ['2026-02']
+  else if (n % 15 === 3) { months = ['2024-08', '2025-02']; before = now.map((v, i) => (i === 1 ? 'indicative' : v)) }
+  if (!months) return null
+  const out = { building_id: props.building_id, months: months.join(',') }
+  HISTORY_FIELDS.forEach((f, i) => { out[f] = (before ? [before[i], now[i]] : [now[i]]).join(',') })
+  return out
+}
+function historyTile(z, x, y) {
+  const features = []
+  for (let n = 0; n < BUILDINGS.length; n++) {
+    const b = BUILDINGS[n]
+    const [x0, y1] = toTile(b.box[0], b.box[1], z, x, y), [x1, y0] = toTile(b.box[2], b.box[3], z, x, y)
+    if (x1 < 0 || y1 < 0 || x0 > 4096 || y0 > 4096) continue
+    const h = history(n, b.props)
+    if (h) features.push({ rings: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], props: h })
+  }
+  return encodeTile({ building_history: features, building_history_months: [{ rings: [[[2040, 2040], [2056, 2040], [2056, 2056], [2040, 2056]]], props: { months: HISTORY_MONTHS.join(',') } }] })
+}
 function buildingsTile(z, x, y) {
   const features = []
   for (const b of BUILDINGS) {
@@ -66,7 +98,7 @@ function buildingsTile(z, x, y) {
 const b64 = (s) => Buffer.from(s).toString('base64url')
 function sign() {
   const exp = now + TTL
-  const token = `${b64(JSON.stringify({ exp: Math.floor(exp / 1000), fence: '*' }))}.${b64(`stub-${log.issued.length}`)}`
+  const token = `${b64(JSON.stringify({ exp: Math.floor(exp / 1000), fence: '*', ...(namedSrc ? { src: namedSrc } : {}) }))}.${b64(`stub-${log.issued.length}`)}`
   log.issued.push({ token, exp, at: now })
   return { token, exp }
 }
@@ -74,7 +106,8 @@ const expOf = (token) => { try { return JSON.parse(Buffer.from(token.split('.')[
 function mapset(m) {
   log.mapsetCalls++
   const { token, exp } = sign()
-  return { ...m, metadata: { center: CENTER }, note: null, icon: null, order: 0, layerset: LAYERSET,
+  const { layerset, ...rest } = m
+  return { ...rest, metadata: { center: CENTER }, note: null, icon: null, order: 0, layerset: layerset ?? LAYERSET,
     fence_municipality: null, fence_district: null, fence_neighborhood: null, tile_token: token, tile_token_expires: new Date(exp).toISOString() }
 }
 const USER = { id: '11111111-1111-4111-8111-111111111111', email: 'test@example.test', name: 'Tessa Tester' }
@@ -101,7 +134,8 @@ http.createServer(async (req, res) => {
   const user = /(^|;\s*)stub=1/.test(req.headers.cookie ?? '')
   if (p === '/__now') { now = Number(body.now); return send(res, 200, { now }) }
   if (p === '/__refuse') { refuseAll = !!body.all; return send(res, 200, { refuseAll }) }
-  if (p === '/__reset') { log.mapsetCalls = 0; log.issued.length = 0; log.tiles.length = 0; log.api.length = 0; log.ask.length = 0; refuseAll = false; now = Date.now(); return send(res, 200, {}) }
+  if (p === '/__src') { namedSrc = typeof body?.src === 'string' ? body.src : null; return send(res, 200, { namedSrc }) }
+  if (p === '/__reset') { log.mapsetCalls = 0; log.issued.length = 0; log.tiles.length = 0; log.api.length = 0; log.ask.length = 0; refuseAll = false; namedSrc = null; now = Date.now(); return send(res, 200, {}) }
   if (p === '/__log') return send(res, 200, log)
   if (p.startsWith('/api/')) {
     log.api.push(`${req.method} ${p}`)
@@ -185,7 +219,7 @@ http.createServer(async (req, res) => {
   if (t) {
     const [, token, source, z, x, y] = t
     const ok = !refuseAll && expOf(token) > now
-    const tile = ok && /^buildings/.test(source) ? buildingsTile(+z, +x, +y) : null
+    const tile = !ok ? null : /^buildings/.test(source) ? buildingsTile(+z, +x, +y) : source === 'building_history' ? historyTile(+z, +x, +y) : null
     const status = !ok ? 403 : tile ? 200 : 204
     log.tiles.push({ at: now, status, token, source, zxy: `${z}/${x}/${y}` })
     return tile ? send(res, 200, tile, 'application/x-protobuf') : send(res, status, null)

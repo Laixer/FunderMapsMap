@@ -7,13 +7,17 @@
 // and, only when the open mapset's tile token names it (a source for some readers only):
 //   foundation_candidate  the candidate foundation-type model's answer for a building (building_id): adds
 //                         candidate_type, candidate_grade and candidate_source (its own names would hide the building's)
+// and, when it is in the list of sources asked (a logged-in reader, or a token that names it):
+//   building_history      the months in which a building's classes changed (building_id): adds h_months and h_<field>
+//                         (map/history.ts); its second layer says which months there are
 // The geometry is not decoded: the shapes come from the 3D tiles. Running here keeps the decode off the main thread.
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
+import { HISTORY_SOURCE, historyProps } from '@/map/history';
 
 export type Props = Record<string, string | number | boolean>;
 export interface DataRequest { id: number; base: string; z: number; x: number; y: number; named?: string[]; buildings?: string }
-export interface DataReply { id: number; buildings?: Props[]; error?: string }
+export interface DataReply { id: number; buildings?: Props[]; error?: string; /** the months with a history ('YYYY-MM,…') */ months?: string }
 
 const scope = self as unknown as { onmessage: ((e: MessageEvent<DataRequest>) => void) | null; postMessage: (msg: DataReply) => void };
 
@@ -22,26 +26,35 @@ const FACADE = ['risk', 'facade_scan_risk', 'facade_type', 'skewed_parallel_faca
 
 /** `optional`: a source the tile server may not have (yet): its 404 is an empty tile, any other refusal still fails */
 async function layer(url: string, name: string, optional = false): Promise<Props[]> {
+  return (await layers(url, [name], optional))[0];
+}
+
+/** the features of several layers of one tile, per layer */
+async function layers(url: string, names: string[], optional = false): Promise<Props[][]> {
   const res = await fetch(url);
-  if (optional && res.status === 404) return [];
+  if (optional && res.status === 404) return names.map(() => []);
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
-  if (!bytes.length) return [];
-  const l = new VectorTile(new PbfReader(bytes)).layers[name];
-  const out: Props[] = [];
-  for (let i = 0; l && i < l.length; i++) out.push(l.feature(i).properties as Props);
-  return out;
+  if (!bytes.length) return names.map(() => []);
+  const tile = new VectorTile(new PbfReader(bytes));
+  return names.map((name) => {
+    const l = tile.layers[name];
+    const out: Props[] = [];
+    for (let i = 0; l && i < l.length; i++) out.push(l.feature(i).properties as Props);
+    return out;
+  });
 }
 
 scope.onmessage = async (e) => {
   const { id, base, z, x, y, named, buildings: buildingsAt } = e.data;
   try {
     const at = (source: string) => `${base}/${source}/${z}/${x}/${y}`;
-    const [buildings, facades, incidents, candidates] = await Promise.all([
+    const [buildings, facades, incidents, candidates, [histories, months]] = await Promise.all([
       layer(at(buildingsAt ?? 'buildings'), 'buildings'),
       layer(at('facade_scan'), 'facade_scan'),
       layer(at('incident'), 'incident'),
       named?.includes('foundation_candidate') ? layer(at('foundation_candidate'), 'foundation_candidate', true) : [],
+      named?.includes(HISTORY_SOURCE) ? layers(at(HISTORY_SOURCE), ['building_history', 'building_history_months'], true) : [[], []],
     ]);
     const byId = new Map<string, Props>();
     for (const p of buildings) {
@@ -72,7 +85,12 @@ scope.onmessage = async (e) => {
       if (f.grade !== undefined) p.candidate_grade = f.grade;
       if (f.source !== undefined) p.candidate_source = f.source;
     }
-    scope.postMessage({ id, buildings: [...byId.values()] });
+    // a history belongs to a building of the buildings tile; one without it there is left out
+    for (const f of histories) {
+      const p = byId.get(String(f.building_id ?? '').slice(-16));
+      if (p) Object.assign(p, historyProps(f));
+    }
+    scope.postMessage({ id, buildings: [...byId.values()], months: String(months[0]?.months ?? '') });
   } catch (err) {
     scope.postMessage({ id, error: String(err) });
   }

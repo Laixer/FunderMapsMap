@@ -6,6 +6,7 @@ import SearchBox from './SearchBox.vue';
 import UserMenu from './UserMenu.vue';
 import AccountDialog from './AccountDialog.vue';
 import FilterChips from './FilterChips.vue';
+import HistoryCard from './HistoryCard.vue';
 
 const props = defineProps<{ ui: UiState; ctl: MapController }>();
 const collapsed = ref(matchMedia('(max-width: 640px)').matches);
@@ -105,6 +106,8 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
           </div>
         </div>
       </section>
+      <!-- the classes of an earlier month: for a reader who gets the history, once its months are known -->
+      <HistoryCard v-if="ui.history.available" :ui="ui" :ctl="ctl" />
       <section class="legend-card" aria-live="polite">
         <div class="legend-head"><strong>{{ ui.legend.title }}</strong><span class="muted">{{ ui.legend.total }}</span></div>
         <!-- the counts are of the buildings loaded around the view: this draws where that is -->
