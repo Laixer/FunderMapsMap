@@ -28,6 +28,8 @@ export class BuildingData {
   index = new Map<string, number>();
   /** pand numbers the fence left out */
   outside = new Set<string>();
+  /** the months the history tiles name ('YYYY-MM,…'; '' until one has come) */
+  months = '';
   private tiles = new Map<string, DataTile>();
   private workers: Worker[];
   private pending = new Map<number, string>();
@@ -113,6 +115,7 @@ export class BuildingData {
     } else {
       tile.state = 'ready';
       tile.buildings = reply.buildings ?? [];
+      if (reply.months) this.months = reply.months;
     }
     this.scheduleRebuild();
   }

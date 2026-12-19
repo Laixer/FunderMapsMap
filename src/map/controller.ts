@@ -30,6 +30,7 @@ import { countAreaKm2, countAreaOutline } from '@/map/count-area';
 import { markdown } from '@/lib/markdown';
 import { FIELDS, conditionLabel, groups, matcher, pandIn, toExpression, validConditions, type Condition, type Field, type Match } from '@/map/filter';
 import type { AskMessage } from '@/map/ask';
+import { HISTORY_SOURCE, changedCount, changedLine, drawnColor, hasHistory, initialHistory, monthLabel, monthView, parseMonths as historyMonths, repainted, type HistoryUi } from '@/map/history';
 import type { LeafTile } from '@/engine/bag3d-tileset';
 import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER } from '@/config';
 import { buildingsSource, modelOf, namedSources, setTileToken, tileBase, tokenIn, tokenScope, tokenSources, withTileToken } from '@/data/tile-token';
@@ -102,6 +103,8 @@ export interface UiState {
    * `docked`: the chat stands on the right now ("Wat als" moves aside for it).
    */
   ask: { open: boolean; messages: AskMessage[]; busy: boolean; error: string; front: 'ask' | 'panel'; docked: boolean };
+  /** "Tijdlijn" (map/history.ts): the buildings coloured by an earlier month's classes */
+  history: HistoryUi;
   /** `valueNone`: the building has no class in the active layer (not in it, outside the area, no data) */
   tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean; facts: [string, string][] };
   info: null | {
@@ -123,6 +126,7 @@ export function initialUi(): UiState {
     status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(),
     filter: { conditions: [], match: 'all', chips: [], summary: '' },
     ask: { open: false, messages: [], busy: false, error: '', front: 'ask', docked: false },
+    history: initialHistory(),
     tooltip: null, info: null,
   };
 }
@@ -340,6 +344,10 @@ export class MapController {
   private linkSim: LinkSim | null = null;
   private simNotice = '';
   private linkTimer = 0;
+  /** the Tijdlijn's month while it colours the map, its buildings that were not in the model then, and the answer of now */
+  private historyAt: { month: string; absent: Uint8Array; absentCount: number } | null = null;
+  private historyNow: ThemeResult | null = null;
+  private historyFrame = 0;
 
   /**
    * Start the map on the basemap already restyled, so the original basemap never shows while it loads. A mapset and a
@@ -413,7 +421,7 @@ export class MapController {
     this.route = { ...route, building: target?.pand ?? route.building };
     this.pendingSelect = target?.pand ?? null;
     this.frame = makeFrame(start.center[0], start.center[1]);
-    this.data = new BuildingData(tileBase, () => this.onData(), namedSources, (url) => this.onTileRefused(url));
+    this.data = new BuildingData(tileBase, () => this.onData(), () => this.dataSources(), (url) => this.onTileRefused(url));
     // the trees of each cell go to whichever scene is current (the scene starts over far across the country); a scene
     // that comes later gets the cells kept here
     this.trees = new TreeData((key, lonLat) => {
@@ -913,9 +921,12 @@ export class MapController {
     if (this.theme.layers.includes('owner')) updateOwners(this.data.buildings);
     const shown = `${this.mapset?.id ?? 'all'}:${this.theme.id}`;
     if (shown !== this.offFor) { this.offFor = shown; this.offRows.clear(); this.soloRow = null; this.ui.legend.focus = null; }
-    // an area theme colours no buildings (they stay neutral) and draws its layer on the ground
-    this.raw = this.data.buildings.length && !this.theme.area ? evaluateTheme(this.theme, this.data.buildings, this.ui.palette) : null;
+    // an area theme colours no buildings (they stay neutral) and draws its layer on the ground. With the Tijdlijn on, the
+    // buildings as they were in its month.
+    const then = this.historyView();
+    this.raw = this.data.buildings.length && !this.theme.area ? evaluateTheme(this.theme, then?.buildings ?? this.data.buildings, this.ui.palette) : null;
     this.result = this.filtered();
+    this.renderHistory();
     this.renderLayers();
     this.renderLegend();
     this.repaintAll(animate);
@@ -976,6 +987,7 @@ export class MapController {
     this.ui.filter.match = f.match;
     this.ui.filter.chips = f.conditions.map(conditionLabel);
     this.result = this.filtered();
+    this.renderHistory();
     this.renderLegend();
     this.repaintAll(true);
     this.renderFlat();
@@ -1197,6 +1209,86 @@ export class MapController {
       }, 'fm-flat-selected');
       this.flatLayers.push(id);
     }
+    // The Tijdlijn: the layers above draw the values of now from the tiles; the buildings whose colour in the chosen
+    // month is another are painted over them in that colour.
+    const then = this.historyPaint();
+    if (then) {
+      this.map.addLayer({
+        id: name('history'), type, source: 'fm', 'source-layer': 'buildings', minzoom: 13,
+        filter: within(['in', ['get', 'building_id'], ['literal', then.ids]]) as any, paint: paint(then.color, 0.1),
+      }, 'fm-flat-selected');
+      this.flatLayers.push(name('history'));
+    }
+  }
+
+  // ---- the Tijdlijn (map/history.ts) ---------------------------------------------------------------------------------
+  /** the sources asked along with the ordinary data tiles: those the token names, and the history for a user */
+  private dataSources(): string[] {
+    const named = namedSources();
+    return this.isUser && !named.includes(HISTORY_SOURCE) ? [...named, HISTORY_SOURCE] : named;
+  }
+
+  /**
+   * The Tijdlijn's state from what is loaded, and, when its month colours this layer, every building as it was then.
+   * It follows the model in use: on a map of another model it leaves the colours alone.
+   */
+  private historyView(): { buildings: Props[] } | null {
+    const h = this.ui.history;
+    const months = historyMonths(this.data.months);
+    if (months.join() !== h.months.join()) h.months = months;
+    h.available = months.length > 0 && this.dataSources().includes(HISTORY_SOURCE);
+    h.index = Math.min(h.index, Math.max(0, months.length - 1));
+    h.label = months[h.index] ? monthLabel(months[h.index]) : '';
+    const layer = hasHistory(this.theme), model = this.buildingsAt === 'buildings';
+    h.note = !h.on || !h.available ? '' : !layer ? 'Deze laag heeft geen tijdlijn: kies een funderings- of risicolaag.'
+      : !model ? 'De tijdlijn volgt het huidige model, niet het model van deze kaart.' : '';
+    this.historyAt = null;
+    if (!h.on || !h.available || !layer || !model || !this.data.buildings.length) return null;
+    const view = monthView(this.data.buildings, months[h.index]);
+    this.historyAt = { month: months[h.index], absent: view.absent, absentCount: view.absentCount };
+    return view;
+  }
+
+  /** the answer of now next to the month's, with the same filter, and the line that counts the difference */
+  private renderHistory() {
+    this.historyNow = null;
+    this.ui.history.line = '';
+    if (!this.historyAt || !this.result) return;
+    const now = evaluateTheme(this.theme, this.data.buildings, this.ui.palette);
+    if (this.pass) for (let i = 0; i < this.pass.length; i++) if (!this.pass[i]) { now.rows[i] = -1; now.colors[i] = NONE; }
+    this.historyNow = now;
+    this.ui.history.line = changedLine(changedCount(now, this.result, this.historyAt.absent), this.historyAt.absentCount, this.historyAt.month);
+  }
+
+  /** for the flat map: the buildings to paint over, and their colours in the month as one MapLibre expression */
+  private historyPaint(): { ids: string[]; color: unknown } | null {
+    if (!this.historyNow || !this.result) return null;
+    const off = this.rowsOff(), neutral = NEUTRAL[this.ui.mode].noData;
+    const groups = repainted(this.data.buildings, this.historyNow, this.result, (r, i) => drawnColor(r, i, off, neutral));
+    if (!groups.size) return null;
+    return {
+      ids: [...groups.values()].flat(),
+      color: ['match', ['get', 'building_id'], ...[...groups].flatMap(([c, ids]) => [ids, toHex(c)]), toHex(neutral)],
+    };
+  }
+
+  /** the Tijdlijn on or off; on, it starts at the first month */
+  setHistory(on: boolean) {
+    if (on === this.ui.history.on) return;
+    this.ui.history.on = on;
+    if (on) this.ui.history.index = 0;
+    this.applyTheme();
+  }
+
+  /** the Tijdlijn's month (its index in ui.history.months); while the slider moves, at most one colouring per frame */
+  setHistoryMonth(index: number) {
+    const h = this.ui.history;
+    const i = Math.max(0, Math.min(h.months.length - 1, Math.round(index)));
+    if (i === h.index) return;
+    h.index = i;
+    h.label = monthLabel(h.months[i]);
+    if (!h.on || this.historyFrame) return;
+    this.historyFrame = requestAnimationFrame(() => { this.historyFrame = 0; this.applyTheme(); });
   }
 
   /**
