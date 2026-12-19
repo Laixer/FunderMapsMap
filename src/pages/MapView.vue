@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The map page: the map fills the window; the layer panel, the hover card, the building panel and the status float over it.
-import { defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
+import { defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { prewarm } from 'maplibre-gl';
 import { MapController, initialUi } from '@/map/controller';
 import LayerPanel from '@/components/LayerPanel.vue';
 import HoverCard from '@/components/HoverCard.vue';
@@ -8,18 +9,22 @@ import StatusPill from '@/components/StatusPill.vue';
 import ConsentModal from '@/components/ConsentModal.vue';
 import { parseRoute } from '@/map/route';
 import { loadSession, session } from '@/api/session';
-import BuildingPanel from '@/panel/BuildingPanel.vue';
-import NoMapsets from '@/components/NoMapsets.vue';
 import ToastHost from '@/components/ToastHost.vue';
 import ShortcutHelp from '@/components/ShortcutHelp.vue';
-import SimDock from '@/components/SimDock.vue';
-import AskPanel from '@/components/AskPanel.vue';
 import { copyText } from '@/ui/toast';
 import { HINTS, hintSeen } from '@/ui/hints';
 
 // the first-time hints (ui/hints.ts): fetched after the map, and only while one is left in this browser
 const Hint = defineAsyncComponent(() => import('@/components/Hint.vue'));
 const hintsLeft = HINTS.some((h) => !hintSeen(h.id));
+
+// What a first view does not need comes in files of its own, fetched when it is first shown: the building panel and
+// "Vraag de kaart" are a logged-in user's, "Wat als" belongs to the 3D view, the note for a user without mapsets is rare.
+const loadBuildingPanel = () => import('@/panel/BuildingPanel.vue');
+const BuildingPanel = defineAsyncComponent(loadBuildingPanel);
+const AskPanel = defineAsyncComponent(() => import('@/components/AskPanel.vue'));
+const SimDock = defineAsyncComponent(() => import('@/components/SimDock.vue'));
+const NoMapsets = defineAsyncComponent(() => import('@/components/NoMapsets.vue'));
 
 const ui = reactive(initialUi());
 const mapEl = ref<HTMLElement>();
@@ -45,9 +50,20 @@ onMounted(() => document.addEventListener('keydown', onKey));
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
 
 onMounted(async () => {
-  void loadSession();
+  // MapLibre's worker (a file of its own, the size of the page's script) comes down while the mapset is looked up,
+  // instead of once the map is made. Not for a guest without a mapset in the address, who may be on the way to the
+  // login page.
+  const route = parseRoute();
+  if (route.mapset) prewarm();
+  void loadSession().then((user) => { if (user) prewarm(); });
   // null: nothing to show (a user without any mapset); a guest without one is on the way to the login page
-  ctl.value = (await MapController.create(mapEl.value!, ui, parseRoute())) ?? undefined;
+  ctl.value = (await MapController.create(mapEl.value!, ui, route)) ?? undefined;
+});
+
+// A user's building panel and account dialog are fetched once the first view has loaded (the map is idle), so the
+// first click on a building or in the user menu does not wait for them.
+watch(() => !!ctl.value && !!session.user, (user) => {
+  if (user) ctl.value!.map.once('idle', () => { void loadBuildingPanel().catch(() => undefined); void import('@/components/AccountDialog.vue').catch(() => undefined); });
 });
 </script>
 
