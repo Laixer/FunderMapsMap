@@ -34,7 +34,16 @@ async function fresh(mode = 'light', opts = {}) {
   return p
 }
 async function audit(p, name) {
-  await p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))))
+  // until nothing has moved for a few frames: a hint's fade-in starts a frame after it mounts, so one look at the running
+  // animations can come too early (on CI's slower machine axe then measured the half-faded colours)
+  await p.evaluate(async () => {
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r()))
+    const end = performance.now() + 4000
+    for (let calm = 0; calm < 3 && performance.now() < end;) {
+      const running = document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity)
+      if (running.length) { calm = 0; await Promise.all(running.map((a) => a.finished.catch(() => {}))) } else { calm++; await frame() }
+    }
+  })
   if (!(await p.evaluate(() => !!window.axe))) await p.evaluate(AXE)
   const v = await p.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } }))
     .violations.flatMap((x) => x.nodes.map((n) => ({ id: x.id, target: n.target.join(' '), why: (n.failureSummary ?? '').replace(/\s+/g, ' ').slice(0, 160) }))))

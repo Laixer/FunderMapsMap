@@ -1,11 +1,13 @@
 <script setup lang="ts">
 // Left panel: brand, address search, subject tabs, layer list, legend with counts, and the display switches.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { MapController, UiState } from '@/map/controller';
 import SearchBox from './SearchBox.vue';
 import UserMenu from './UserMenu.vue';
-import AccountDialog from './AccountDialog.vue';
 import FilterChips from './FilterChips.vue';
+
+// a logged-in user's dialog: a file of its own, fetched when first opened (MapView fetches it ahead for a user)
+const AccountDialog = defineAsyncComponent(() => import('./AccountDialog.vue'));
 
 const props = defineProps<{ ui: UiState; ctl: MapController }>();
 const collapsed = ref(matchMedia('(max-width: 640px)').matches);
