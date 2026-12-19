@@ -54,6 +54,8 @@ ok((await p.locator('#ask-card .chip').count()) === 1, '…and in the card')
 const rows1 = await legend()
 const out = rows1.find((r) => r.name === 'Buiten het filter')
 ok(layerSum(rows1) < layerSum(rows0) && out?.count === total - wood, `the legend counts drop; "Buiten het filter" holds the other ${total - wood}`, { before: layerSum(rows0), after: layerSum(rows1), out })
+// the filter reaches the drawn map one frame later: wait until the map has drawn it (a slow machine needs it)
+await p.evaluate(() => new Promise((r) => { const m = window.__ctl.map; m.once('idle', r); m.triggerRepaint(); setTimeout(r, 5000) }))
 const drawn = await p.evaluate(() => {
   const c = window.__ctl
   const layers = c.flatLayers.filter((l) => !l.endsWith('-context'))

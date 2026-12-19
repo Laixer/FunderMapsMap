@@ -67,7 +67,7 @@ const onInput = (e: Event) => { if (card.value) props.ctl.setSimValue(card.value
         <p class="note">{{ sim.note }}</p>
       </div>
     </Transition>
-    <div class="modes glass" role="tablist" aria-label="Wat als">
+    <div class="modes glass" role="tablist" aria-label="Wat als" data-hint="sim">
       <button v-for="m in MODES" :key="m.id" role="tab" :aria-selected="sim.mode === m.id" @click="ctl.setSim(m.id)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="m.icon" /></svg>
         <span>{{ m.label }}</span>

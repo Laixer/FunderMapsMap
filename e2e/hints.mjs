@@ -1,0 +1,180 @@
+// First-time hints (ui/hints.ts, components/Hint.vue): one short line beside a new feature, once per browser and one at
+// a time. "Vraag de kaart" for a user, "Wat als" in the 3D view for everyone; not for a guest's chat, not in 2D, not
+// while the map loads, never over a dialog or the building panel; gone for good on "Begrepen", Esc or using the feature.
+// The stub's 3D view has no 3D models (their host is refused): the map draws blocks, but "Wat als" is there, as in 3D.
+//   node e2e/hints.mjs (map + stub running)
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { MAP, accept, browser, done, login, ok, page, post, started } from './lib.mjs'
+
+const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
+const PAND = '0344100000000210'
+/** the map settles, a moment passes, and a hint has had every chance to show */
+const QUIET = 6000
+const b = await browser()
+await post('/__reset')
+
+const hint = (p, id) => p.locator(`[data-for="${id}"]`)
+const shows = (p, id, ms = 15000) => hint(p, id).waitFor({ timeout: ms }).then(() => true, () => false)
+const gone = (p, id, ms = 3000) => hint(p, id).waitFor({ state: 'detached', timeout: ms }).then(() => true, () => false)
+const stored = (p, id) => p.evaluate((k) => localStorage.getItem(k), `fm-hint-${id}`)
+const rect = (p, sel) => p.evaluate((s) => { const r = [...document.querySelectorAll(s)].find((e) => e.getBoundingClientRect().width)?.getBoundingClientRect(); return r && { top: r.top, bottom: r.bottom, left: r.left, right: r.right, cx: r.left + r.width / 2, cy: r.top + r.height / 2 } }, sel)
+/** a fresh browser (nothing seen yet), light or dark */
+async function fresh(mode = 'light', opts = {}) {
+  const p = await page(b, opts)
+  await p.addInitScript((m) => {
+    localStorage.setItem('fm-mode', m)
+    // what the map was doing when a hint first showed: the status line still busy means "while loading"
+    new MutationObserver((_, o) => {
+      if (!document.querySelector('[data-for]')) return
+      window.__hintShown = { busy: !!document.querySelector('.status.busy'), status: document.querySelector('.status')?.textContent ?? null }
+      o.disconnect()
+    }).observe(document, { childList: true, subtree: true })
+  }, mode)
+  return p
+}
+async function audit(p, name) {
+  await p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))))
+  if (!(await p.evaluate(() => !!window.axe))) await p.evaluate(AXE)
+  const v = await p.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } }))
+    .violations.flatMap((x) => x.nodes.map((n) => ({ id: x.id, target: n.target.join(' '), why: (n.failureSummary ?? '').replace(/\s+/g, ' ').slice(0, 160) }))))
+  ok(v.length === 0, `axe with ${name}: no rule broken`, v)
+}
+
+// a guest in 2D: no chat and no "Wat als", so no hint for either
+{
+  const p = await fresh()
+  await p.goto(`${MAP}/map/voorbeeld-publiek?view=flat&debug`)
+  await accept(p, 15000)
+  await started(p)
+  await p.waitForTimeout(QUIET)
+  ok((await p.locator('[data-for]').count()) === 0 && (await p.locator('[data-hint="sim"]').count()) === 0, 'a guest in 2D: no chat hint and no "Wat als" hint')
+  ok(p.errors.length === 0, 'no script errors', p.errors)
+  await p.context().close()
+}
+
+// a guest in 3D, light and dark: the "Wat als" hint, not over the disclaimer, above the tabs, pointing at them
+for (const mode of ['light', 'dark']) {
+  const p = await fresh(mode)
+  await p.goto(`${MAP}/map/voorbeeld-publiek?view=3d&debug`)
+  await p.getByRole('button', { name: 'Akkoord' }).first().waitFor({ timeout: 15000 }).catch(() => {})
+  await p.waitForTimeout(QUIET)
+  ok((await p.locator('[data-for]').count()) === 0, `${mode}: no hint while the disclaimer is open`)
+  await accept(p)
+  ok(await shows(p, 'sim'), `${mode}: a guest in 3D gets the "Wat als" hint`)
+  ok((await hint(p, 'ask').count()) === 0, `${mode}: …and no chat hint`)
+  const [box, tabs, arrow] = [await rect(p, '[data-for="sim"]'), await rect(p, '[data-hint="sim"]'), await rect(p, '[data-for="sim"] .arrow')]
+  ok(box && tabs && arrow && box.bottom < tabs.top && tabs.top - box.bottom < 20 && arrow.cx > tabs.left && arrow.cx < tabs.right && arrow.cy > box.bottom - 10, `${mode}: it stands just above the tabs, its arrow pointing down at them`, { box, tabs, arrow })
+  ok((await p.getByRole('status').filter({ hasText: 'Wat als' }).count()) === 1, `${mode}: its text is in a polite live region (role=status)`)
+  ok(!(await p.evaluate(() => !!document.activeElement?.closest('[data-for]'))), `${mode}: it does not take the focus`)
+  await audit(p, `the "Wat als" hint open · ${mode}`)
+  if (mode === 'light') {
+    // a click on a tab: found it, the hint is done
+    await p.getByRole('tab', { name: 'Ondergrond' }).click()
+    ok((await gone(p, 'sim')) && (await stored(p, 'sim')) !== null, 'a click on a "Wat als" tab retires its hint')
+  } else {
+    await p.keyboard.press('Escape')
+    ok((await gone(p, 'sim')) && (await stored(p, 'sim')) !== null, 'Esc closes the hint for good')
+  }
+  await p.reload()
+  await started(p)
+  await p.waitForTimeout(QUIET)
+  ok((await p.locator('[data-for]').count()) === 0, `${mode}: after a reload it does not come back`)
+  ok(p.errors.length === 0, 'no script errors', p.errors)
+  await p.context().close()
+}
+
+// a user's first visit, light and dark (2D): the chat hint below "Vraag de kaart"; no "Wat als" hint in 2D
+for (const mode of ['light', 'dark']) {
+  const p = await fresh(mode)
+  await login(p, '/map/eigen-kaart?view=flat&debug')
+  await started(p)
+  ok(await shows(p, 'ask'), `${mode}: a user's first visit shows the "Vraag de kaart" hint`)
+  const at = await p.evaluate(() => window.__hintShown)
+  ok(at && !at.busy && at.status !== null, `${mode}: …once the map has loaded, not while it loads`, at)
+  const [box, pill, arrow] = [await rect(p, '[data-for="ask"]'), await rect(p, 'button.pill[data-hint="ask"]'), await rect(p, '[data-for="ask"] .arrow')]
+  ok(box && pill && arrow && box.top > pill.bottom && box.top - pill.bottom < 20 && arrow.cx > pill.left && arrow.cx < pill.right && arrow.cy < box.top + 10, `${mode}: it stands just below the button, its arrow pointing up at it`, { box, pill, arrow })
+  await audit(p, `the chat hint open · ${mode}`)
+  if (mode === 'light') {
+    // the shortcut list over it: the hint steps aside; Esc closes that list, not the hint
+    await p.keyboard.press('?')
+    ok(await gone(p, 'ask'), 'a dialog opened: the hint steps aside')
+    await p.keyboard.press('Escape')
+    ok((await shows(p, 'ask', 5000)) && (await stored(p, 'ask')) === null, '…and comes back once it is closed (Esc closed the dialog, not the hint)')
+    // Esc in the search field is the field's own
+    await p.locator('.search input').focus()
+    await p.keyboard.press('Escape')
+    await p.waitForTimeout(300)
+    ok((await hint(p, 'ask').count()) === 1 && (await stored(p, 'ask')) === null, 'Esc in the search field leaves the hint')
+    await hint(p, 'ask').getByRole('button', { name: 'Begrepen' }).focus()
+    await p.keyboard.press('Enter')
+    ok((await gone(p, 'ask')) && (await stored(p, 'ask')) !== null, '"Begrepen" hides it for good')
+    ok(await p.evaluate(() => document.activeElement?.matches('button.pill[data-hint="ask"]')), '…and the focus goes on to "Vraag de kaart", not lost')
+    await p.waitForTimeout(QUIET)
+    ok((await p.locator('[data-for]').count()) === 0, 'in 2D no "Wat als" hint follows')
+    await p.reload()
+    await started(p)
+    await p.waitForTimeout(QUIET)
+    ok((await p.locator('[data-for]').count()) === 0, 'after a reload the chat hint does not come back')
+  } else {
+    // using the feature retires it: the key V opens the chat
+    await p.evaluate(() => document.activeElement?.blur())
+    await p.keyboard.press('v')
+    await p.locator('#ask-card').waitFor({ timeout: 5000 }).catch(() => {})
+    ok((await gone(p, 'ask')) && (await stored(p, 'ask')) !== null, 'opening the chat retires its hint')
+    await p.locator('#ask-input').press('Escape')
+    await p.waitForTimeout(QUIET)
+    ok((await p.locator('[data-for]').count()) === 0, 'with the chat closed again it does not come back')
+  }
+  ok(p.errors.length === 0, 'no script errors', p.errors)
+  await p.context().close()
+}
+
+// a building link: never on top of the building panel; once it is closed the hint shows
+{
+  const p = await fresh()
+  await login(p, `/map/eigen-kaart/building/${PAND}?view=flat&debug`)
+  await accept(p, 3000)
+  await p.locator('aside.bp > header').first().waitFor({ timeout: 30000 }).catch(() => {})
+  await p.waitForTimeout(QUIET)
+  ok((await p.locator('aside.bp').count()) === 1 && (await p.locator('[data-for]').count()) === 0, 'no hint while the building panel is open')
+  await p.locator('aside.bp > header').getByRole('button', { name: 'Sluiten' }).click()
+  ok(await shows(p, 'ask'), '…and the chat hint once it is closed')
+  await p.context().close()
+}
+
+// a user in 3D: the chat hint first, then "Wat als", never both at once
+{
+  const p = await fresh()
+  await login(p, '/map/eigen-kaart?view=3d&debug')
+  await accept(p, 3000)
+  await started(p)
+  ok(await shows(p, 'ask'), 'a user in 3D: the chat hint first')
+  ok((await p.locator('[data-for]').count()) === 1, '…one hint at a time')
+  await hint(p, 'ask').getByRole('button', { name: 'Tip sluiten' }).click()
+  ok((await gone(p, 'ask')) && (await stored(p, 'ask')) !== null, 'the × closes it for good')
+  ok(await shows(p, 'sim'), 'then, a moment later, the "Wat als" hint')
+  ok((await p.locator('[data-for]').count()) === 1, '…alone')
+  // "Wat als" in use (a mode chosen another way than a click on its tabs): the hint is done
+  await p.evaluate(() => { window.__ctl.ui.sim.mode = 'under' })
+  ok((await gone(p, 'sim')) && (await stored(p, 'sim')) !== null, 'a "Wat als" mode chosen retires its hint')
+  ok(p.errors.length === 0, 'no script errors', p.errors)
+  await p.context().close()
+}
+
+// a phone: a compact strip along the bottom, saying where to look
+{
+  const p = await fresh('light', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  await login(p, '/map/eigen-kaart?debug')
+  await accept(p, 3000)
+  await started(p)
+  ok(await shows(p, 'ask'), 'a phone: the chat hint shows')
+  const box = await rect(p, '[data-for="ask"]')
+  ok(box && box.left <= 10 && box.right >= 380 && box.bottom > 844 - 40 && box.bottom <= 844, '…as a strip along the bottom', box)
+  const text = await hint(p, 'ask').innerText()
+  ok(text.includes('rechtsboven') && (await p.locator('[data-for="ask"] .arrow').count()) === 0, '…with the phone\'s words (where to tap), without an arrow', text)
+  await p.context().close()
+}
+
+await b.close()
+done('hints')
