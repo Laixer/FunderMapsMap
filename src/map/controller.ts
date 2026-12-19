@@ -18,7 +18,7 @@ import { toHex, type PaletteName } from '@/engine/palette';
 import * as L from '@/engine/labels';
 import { BuildingData, type Props } from '@/data/building-data';
 import { TreeData } from '@/data/trees';
-import { PublicSpaceData, cellBox, markWater, waterTest, type BridgeShape, type PublicSpaceCell, type QuayShape } from '@/data/public-space';
+import { PublicSpaceData, bgtWaterTest, cellBox, markWater, neighbourKeys, waterTest, type BridgeShape, type PublicSpaceCell, type QuayShape } from '@/data/public-space';
 import { bagId, buildingInfo, type BuildingInfo } from '@/search/search';
 import { fenceExpression, fenceTest, findMapset, listMapsets, loadMapset, namesMapset, renewMapset, type Mapset } from '@/map/mapsets';
 import { loadPosition, savePosition, type Position } from '@/map/position';
@@ -297,11 +297,16 @@ export class MapController {
    */
   private trees: TreeData;
   private treeCells = new Map<string, Float64Array>();
-  /** quay walls and bridges, per map cell as the trees; a cell waits for the base map's water before it is drawn */
+  /**
+   * quay walls and bridges, per map cell as the trees; a cell without the BGT's water in its tile waits for the base
+   * map's water before it is drawn
+   */
   private publicSpace: PublicSpaceData;
   private spaceCells = new Map<string, PublicSpaceCell>();
   /** cells that wait for the water, with how often they were tried */
   private spaceWaiting = new Map<string, number>();
+  /** cells drawn before a neighbour was loaded whose water they need (data/public-space.ts markWater): marked again when it is */
+  private spaceUnsure = new Set<string>();
   private spaceTimer = 0;
   private flat = false;
   /** the map has had its 'load': there is a view to ask data for (it stays true while tiles are on their way) */
@@ -433,11 +438,15 @@ export class MapController {
       if (cell) {
         this.spaceCells.set(key, cell);
         // an empty cell has nothing to draw and no water to wait for
-        if (cell.quays.length || cell.bridges.length) { this.spaceWaiting.set(key, 0); this.markSpace(); }
+        if (cell.quays.length || cell.bridges.length) this.spaceWaiting.set(key, 0);
+        // the neighbours that looked for water in this cell before it was there
+        for (const k of neighbourKeys(key)) if (this.spaceUnsure.has(k) && !this.spaceWaiting.has(k)) this.spaceWaiting.set(k, 0);
+        if (this.spaceWaiting.size) this.markSpace();
         return;
       }
       this.spaceCells.delete(key);
       this.spaceWaiting.delete(key);
+      this.spaceUnsure.delete(key);
       this.layer?.publicSpace.setCell(key, null);
       this.renderStatus();
     });
@@ -673,10 +682,11 @@ export class MapController {
   }
 
   /**
-   * Tell each waiting cell where the water is (the base map's water areas, data/public-space.ts markWater) and hand it
-   * to the 3D scene. Cells that come together are done together: the base map is asked once. A cell with no water near
-   * it while the base map is still loading waits for it a little (a few tries), so its walls do not first show on the
-   * wrong side; after that it is drawn as it is.
+   * Tell each waiting cell where the water is (the BGT's water in the tiles of the cell and its neighbours, else the base
+   * map's water areas: data/public-space.ts markWater) and hand it to the 3D scene. Cells that come together are done
+   * together: the base map is asked once. A cell without the BGT's water and with no base-map water near it while the
+   * base map is still loading waits for it a little (a few tries), so its walls do not first show on the wrong side;
+   * after that it is drawn as it is.
    */
   private markSpace(ms = 60) {
     clearTimeout(this.spaceTimer);
@@ -685,6 +695,8 @@ export class MapController {
       const source = water?.source;
       const features = source ? this.map.querySourceFeatures(source, { sourceLayer: water.sourceLayer }) : [];
       const settled = !source || this.map.isSourceLoaded(source);
+      // older tiles have no water layer: then only the base map knows
+      const bgt = this.publicSpace.water ? bgtWaterTest(this.spaceCells, true) : null;
       let later = false;
       for (const [key, tries] of this.spaceWaiting) {
         const cell = this.spaceCells.get(key);
@@ -693,8 +705,8 @@ export class MapController {
         // a little around the cell: a wall on its edge looks a few metres out
         const m = 0.0002;
         const test = waterTest(features, [box[0] - m, box[1] - m, box[2] + m, box[3] + m]);
-        if (!test && !settled && tries < 4) { this.spaceWaiting.set(key, tries + 1); later = true; continue; }
-        markWater(cell, test);
+        if (!cell.water && !test && !settled && tries < 4) { this.spaceWaiting.set(key, tries + 1); later = true; continue; }
+        if (markWater(cell, bgt, test)) this.spaceUnsure.add(key); else this.spaceUnsure.delete(key);
         this.layer?.publicSpace.setCell(key, cell);
         this.spaceWaiting.delete(key);
       }
