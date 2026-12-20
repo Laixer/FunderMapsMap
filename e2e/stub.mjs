@@ -8,12 +8,18 @@
 //                                             building_history: a made-up history of some of the buildings (HISTORY).
 //       POST /api/map/ask                   "Vraag de kaart": canned actions for a few known questions, and a 429 and a
 //                                             503 (no model is asked)
+//       POST /api/auth/sso/lookup           logging in through the organisation, per e-mail domain (SSO_DOMAINS);
+//       GET  /api/auth/sso/start            straight back to callbackURL logged in, as the provider and the API would;
+//                                             a reset of an "only SSO" user is refused (SSO_REQUIRED), a password login
+//                                             gets the answer of a wrong password
 //       GET /api/map/statistics[/organizations|/areas]  "Gebiedscijfers": one organisation with a map of one made-up
 //                                             municipality, its districts and a neighbourhood, and made-up figures
 //       GET /api/geocoder/building-info/<id>  a building of the grid; or ELSEWHERE, a made-up building in another
 //                                             municipality, outside the public map's fence (GM0344)
 // Control (for the checks): POST /__now {now} sets the stub's clock (ms); POST /__refuse {all} refuses every token;
-//                           POST /__src {src} makes the tokens name these sources (null: none); GET /__log; POST /__reset.
+//                           POST /__src {src} makes the tokens name these sources (null: none); POST /__sso {error,
+//                           busy} makes the next SSO start come back with ?sso_error=<error> and the next <busy>
+//                           lookups answer 429; GET /__log; POST /__reset.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -26,7 +32,10 @@ let now = Date.now()
 let refuseAll = false
 /** the sources the tokens name (claim "src"), for a check; null: none, as for every mapset here */
 let namedSrc = null
-const log = { mapsetCalls: 0, issued: [], tiles: [], api: [], ask: [], stats: [] }
+const log = { mapsetCalls: 0, issued: [], tiles: [], api: [], ask: [], ssoLookup: [], ssoStart: [], stats: [] }
+/** the sso_error the next SSO start comes back with (null: it logs in); how many lookups are still refused (429) */
+let ssoFail = null
+let ssoBusy = 0
 
 // ---- made-up data ----
 const CENTER = [5.1214, 52.0907]
@@ -119,6 +128,18 @@ function mapset(m) {
 }
 const USER = { id: '11111111-1111-4111-8111-111111111111', email: 'test@example.test', name: 'Tessa Tester' }
 const ME = { id: USER.id, email: USER.email, given_name: 'Tessa', family_name: 'Tester', job_title: null, phone_number: null, organizations: [{ id: 'o1', name: 'Gemeente Voorbeeld', role: 'reader', account_holder: null }] }
+// ---- logging in through the organisation (the API's own description: FunderMapsStudio api/src/lib/sso/): the lookup's
+// answer per e-mail domain, any other domain has none; its start address carries the domain. A slow one (1.5 s), one the
+// API cannot answer (503) and one whose connection drops, for the checks. A password login of an "only SSO" user gets the
+// same answer as a wrong password, so the stub has nothing of its own for it. ----
+const SSO_DOMAINS = {
+  'sso.test': { label: 'Microsoft', required: false },
+  'sso-only.test': { label: 'Microsoft', required: true },
+  'traag-sso.test': { label: 'Google', required: false },
+}
+const MAP_ORIGIN = `http://127.0.0.1:${MAP_PORT}`
+/** the API's trusted origins for callbackURL: the map's */
+const trusted = (raw) => { try { return new URL(raw).origin === MAP_ORIGIN } catch { return false } }
 // "Gebiedscijfers": the made-up areas of the organisation's map, and figures that scale with the area chosen
 const AREAS = [
   { code: 'GM0344', name: 'Voorbeeldstad', level: 'municipality' },
@@ -177,7 +198,11 @@ http.createServer(async (req, res) => {
   if (p === '/__now') { now = Number(body.now); return send(res, 200, { now }) }
   if (p === '/__refuse') { refuseAll = !!body.all; return send(res, 200, { refuseAll }) }
   if (p === '/__src') { namedSrc = typeof body?.src === 'string' ? body.src : null; return send(res, 200, { namedSrc }) }
-  if (p === '/__reset') { log.mapsetCalls = 0; log.issued.length = 0; log.tiles.length = 0; log.api.length = 0; log.ask.length = 0; log.stats.length = 0; refuseAll = false; namedSrc = null; now = Date.now(); return send(res, 200, {}) }
+  if (p === '/__sso') { ssoFail = typeof body?.error === 'string' ? body.error : null; ssoBusy = Number(body?.busy ?? 0); return send(res, 200, { ssoFail, ssoBusy }) }
+  if (p === '/__reset') {
+    log.mapsetCalls = 0; for (const k of ['issued', 'tiles', 'api', 'ask', 'ssoLookup', 'ssoStart', 'stats']) log[k].length = 0
+    refuseAll = false; namedSrc = null; ssoFail = null; ssoBusy = 0; now = Date.now(); return send(res, 200, {})
+  }
   if (p === '/__log') return send(res, 200, log)
   if (p.startsWith('/api/')) {
     log.api.push(`${req.method} ${p}`)
@@ -185,6 +210,35 @@ http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/auth/sign-in/email') {
       if (body?.email === USER.email && body?.password === 'goed-wachtwoord') return send(res, 200, { user: USER, redirect: false }, 'application/json', { 'Set-Cookie': 'stub=1; Path=/; SameSite=Lax' })
       return send(res, 401, { code: 'INVALID_EMAIL_OR_PASSWORD', message: 'Invalid email or password' })
+    }
+    if (req.method === 'POST' && p === '/api/auth/reset-password' && body?.token === 'sso-only') return send(res, 403, { code: 'SSO_REQUIRED', message: 'Your organization signs in with SSO' })
+    if (req.method === 'POST' && p === '/api/auth/sso/lookup') {
+      log.ssoLookup.push(body)
+      if (ssoBusy > 0) { ssoBusy--; return send(res, 429, { message: 'Too many requests. Please try again later.' }, 'application/json', { 'X-Retry-After': '10' }) }
+      const domain = /^[^\s@]+@([^\s@]+\.[^\s@]+)$/.exec(typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '')?.[1]
+      if (!domain) return send(res, 400, { code: 'INVALID_EMAIL', message: 'Invalid email' })
+      const back = body?.callbackURL
+      if (back !== undefined && !trusted(back)) return send(res, 403, { code: 'INVALID_CALLBACK_URL', message: 'Invalid callbackURL' })
+      if (domain === 'storing.test') return send(res, 503, { message: 'Service Unavailable' })
+      if (domain === 'weg.test') return req.socket.destroy()
+      if (domain === 'traag-sso.test') await new Promise((r) => setTimeout(r, 1500))
+      const d = SSO_DOMAINS[domain]
+      if (!d) return send(res, 200, { sso: false })
+      const start = new URL('/api/auth/sso/start', BASE)
+      start.searchParams.set('domain', domain)
+      if (back !== undefined) start.searchParams.set('callbackURL', back)
+      return send(res, 200, { sso: true, label: d.label, required: d.required, start: start.toString() })
+    }
+    // the provider's page and the API's callback in one step: back to callbackURL with a session, or to the login page
+    // with the error the check asked for
+    if (req.method === 'GET' && p === '/api/auth/sso/start') {
+      const domain = url.searchParams.get('domain'), back = url.searchParams.get('callbackURL')
+      log.ssoStart.push({ domain, organization: url.searchParams.get('organization'), callbackURL: back, loginHint: url.searchParams.get('loginHint') })
+      if (!back || !trusted(back)) return send(res, 400, { code: 'INVALID_CALLBACK_URL', message: 'Invalid callbackURL' })
+      const fail = ssoFail ?? (domain && SSO_DOMAINS[domain] ? null : 'not_available')
+      ssoFail = null
+      if (fail) return send(res, 302, null, 'text/plain', { Location: `${new URL(back).origin}/login?sso_error=${encodeURIComponent(fail)}` })
+      return send(res, 302, null, 'text/plain', { Location: back, 'Set-Cookie': 'stub=1; Path=/; SameSite=Lax' })
     }
     if (req.method === 'POST' && p === '/api/auth/sign-out') return send(res, 200, { success: true }, 'application/json', { 'Set-Cookie': 'stub=; Path=/; Max-Age=0' })
     if (p === '/api/user/me') return user ? send(res, 200, ME) : send(res, 401, { message: 'Unauthorized' })
