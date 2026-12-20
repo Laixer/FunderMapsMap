@@ -28,7 +28,9 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
 - `axe.mjs`: axe-core (WCAG 2.x A and AA) over the main states, light and dark; a broken rule fails the check unless
   it is on the short `KNOWN` list at the top of the file (each with the reason it is still open);
 - `token.mjs`: the tile token after a sleep, with a fake clock: a fresh one on waking, one renewal for refused tiles,
-  no stream of renewals from a server that refuses every token.
+  no stream of renewals from a server that refuses every token;
+- `area.mjs`: "Gebiedscijfers": a guest asks the API nothing and gets the way in; a user gets the figures of the
+  organisation's area, a district, the own buildings, and the hotspots as the filter on the map.
 
 Locally: `pnpm e2e` (or `bash e2e/run.sh guest`), ports 4981 and 4997; Playwright's own headless Chromium
 (`pnpm exec playwright-core install chromium-headless-shell` once), or the installed Chrome with `E2E_CHANNEL=chrome`.
@@ -114,6 +116,17 @@ Never point these checks at the live tile server: it limits every caller.
 - **A user's own mapsets:** with a login the organisation's mapsets come from `/api/mapset`; a picker in the panel
   switches between them, and an address without a mapset opens the one looked at last. "Filter op eigendom" keeps only
   the buildings whose owner in our tiles is the user's organisation.
+- **Gebiedscijfers:** the blocks of the Stand van het Land (fundermaps.com/stand-van-het-land.html: key figures,
+  foundation types, the risk table, risk per foundation type and per decade, foundation types over time, repair costs,
+  research and meldingen as counts) for an area of the user's own organisation (`src/components/AreaStatistics.vue`,
+  `src/api/statistics.ts`). The API counts them (`/api/map/statistics`, a logged-in session only) with the same rules
+  as that page, only for the organisations of the user that have a map and only inside the area that map covers: its
+  whole area, a municipality, district or neighbourhood in it, and with "Alleen eigen bezit" only the buildings whose
+  owner is the organisation (the rule of "Filter op eigendom"). The model version and the day of the last calculation
+  stand with the figures. "Toon op de kaart" puts the hotspots (class D or E on droogstand or ontwateringsdiepte) on the
+  map: the hotspot layer when the map has one, else a filter. The country and the provinces are the public page itself,
+  for everyone; a guest gets that link and the way in, and nothing is asked of the API. The choice is remembered in the
+  browser.
 - **An organisation's own assessment** (FunderMapsStudio #169): a municipality can know more about a building than the
   model. In the Funderingsrisico view, users of an organisation whose area holds the building get "Eigen oordeel":
   the organisation's own letter (A to E) and its reason, who wrote it and when; a member who may write rapportages

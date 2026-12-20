@@ -42,6 +42,10 @@ for (const mode of ['light', 'dark']) {
   await accept(p)
   await p.waitForTimeout(3000)
   await audit(p, `guest · public map with its legend · ${mode}`)
+  await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
+  await p.getByRole('dialog', { name: 'Gebiedscijfers' }).waitFor({ timeout: 10000 }).catch(() => {})
+  await audit(p, `guest · Gebiedscijfers · ${mode}`)
+  await p.keyboard.press('Escape')
   await p.goto(`${MAP}/login`)
   await p.getByLabel('E-mailadres').waitFor({ timeout: 10000 }).catch(() => {})
   await audit(p, `login page · ${mode}`)
@@ -67,6 +71,10 @@ for (const mode of ['light', 'dark']) {
   await p.locator('#ask-card .chip').first().waitFor({ timeout: 15000 }).catch(() => {})
   await p.waitForTimeout(500)
   await audit(p, `user · Vraag de kaart with a filter · ${mode}`)
+  // "Gebiedscijfers" with its figures
+  await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
+  await p.getByRole('dialog', { name: 'Gebiedscijfers' }).getByText('Panden met een adres', { exact: true }).waitFor({ timeout: 15000 }).catch(() => {})
+  await audit(p, `user · Gebiedscijfers · ${mode}`)
   await p.context().close()
 }
 await b.close()

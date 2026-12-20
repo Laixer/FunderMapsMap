@@ -12,6 +12,9 @@ import HistoryCard from './HistoryCard.vue';
 const AccountDialog = defineAsyncComponent(() => import('./AccountDialog.vue'));
 // "Wat als" belongs to the 3D view: a file of its own, fetched when the 3D view is first shown
 const SimCard = defineAsyncComponent(() => import('./SimCard.vue'));
+// "Gebiedscijfers": a file of its own, fetched when first opened
+const AreaStatistics = defineAsyncComponent(() => import('./AreaStatistics.vue'));
+const figures = ref(false);
 
 const props = defineProps<{ ui: UiState; ctl: MapController }>();
 const collapsed = ref(matchMedia('(max-width: 640px)').matches);
@@ -118,6 +121,11 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
         <HistoryCard v-if="ui.history.available" :ui="ui" :ctl="ctl" />
         <SimCard v-if="!ui.flat && !ui.noMapsets" :ui="ui" :ctl="ctl" />
       </div>
+      <!-- The figures of the Stand van het Land for an area of the user's own organisation; a guest learns where they are -->
+      <button v-if="!ui.noMapsets" type="button" class="figures" aria-haspopup="dialog" @click="figures = true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
+        <span><strong>Gebiedscijfers</strong><small>Funderingen, risico en hotspots van uw gebied</small></span>
+      </button>
       <section class="legend-card" aria-live="polite">
         <div class="legend-head"><strong>{{ ui.legend.title }}</strong><span class="muted">{{ ui.legend.total }}</span></div>
         <!-- the counts are of the buildings loaded around the view: this draws where that is -->
@@ -154,6 +162,7 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
     </div>
   </aside>
   <AccountDialog v-if="dialog" :key="dialog" :kind="dialog" @close="dialog = null" />
+  <AreaStatistics v-if="figures" :ctl="ctl" @close="figures = false" />
 </template>
 
 <style scoped>
@@ -180,6 +189,16 @@ h1 { margin: 0; font-size: 16px; font-weight: 680; letter-spacing: -0.015em; lin
 .end { height: 1px; margin-top: -17px; pointer-events: none; }
 .part { display: grid; gap: 8px; }
 .when { display: grid; gap: 8px; }
+/* the way to "Gebiedscijfers": a quiet card, as "Tijdlijn" and "Wat als" are */
+.figures {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 12px; border: 0; border-radius: 12px;
+  background: var(--raise); color: var(--ink); text-align: left; cursor: pointer; transition: background var(--fast) ease-out;
+}
+.figures:hover { background: var(--raise-2); }
+.figures svg { flex: none; width: 20px; height: 20px; color: var(--accent-text); }
+.figures span { display: grid; min-width: 0; }
+.figures strong { font-size: 13.5px; font-weight: 650; }
+.figures small { font-size: 12px; color: var(--muted); }
 /* a row of tabs: one filled track, the open one in the accent */
 .tabs, .maps { display: grid; gap: 2px; padding: 3px; border-radius: 12px; background: var(--raise); }
 .tabs { grid-template-columns: repeat(3, 1fr); }
