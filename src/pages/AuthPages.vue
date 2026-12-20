@@ -61,10 +61,16 @@ async function onLogin() {
   if (busy.value) return;
   busy.value = true;
   try { await login(email.value.trim(), password.value); onward(); }
-  catch (e) { await refused(e); busy.value = false; }
+  catch (e) {
+    error.value = (e as Error).message;
+    // the API's answer is the same for an organisation that logs in through SSO only; the lookup (when it could not be
+    // asked before) is what tells the page to offer that
+    await lookup(true);
+    busy.value = false;
+  }
 }
 
-/** a refusal in the form's alert; "your organisation logs in through SSO" brings its button along where the API knows it */
+/** a passkey's refusal in the form's alert; "your organisation logs in through SSO" brings its button along where the API knows it */
 async function refused(e: unknown) {
   if (!(e instanceof AuthError && e.code === 'SSO_REQUIRED')) { error.value = (e as Error).message; return; }
   await lookup(true);

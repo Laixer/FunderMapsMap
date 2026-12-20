@@ -4,7 +4,7 @@ import { API } from '@/config';
 
 export const RESET_LINK_EXPIRED = 'Deze resetlink is ongeldig of verlopen. Vraag een nieuwe aan.';
 export const NO_CONNECTION = 'Geen verbinding met FunderMaps. Probeer het opnieuw.';
-/** a user of an organisation that logs in through its own account only, who tried a password, a passkey or a reset */
+/** a user of an organisation that logs in through its own account only, who tried a passkey or a reset */
 export const SSO_REQUIRED = 'Je organisatie logt in via SSO. Log in via je organisatie op de inlogpagina.';
 const MESSAGES: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD: 'Onjuist e-mailadres of wachtwoord.',
@@ -95,14 +95,15 @@ export async function ssoLookup(email: string, callbackURL: string, signal?: Abo
 }
 
 /**
- * Where the browser goes to log in through the organisation (a page load, never a fetch): the lookup's start address,
- * back to `callbackURL`, with the address for the organisation's login page to fill in. Null unless it is the API's own.
+ * Where the browser goes to log in through the organisation (a page load, never a fetch): the lookup's start address as
+ * it is, `callbackURL` added only where it is missing, and the address for the organisation's login page to fill in.
+ * Null unless it is the API's own.
  */
 export function ssoStartUrl(start: string, callbackURL: string, email: string): string | null {
   try {
     const url = new URL(start, `${API}/`);
     if (url.origin !== new URL(API).origin) return null;
-    url.searchParams.set('callbackURL', callbackURL);
+    if (!url.searchParams.has('callbackURL')) url.searchParams.set('callbackURL', callbackURL);
     if (email) url.searchParams.set('loginHint', email);
     return url.toString();
   } catch {

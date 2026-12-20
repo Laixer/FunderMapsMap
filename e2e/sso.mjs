@@ -106,8 +106,8 @@ await p.waitForURL('**/map/eigen-kaart**', { timeout: 20000 }).catch(() => {})
 const avatar = p.getByRole('button', { name: 'Account van Tessa Tester' })
 await avatar.waitFor({ timeout: 15000 }).catch(() => {})
 let s = (await stubLog()).ssoStart
-ok(s.length === 1 && s[0].organization === 'org-sso' && s[0].callbackURL === `${MAP}/map/eigen-kaart` && s[0].loginHint === 'jan@sso.test',
-  'the button starts the organisation\'s login (a page load), back to the page that was asked for, the address handed on', s)
+ok(s.length === 1 && s[0].domain === 'sso.test' && s[0].organization === null && s[0].callbackURL === `${MAP}/map/eigen-kaart` && s[0].loginHint === 'jan@sso.test',
+  'the button goes to the lookup\'s start address (a page load: the domain, no organisation id), back to the page that was asked for, the address handed on', s)
 ok(new URL(p.url()).pathname === '/map/eigen-kaart' && (await avatar.count()) === 1, 'back on the map, logged in', p.url())
 await close(p)
 
@@ -157,7 +157,7 @@ for (const how of ['Enter', 'click on the password']) {
   await p.getByLabel('E-mailadres').press('Enter')
   await p.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 20000 }).catch(() => {})
   s = (await stubLog()).ssoStart
-  ok(s.at(-1)?.organization === 'org-sso-only' && s.at(-1)?.callbackURL === `${MAP}/` && !new URL(p.url()).pathname.startsWith('/login'), 'Enter on an "only SSO" address starts it, back to the map', s.at(-1))
+  ok(s.at(-1)?.domain === 'sso-only.test' && s.at(-1)?.callbackURL === `${MAP}/` && !new URL(p.url()).pathname.startsWith('/login'), 'Enter on an "only SSO" address starts it, back to the map', s.at(-1))
   await close(p)
 }
 
@@ -264,21 +264,8 @@ await p.waitForURL('**/map/eigen-kaart**', { timeout: 20000 }).catch(() => {})
 ok(new URL(p.url()).pathname === '/map/eigen-kaart', 'the second try logs in, on to the page that was asked for', p.url())
 await close(p)
 
-// ---- "only SSO" refuses the right password (a wrong one gets the usual answer) ----
-p = await fresh()
-await p.goto(`${MAP}/login`)
-await p.getByLabel('E-mailadres').fill('anna@elders.test')
-await p.getByLabel('Wachtwoord').fill('fout')
-await p.getByRole('button', { name: 'Inloggen', exact: true }).click()
-await p.locator('.alert').waitFor({ timeout: 5000 }).catch(() => {})
-ok((await p.locator('.alert').innerText().catch(() => '')) === 'Onjuist e-mailadres of wachtwoord.', 'a wrong password of an "only SSO" user: the usual answer')
-await p.getByLabel('Wachtwoord').fill('goed-wachtwoord')
-await p.getByRole('button', { name: 'Inloggen', exact: true }).click()
-await p.waitForFunction(() => document.querySelector('.alert')?.textContent?.includes('SSO'), null, { timeout: 5000 }).catch(() => {})
-ok((await p.locator('.alert').innerText().catch(() => '')) === 'Je organisatie logt in via SSO, met het e-mailadres van je werk. Lukt dat niet, neem dan contact op met FunderMaps.',
-  'the right password, a domain the organisation did not list: "your organisation logs in through SSO"', await p.locator('.alert').innerText().catch(() => ''))
-await close(p)
-// the lookup was refused (too many questions), the password then too: the organisation's button comes after all
+// ---- a password login of an "only SSO" user gets the answer of a wrong password; the lookup is what hides the password.
+// When the lookup could not be asked (too many questions), a refused login asks it again ----
 p = await fresh()
 await post('/__sso', { busy: 1 })
 await p.goto(`${MAP}/login`)
@@ -290,8 +277,8 @@ await p.getByLabel('Wachtwoord').fill('goed-wachtwoord')
 await p.getByLabel('Wachtwoord').press('Enter')
 await ssoButton(p, 'Microsoft').waitFor({ timeout: 5000 }).catch(() => {})
 await settle(p)
-ok((await p.locator('.alert').innerText().catch(() => '')) === 'Je organisatie logt in via SSO. Gebruik de knop ‘Inloggen via Microsoft’.' && (await p.getByLabel('Wachtwoord').count()) === 0
-  && (await focused(p)) === 'Inloggen via Microsoft', '…the refusal brings the organisation\'s button, with the focus, the password gone', { alert: await p.locator('.alert').innerText().catch(() => ''), focus: await focused(p) })
+ok((await p.locator('.alert').innerText().catch(() => '')) === 'Onjuist e-mailadres of wachtwoord.' && (await p.getByLabel('Wachtwoord').count()) === 0
+  && (await focused(p)) === 'Inloggen via Microsoft', '…the refused login asks again: the organisation\'s button, with the focus, the password gone', { alert: await p.locator('.alert').innerText().catch(() => ''), focus: await focused(p) })
 await close(p)
 // a reset of an "only SSO" user's password
 p = await fresh()

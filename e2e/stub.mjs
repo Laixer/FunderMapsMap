@@ -10,7 +10,8 @@
 //                                             503 (no model is asked)
 //       POST /api/auth/sso/lookup           logging in through the organisation, per e-mail domain (SSO_DOMAINS);
 //       GET  /api/auth/sso/start            straight back to callbackURL logged in, as the provider and the API would;
-//                                             a password login or a reset of an "only SSO" user is refused (SSO_REQUIRED)
+//                                             a reset of an "only SSO" user is refused (SSO_REQUIRED), a password login
+//                                             gets the answer of a wrong password
 // Control (for the checks): POST /__now {now} sets the stub's clock (ms); POST /__refuse {all} refuses every token;
 //                           POST /__src {src} makes the tokens name these sources (null: none); POST /__sso {error,
 //                           busy} makes the next SSO start come back with ?sso_error=<error> and the next <busy>
@@ -121,15 +122,14 @@ function mapset(m) {
 const USER = { id: '11111111-1111-4111-8111-111111111111', email: 'test@example.test', name: 'Tessa Tester' }
 const ME = { id: USER.id, email: USER.email, given_name: 'Tessa', family_name: 'Tester', job_title: null, phone_number: null, organizations: [{ id: 'o1', name: 'Gemeente Voorbeeld', role: 'reader', account_holder: null }] }
 // ---- logging in through the organisation (the API's own description: FunderMapsStudio api/src/lib/sso/): the lookup's
-// answer per e-mail domain, any other domain has none. A slow one (1.5 s), one the API cannot answer (503) and one whose
-// connection drops, for the checks. A user of an "only SSO" organisation: any address of sso-only.test, and one whose
-// domain the organisation did not list (elders.test). ----
+// answer per e-mail domain, any other domain has none; its start address carries the domain. A slow one (1.5 s), one the
+// API cannot answer (503) and one whose connection drops, for the checks. A password login of an "only SSO" user gets the
+// same answer as a wrong password, so the stub has nothing of its own for it. ----
 const SSO_DOMAINS = {
-  'sso.test': { org: 'org-sso', label: 'Microsoft', required: false },
-  'sso-only.test': { org: 'org-sso-only', label: 'Microsoft', required: true },
-  'traag-sso.test': { org: 'org-traag', label: 'Google', required: false },
+  'sso.test': { label: 'Microsoft', required: false },
+  'sso-only.test': { label: 'Microsoft', required: true },
+  'traag-sso.test': { label: 'Google', required: false },
 }
-const SSO_ONLY_USER = (email) => /@sso-only\.test$/.test(email) || email === 'anna@elders.test'
 const MAP_ORIGIN = `http://127.0.0.1:${MAP_PORT}`
 /** the API's trusted origins for callbackURL: the map's */
 const trusted = (raw) => { try { return new URL(raw).origin === MAP_ORIGIN } catch { return false } }
@@ -167,8 +167,6 @@ http.createServer(async (req, res) => {
     if (p === '/api/auth/get-session') return send(res, 200, user ? { user: USER, session: { id: 's1' } } : null)
     if (req.method === 'POST' && p === '/api/auth/sign-in/email') {
       if (body?.email === USER.email && body?.password === 'goed-wachtwoord') return send(res, 200, { user: USER, redirect: false }, 'application/json', { 'Set-Cookie': 'stub=1; Path=/; SameSite=Lax' })
-      // the refusal comes after the right password only: a wrong one gets the usual answer
-      if (SSO_ONLY_USER(body?.email) && body?.password === 'goed-wachtwoord') return send(res, 403, { code: 'SSO_REQUIRED', message: 'Your organization signs in with SSO' })
       return send(res, 401, { code: 'INVALID_EMAIL_OR_PASSWORD', message: 'Invalid email or password' })
     }
     if (req.method === 'POST' && p === '/api/auth/reset-password' && body?.token === 'sso-only') return send(res, 403, { code: 'SSO_REQUIRED', message: 'Your organization signs in with SSO' })
@@ -185,17 +183,17 @@ http.createServer(async (req, res) => {
       const d = SSO_DOMAINS[domain]
       if (!d) return send(res, 200, { sso: false })
       const start = new URL('/api/auth/sso/start', BASE)
-      start.searchParams.set('organization', d.org)
+      start.searchParams.set('domain', domain)
       if (back !== undefined) start.searchParams.set('callbackURL', back)
       return send(res, 200, { sso: true, label: d.label, required: d.required, start: start.toString() })
     }
     // the provider's page and the API's callback in one step: back to callbackURL with a session, or to the login page
     // with the error the check asked for
     if (req.method === 'GET' && p === '/api/auth/sso/start') {
-      const org = url.searchParams.get('organization'), back = url.searchParams.get('callbackURL')
-      log.ssoStart.push({ organization: org, callbackURL: back, loginHint: url.searchParams.get('loginHint') })
+      const domain = url.searchParams.get('domain'), back = url.searchParams.get('callbackURL')
+      log.ssoStart.push({ domain, organization: url.searchParams.get('organization'), callbackURL: back, loginHint: url.searchParams.get('loginHint') })
       if (!back || !trusted(back)) return send(res, 400, { code: 'INVALID_CALLBACK_URL', message: 'Invalid callbackURL' })
-      const fail = ssoFail ?? (Object.values(SSO_DOMAINS).some((d) => d.org === org) ? null : 'invalid_request')
+      const fail = ssoFail ?? (domain && SSO_DOMAINS[domain] ? null : 'not_available')
       ssoFail = null
       if (fail) return send(res, 302, null, 'text/plain', { Location: `${new URL(back).origin}/login?sso_error=${encodeURIComponent(fail)}` })
       return send(res, 302, null, 'text/plain', { Location: back, 'Set-Cookie': 'stub=1; Path=/; SameSite=Lax' })
