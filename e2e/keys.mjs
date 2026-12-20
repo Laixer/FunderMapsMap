@@ -45,10 +45,12 @@ const small = (p, selectors) => p.evaluate(async (selectors) => {
     await p.keyboard.press('Tab')
     order.push(await p.evaluate(() => {
       const a = document.activeElement
-      return { panel: !!a?.closest('aside.panel'), search: !!a?.matches('.search input'), map: !!a?.closest('.maplibregl-map'), name: a?.getAttribute('aria-label') ?? a?.textContent?.trim().slice(0, 20) ?? '' }
+      return { page: !a || a === document.body || a === document.documentElement, panel: !!a?.closest('aside.panel'), search: !!a?.matches('.search input'), map: !!a?.closest('.maplibregl-map'), name: a?.getAttribute('aria-label') ?? a?.textContent?.trim().slice(0, 20) ?? '' }
     }))
   }
-  ok(order[0].panel, 'the first Tab lands in the layer panel', order)
+  // a headless browser whose window has no focus yet spends the first Tab on the page itself: count from the first element
+  const reached = order.filter((o) => !o.page)
+  ok(reached[0]?.panel, 'the first Tab lands in the layer panel', order)
   const search = order.findIndex((o) => o.search), map = order.findIndex((o) => o.map)
   ok(search >= 0 && (map < 0 || search < map), '…and reaches the search before anything of the map', order)
   const names = await p.evaluate(() => Object.fromEntries([
