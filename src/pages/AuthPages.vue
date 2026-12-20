@@ -2,17 +2,34 @@
 // The login pages, as the current map app has them: /login, /forgot-password, /reset-password and /account
 // (passkeys, sign-out). Loaded only when one of them is asked for. A full page load brings the visitor back to the
 // map, so nothing of a session is left in memory on the way in or out.
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
   addPasskey, deletePasskey, getSession, listPasskeys, login, loginWithPasskey, passkeysSupported, requestPasswordReset,
-  resetPassword, safeRedirect, signOut, RESET_LINK_EXPIRED, SessionExpiredError, type Passkey, type SessionUser,
+  resetPassword, safeRedirect, signOut, ssoErrorMessage, ssoLookup, ssoStartUrl, AuthError, RESET_LINK_EXPIRED,
+  SessionExpiredError, SSO_REQUIRED, type Passkey, type SessionUser, type SsoOption,
 } from '@/api/auth';
 
 const props = defineProps<{ page: 'login' | 'forgot-password' | 'reset-password' | 'account' }>();
 const query = new URLSearchParams(location.search);
-const redirect = query.get('redirect');
+// A login through the organisation that failed comes back here with ?sso_error=: the address and the page the visitor
+// wanted are kept in this tab for that, while the organisation's login runs (at most 15 minutes).
+const SSO_RETURN = 'fundermaps-login:sso';
+const ssoError = props.page === 'login' ? query.get('sso_error') : null;
+const ssoReturn = ((): { email?: string; redirect?: string | null } | null => {
+  try {
+    const raw = sessionStorage.getItem(SSO_RETURN);
+    if (props.page === 'login') sessionStorage.removeItem(SSO_RETURN);
+    const r = raw ? JSON.parse(raw) : null;
+    return ssoError && r && Date.now() - Number(r.at) < 15 * 60_000 ? r : null;
+  } catch {
+    return null;
+  }
+})();
+const redirect = query.get('redirect') ?? ssoReturn?.redirect ?? null;
 const withRedirect = (path: string) => (redirect ? `${path}?redirect=${encodeURIComponent(redirect)}` : path);
-const onward = () => location.assign(safeRedirect(redirect) ?? `${location.origin}/`);
+/** where a login sends the visitor on: the page they wanted, or the map */
+const destination = safeRedirect(redirect) ?? `${location.origin}/`;
+const onward = () => location.assign(destination);
 
 const email = ref('');
 const password = ref('');
@@ -44,13 +61,136 @@ async function onLogin() {
   if (busy.value) return;
   busy.value = true;
   try { await login(email.value.trim(), password.value); onward(); }
-  catch (e) { error.value = (e as Error).message; busy.value = false; }
+  catch (e) {
+    error.value = (e as Error).message;
+    // the API's answer is the same for an organisation that logs in through SSO only; the lookup (when it could not be
+    // asked before) is what tells the page to offer that
+    await lookup(true);
+    busy.value = false;
+  }
+}
+
+/** a passkey's refusal in the form's alert; "your organisation logs in through SSO" brings its button along where the API knows it */
+async function refused(e: unknown) {
+  if (!(e instanceof AuthError && e.code === 'SSO_REQUIRED')) { error.value = (e as Error).message; return; }
+  await lookup(true);
+  error.value = sso.value
+    ? `Je organisatie logt in via SSO. Gebruik de knop ‘Inloggen via ${sso.value.label}’.`
+    : 'Je organisatie logt in via SSO, met het e-mailadres van je werk. Lukt dat niet, neem dan contact op met FunderMaps.';
+}
+
+// ---- logging in through the organisation (SSO) ----
+// The e-mail address comes first: once it is filled in (leaving the field, Enter, "Doorgaan") the API is asked whether
+// its domain belongs to an organisation with its own login. The answer is the same for every address of a domain, so the
+// page says nothing about whether an account exists. When the API cannot be asked, the form stays as it is.
+const emailInput = ref<HTMLInputElement | null>(null);
+const passwordInput = ref<HTMLInputElement | null>(null);
+const ssoButton = ref<HTMLButtonElement | null>(null);
+/** the answer for the domain in `answered`: the organisation's login, or null for none */
+const sso = ref<SsoOption | null>(null);
+const answered = ref<string | null>(null);
+const looking = ref(false);
+/** the visitor asked for the organisation's login with the link under the form */
+const asked = ref(false);
+const leaving = ref(false);
+const domainOf = (address: string) => /^[^\s@]+@([^\s@]+\.[^\s@.]+)$/.exec(address.trim())?.[1].toLowerCase() ?? null;
+const answers = new Map<string, SsoOption | null>();
+/** domains the API could not be asked about: asked again only when the visitor asks (Enter, "Doorgaan", the link) */
+const failed = new Set<string>();
+let inflight: { domain: string; promise: Promise<void>; ctl: AbortController } | null = null;
+
+/** asks the API about the address's domain (once per domain); a failure leaves the form as it was */
+function lookup(again = false): Promise<void> {
+  const domain = domainOf(email.value);
+  if (!domain || domain === answered.value || (failed.has(domain) && !again)) return Promise.resolve();
+  if (answers.has(domain)) { answer(domain, answers.get(domain)!); return Promise.resolve(); }
+  if (inflight?.domain === domain) return inflight.promise;
+  inflight?.ctl.abort();
+  const ctl = new AbortController();
+  looking.value = true;
+  const promise = ssoLookup(email.value.trim(), destination, ctl.signal).then(
+    (found) => { answers.set(domain, found); if (domainOf(email.value) === domain) answer(domain, found); },
+    () => { if (!ctl.signal.aborted) { failed.add(domain); asked.value = false; } },
+  ).finally(() => { if (inflight?.ctl === ctl) { inflight = null; looking.value = false; } });
+  inflight = { domain, promise, ctl };
+  return promise;
+}
+
+function answer(domain: string, found: SsoOption | null) {
+  const before = document.activeElement;
+  answered.value = domain;
+  sso.value = found;
+  // the field that had the focus is gone (only the organisation's login): on to its button
+  void nextTick(() => { if (found && before && !before.isConnected) ssoButton.value?.focus(); });
+}
+
+// another domain typed in: the answer was for the old one
+watch(email, (value) => {
+  const domain = domainOf(value);
+  if (answered.value && domain !== answered.value) { answered.value = null; sso.value = null; }
+  if (inflight && inflight.domain !== domain) { inflight.ctl.abort(); inflight = null; looking.value = false; }
+});
+
+/** Enter in the e-mail field: ask first; then on to the organisation's button, the password, or the login itself */
+async function onEmailEnter(e: KeyboardEvent) {
+  const domain = domainOf(email.value);
+  if (!domain || e.isComposing) return;
+  e.preventDefault();
+  const fresh = domain !== answered.value;
+  await lookup(true);
+  if (domainOf(email.value) !== domain) return;
+  await nextTick();
+  if (sso.value) {
+    if (!fresh && sso.value.required) startSso();
+    else ssoButton.value?.focus();
+  } else if (asked.value && answered.value) {
+    // the answer "none" shows under the field; the focus stays where the visitor is
+  } else if (password.value) void onLogin();
+  else passwordInput.value?.focus();
+}
+
+/** "Doorgaan" and the link under the form */
+async function onAskSso() {
+  asked.value = true;
+  error.value = null;
+  if (!domainOf(email.value)) { emailInput.value?.focus(); return; }
+  await lookup(true);
+  await nextTick();
+  if (sso.value) ssoButton.value?.focus();
+}
+
+function startSso() {
+  if (!sso.value || leaving.value) return;
+  const to = ssoStartUrl(sso.value.start, destination, email.value.trim());
+  if (!to) return;
+  try { sessionStorage.setItem(SSO_RETURN, JSON.stringify({ email: email.value.trim(), redirect, at: Date.now() })); } catch { /* not kept: fine */ }
+  error.value = null;
+  leaving.value = true;
+  location.assign(to);
+}
+// back from the organisation's page with the browser's back button: the page as it was, the button usable again
+const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) leaving.value = false; };
+onUnmounted(() => window.removeEventListener('pageshow', onPageShow));
+
+const NO_SSO = 'Voor dit e-mailadres is geen inloggen via de organisatie ingesteld.';
+/** what a screen reader hears when the answer comes */
+const ssoStatus = computed(() => {
+  if (sso.value) return sso.value.required ? `Je organisatie logt in via ${sso.value.label}.` : `Je kunt ook inloggen via ${sso.value.label}.`;
+  return asked.value && answered.value ? NO_SSO : '';
+});
+
+/** a part on its way out is no longer there for the keyboard or a screen reader */
+const leaveInert = (el: Element) => { (el as HTMLElement).inert = true; };
+
+function onSubmit() {
+  if (sso.value?.required) startSso();
+  else void onLogin();
 }
 
 async function onPasskey(autoFill = false) {
   if (!autoFill) { if (passkeyBusy.value) return; passkeyBusy.value = true; }
   try { if (await loginWithPasskey({ autoFill })) onward(); }
-  catch (e) { if (!autoFill) error.value = (e as Error).message; }
+  catch (e) { if (!autoFill || (e instanceof AuthError && e.code === 'SSO_REQUIRED')) await refused(e); }
   finally { if (!autoFill) passkeyBusy.value = false; }
 }
 
@@ -131,7 +271,13 @@ async function onSignOut() {
 onMounted(async () => {
   document.title = `${title.value} — FunderMaps`;
   if (props.page === 'login') {
-    if (query.get('expired') === '1') error.value = 'Je sessie is verlopen. Log opnieuw in.';
+    window.addEventListener('pageshow', onPageShow);
+    if (ssoError) {
+      error.value = ssoErrorMessage(ssoError);
+      // the message once: a reload or a bookmark does not bring it back
+      history.replaceState(history.state, '', withRedirect('/login'));
+      if (ssoReturn?.email) { email.value = ssoReturn.email; void lookup(); }
+    } else if (query.get('expired') === '1') error.value = 'Je sessie is verlopen. Log opnieuw in.';
     else {
       // already logged in: straight on (at most 4 s of waiting for the answer)
       const s = await Promise.race([getSession(), new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
@@ -159,15 +305,48 @@ onMounted(async () => {
     <section class="card glass">
       <p v-if="!showForm" class="muted">Laden…</p>
 
-      <form v-else-if="page === 'login'" @submit.prevent="onLogin">
+      <form v-else-if="page === 'login'" @submit.prevent="onSubmit">
         <h1>Inloggen</h1>
         <p class="muted">Welkom terug bij FunderMaps.</p>
         <p v-if="error" class="alert" role="alert">{{ error }}</p>
-        <label>E-mailadres<input class="input" v-model="email" type="email" autocomplete="username webauthn" required placeholder="naam@bedrijf.nl"></label>
-        <label>Wachtwoord<input class="input" v-model="password" type="password" autocomplete="current-password" required placeholder="••••••••"></label>
-        <button class="btn primary" type="submit" :disabled="busy">{{ busy ? 'Bezig…' : 'Inloggen' }}</button>
-        <button v-if="canPasskey" class="btn secondary" type="button" :disabled="passkeyBusy" @click="onPasskey()">{{ passkeyBusy ? 'Bezig…' : 'Inloggen met passkey' }}</button>
-        <a class="link" :href="withRedirect('/forgot-password')">Wachtwoord vergeten?</a>
+        <label>E-mailadres
+          <span class="field">
+            <input ref="emailInput" class="input" v-model="email" type="email" autocomplete="username webauthn" required placeholder="naam@bedrijf.nl"
+              @blur="lookup()" @keydown.enter="onEmailEnter">
+            <span v-if="looking" class="spin" aria-hidden="true"></span>
+          </span>
+        </label>
+        <p class="sr" role="status">{{ ssoStatus }}</p>
+        <Transition name="unfold" @before-leave="leaveInert">
+          <div v-if="sso" :key="answered ?? ''" class="unfold">
+            <div class="sso">
+              <p v-if="sso.required" class="muted">Je organisatie logt in via een eigen account.</p>
+              <button ref="ssoButton" class="btn primary" type="button" :disabled="leaving" @click="startSso">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M3 21h18M8 7h4M8 11h4M8 15h4" />
+                </svg>
+                {{ leaving ? 'Doorsturen…' : `Inloggen via ${sso.label}` }}
+              </button>
+              <p v-if="!sso.required" class="or"><span>of met je wachtwoord</span></p>
+            </div>
+          </div>
+          <div v-else-if="asked" :key="answered ? 'none' : 'ask'" class="unfold">
+            <p v-if="answered" class="note">{{ NO_SSO }}</p>
+            <div v-else class="ask">
+              <p class="muted">Vul je e-mailadres in om in te loggen via je organisatie.</p>
+              <button class="btn primary" type="button" @click="onAskSso">{{ looking ? 'Bezig…' : 'Doorgaan' }}</button>
+            </div>
+          </div>
+        </Transition>
+        <template v-if="!sso?.required">
+          <label>Wachtwoord<input ref="passwordInput" class="input" v-model="password" type="password" autocomplete="current-password" required placeholder="••••••••" @input="asked = false"></label>
+          <button class="btn" :class="sso || (asked && !answered) ? 'secondary' : 'primary'" type="submit" :disabled="busy">{{ busy ? 'Bezig…' : 'Inloggen' }}</button>
+          <button v-if="canPasskey" class="btn secondary" type="button" :disabled="passkeyBusy" @click="onPasskey()">{{ passkeyBusy ? 'Bezig…' : 'Inloggen met passkey' }}</button>
+        </template>
+        <div v-if="!sso?.required" class="links">
+          <a class="link" :href="withRedirect('/forgot-password')">Wachtwoord vergeten?</a>
+          <button v-if="!sso && !asked" class="link text" type="button" @click="onAskSso">Inloggen via je organisatie (SSO)</button>
+        </div>
       </form>
 
       <form v-else-if="page === 'forgot-password'" @submit.prevent="onForgot">
@@ -189,7 +368,7 @@ onMounted(async () => {
           <a class="btn primary" href="/login">Naar inloggen</a>
         </template>
         <template v-else>
-          <p v-if="error" class="alert" role="alert">{{ error }} <a v-if="error === RESET_LINK_EXPIRED" href="/forgot-password">Vraag een nieuwe aan</a></p>
+          <p v-if="error" class="alert" role="alert">{{ error }} <a v-if="error === RESET_LINK_EXPIRED" href="/forgot-password">Vraag een nieuwe aan</a><a v-else-if="error === SSO_REQUIRED" href="/login">Naar inloggen</a></p>
           <template v-if="token">
             <label>Nieuw wachtwoord<input class="input" v-model="password" type="password" autocomplete="new-password" required minlength="8"></label>
             <label>Herhaal wachtwoord<input class="input" v-model="repeat" type="password" autocomplete="new-password" required minlength="8"></label>
@@ -245,6 +424,26 @@ label { display: grid; gap: 6px; font-size: 13px; font-weight: 550; color: var(-
 .link:hover { text-decoration: underline; }
 .text { font-size: 13.5px; }
 .alert a { color: var(--accent-text); }
+.links { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 20px; }
+.sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* the organisation's login, under the e-mail address once the API has answered */
+.field { position: relative; display: block; }
+.field .input { padding-right: 36px; }
+.spin { position: absolute; top: 50%; right: 13px; width: 14px; height: 14px; margin-top: -7px; border: 2px solid var(--line-2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite, appear var(--fast) ease-out 0.25s both; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes appear { from { opacity: 0; } }
+.unfold { display: grid; grid-template-rows: 1fr; }
+.unfold > * { min-height: 0; }
+.unfold-enter-active, .unfold-leave-active { transition: grid-template-rows var(--slow) var(--ease), margin-top var(--slow) var(--ease), opacity var(--slow) ease-out; }
+.unfold-enter-active > *, .unfold-leave-active > * { overflow: hidden; }
+/* from nothing, the form's gap included: the fields under it move down, they do not jump */
+.unfold-enter-from, .unfold-leave-to { grid-template-rows: 0fr; margin-top: -16px; opacity: 0; }
+.sso, .ask { display: grid; gap: 16px; }
+.ask { gap: 10px; }
+.or { display: flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--muted); }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line-2); }
+.note { padding: 10px 12px; border-left: 4px solid var(--line-2); border-radius: 10px; background: var(--raise); font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .unfold-enter-active, .unfold-leave-active { transition: none; } .spin { animation: appear var(--fast) ease-out 0.25s both; } }
 .account section { display: grid; gap: 8px; }
 .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; }

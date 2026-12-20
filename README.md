@@ -22,6 +22,9 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
 - `guest.mjs`: a visitor without a login: public mapsets only, the disclaimer, the mapset's own layers and legend,
   buildings drawn, no card per building, back to the public map looked at last;
 - `login.mjs`: a wrong password, logging in on to the page asked for, the user's menu and mapsets, logging out;
+- `sso.mjs`: logging in through the organisation (SSO): the e-mail address first, the organisation's button beside
+  the password or instead of it, the link under the form, every `sso_error`, a lookup that fails or is slow, a phone,
+  axe light and dark;
 - `panel.mjs`: a building link: nothing per building for a guest (and no call that needs a login), the panel with
   address, tab title and the facts in words for a user;
 - `stats.mjs`: the building panel's statistics, drawn by our own code (`src/panel/StatChart.vue`, no chart library):
@@ -94,6 +97,10 @@ Never point these checks at the live tile server: it limits every caller.
   `/login`, `/forgot-password`, `/reset-password`, `/account` (passkeys, sign-out), plus the profile and password
   dialogs behind the user menu (`src/pages/AuthPages.vue`, `src/api/auth.ts`). The cookie belongs to the login host's
   site, so on any other host name the map stays a guest's map and the login pages forward to `VITE_LOGIN_HOST`.
+  Logging in through the user's organisation (SSO, OpenID Connect): once the e-mail address is filled in, the login
+  page asks `/api/auth/sso/lookup` about its domain; an organisation with its own login gets a button "Inloggen via
+  …" (or only that button, when the organisation logs in that way only), which goes to the API's start address and
+  comes back to the page that was asked for; what went wrong comes back as `?sso_error=` and shows in Dutch.
 - **Contact person for meldingen:** under "Uw contactpersoon" the user menu names the member of the user's own
   organisation that meldingen are meant for, when Beheer has set one (`intake_contact` in `/api/user/me`,
   `intakeContactsOf` in `src/api/contacts.ts`). Only the organisation's own users see that person.
