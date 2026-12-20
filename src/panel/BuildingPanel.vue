@@ -241,13 +241,10 @@ const ICON = {
 <template>
   <aside ref="root" class="bp glass" aria-label="Pandinformatie">
     <header>
-      <div>
-        <p class="eyebrow">{{ info.eyebrow }}</p>
-        <h2 ref="heading" tabindex="-1">{{ title }}</h2>
-        <p class="sub">{{ postal }}</p>
-        <p class="pand" title="BAG Pand ID">{{ pand }}</p>
-      </div>
-      <div class="head-actions">
+      <!-- one row: where the building is, and its buttons; the address below has the panel's full width -->
+      <div class="head-bar">
+        <p class="eyebrow" :title="info.eyebrow">{{ info.eyebrow }}</p>
+        <div class="head-actions">
         <button class="icon" aria-label="Rondkijken" :aria-pressed="!!orbiting" :title="orbiting ? 'Stoppen met rondkijken' : 'Rondkijken om dit pand'" @click="$emit('orbit')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.orbit" /></svg>
         </button>
@@ -257,7 +254,11 @@ const ICON = {
         <button class="icon" aria-label="Sluiten" @click="$emit('close')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path :d="ICON.close" /></svg>
         </button>
+        </div>
       </div>
+      <h2 ref="heading" tabindex="-1">{{ title }}</h2>
+      <p class="sub">{{ postal }}</p>
+      <p class="pand" title="BAG Pand ID">{{ pand }}</p>
     </header>
     <p v-if="model" class="model-note" role="note">Dit paneel toont het huidige model. De kaart toont model {{ model }}.</p>
 
@@ -413,10 +414,12 @@ const ICON = {
 .bp-enter-active { transition: opacity var(--slow) ease-out, transform var(--slow) var(--ease); }
 .bp-leave-active { transition: opacity var(--fast) ease-in, transform var(--fast) ease-in; }
 .bp-enter-from, .bp-leave-to { opacity: 0; transform: translateX(16px); }
-.bp > header { display: flex; align-items: start; gap: 8px; padding: 16px 12px 14px 16px; border-bottom: 1px solid var(--line); }
+.bp > header { padding: 10px 10px 14px 16px; border-bottom: 1px solid var(--line); }
+.head-bar { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 4px; }
+.head-bar .eyebrow { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bp > header > h2, .bp > header > p { padding-right: 6px; }
 .head-actions { display: flex; gap: 2px; flex: none; }
 .head-actions .icon[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text, var(--accent)); }
-.bp > header > div { flex: 1; min-width: 0; }
 .eyebrow { margin: 0 0 4px; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); min-height: 1em; }
 h2 { margin: 0; font-size: 20px; font-weight: 680; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
 .sub { margin: 4px 0 0; color: var(--ink-2); font-size: 13.5px; }
