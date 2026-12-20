@@ -42,5 +42,11 @@ defineProps<{ ui: UiState; ctl: MapController }>();
 .chip svg { width: 12px; height: 12px; }
 .clear { border: 0; background: none; padding: 0 4px; min-height: 28px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .clear:hover { color: var(--ink); text-decoration-color: currentColor; }
-@media (pointer: coarse) { .chip { min-height: 32px; } .chip button { width: 28px; height: 28px; } .clear { min-height: 32px; } }
+/* under a finger: 44 px to hit; the × keeps its size, its target reaches past it */
+@media (pointer: coarse) {
+  .chip { min-height: 32px; }
+  .chip button { position: relative; width: 28px; height: 28px; }
+  .chip button::before { content: ""; position: absolute; inset: -8px; }
+  .clear { min-height: 44px; }
+}
 </style>

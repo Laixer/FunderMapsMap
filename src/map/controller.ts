@@ -20,7 +20,7 @@ import { BuildingData, type Props } from '@/data/building-data';
 import { TreeData } from '@/data/trees';
 import { PublicSpaceData, bgtWaterTest, cellBox, markWater, neighbourKeys, waterTest, type BridgeShape, type PublicSpaceCell, type QuayShape } from '@/data/public-space';
 import { bagId, buildingInfo, type BuildingInfo } from '@/search/search';
-import { fenceExpression, fenceTest, findMapset, listMapsets, loadMapset, namesMapset, renewMapset, type Mapset } from '@/map/mapsets';
+import { fenceExpression, fenceHolds, fenceTest, findMapset, listMapsets, loadMapset, namesMapset, renewMapset, type AreaCodes, type Mapset } from '@/map/mapsets';
 import { loadPosition, savePosition, type Position } from '@/map/position';
 import { loadSession, toLogin } from '@/api/session';
 import { parseRoute, writeRoute, type Route } from '@/map/route';
@@ -110,6 +110,10 @@ export interface UiState {
     eyebrow: string; title: string; sub: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean;
     stats: [string, string][]; rows: [string, string][]; bag: [string, string][]; id: string; hasData: boolean;
   };
+  /** a guest chose a building (its pand number): the card that says what logging in gives; null when none or closed */
+  loginCard: string | null;
+  /** a search took the view outside the open mapset's area: the notice with the way back (the mapset's name) */
+  away: null | { name: string };
 }
 
 export function initialUi(): UiState {
@@ -126,7 +130,7 @@ export function initialUi(): UiState {
     filter: { conditions: [], match: 'all', chips: [], summary: '' },
     ask: { open: false, messages: [], busy: false, error: '', front: 'ask' },
     history: initialHistory(),
-    tooltip: null, info: null,
+    tooltip: null, info: null, loginCard: null, away: null,
   };
 }
 
@@ -151,6 +155,26 @@ const NEUTRAL: Record<Mode, { noData: number; context: number }> = {
   dark: { noData: 0x4a525d, context: 0x2b313a },
 };
 const ATTRIBUTION = `${BUILDINGS_3D.attribution} · Bomen <a href="https://www.pdok.nl/introductie/-/article/basisregistratie-grootschalige-topografie-bgt-" target="_blank" rel="noopener">BGT</a> · Gegevens FunderMaps`;
+
+/** MapLibre's own words (the controls' names for a screen reader, their tooltips), in Dutch */
+const LOCALE = {
+  'AttributionControl.ToggleAttribution': 'Bronvermelding tonen',
+  'AttributionControl.MapFeedback': 'Opmerking over de kaart',
+  'FullscreenControl.Enter': 'Volledig scherm',
+  'FullscreenControl.Exit': 'Volledig scherm sluiten',
+  'GeolocateControl.FindMyLocation': 'Mijn locatie',
+  'GeolocateControl.LocationNotAvailable': 'Locatie niet beschikbaar',
+  'LogoControl.Title': 'MapLibre-logo',
+  'Map.Title': 'Kaart',
+  'Marker.Title': 'Markering',
+  'NavigationControl.ResetBearing': 'Noorden boven',
+  'NavigationControl.ZoomIn': 'Inzoomen',
+  'NavigationControl.ZoomOut': 'Uitzoomen',
+  'Popup.Close': 'Sluiten',
+  'CooperativeGesturesHandler.WindowsHelpText': 'Gebruik Ctrl + scrollen om in en uit te zoomen',
+  'CooperativeGesturesHandler.MacHelpText': 'Gebruik ⌘ + scrollen om in en uit te zoomen',
+  'CooperativeGesturesHandler.MobileHelpText': 'Gebruik twee vingers om de kaart te bewegen',
+};
 
 const nf = new Intl.NumberFormat('nl-NL');
 const nf1 = new Intl.NumberFormat('nl-NL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -181,6 +205,8 @@ interface TileEntry {
   blocks?: string[];
 }
 type Hit = { view: TileView; feature: number };
+/** a rectangle on the map's box, in px */
+type Box = { x0: number; x1: number; y0: number; y1: number };
 
 function metres(a: [number, number], b: [number, number]): number {
   const dx = (a[0] - b[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180);
@@ -283,8 +309,11 @@ export class MapController {
   private result: ThemeResult | null = null;
   private selected: Hit | null = null;
   private hovered: Hit | null = null;
-  /** pand to select once its tile has loaded (after a search) */
+  /** pand to select once its tile has loaded (after a search), and where it is (lon, lat) */
   private pendingSelect: string | null = null;
+  private pendingAt: [number, number] | null = null;
+  /** the view before a search went outside the open mapset's area: "Terug naar …" returns to it */
+  private awayFrom: { center: [number, number]; zoom: number; pitch: number; bearing: number } | null = null;
   private infoFor: string | null = null;
   private infoAbort: AbortController | null = null;
   private place: BuildingInfo | null = null;
@@ -313,7 +342,8 @@ export class MapController {
   /** flat because it was chosen (or is this device's default), not because the 3D models cannot be reached */
   private wantFlat = false;
   private flatLayers: string[] = [];
-  private flatSelected: { id: string; props: Props } | null = null;
+  /** the building chosen on our own tiles; `at`: where it was clicked or searched, when its shape is not loaded */
+  private flatSelected: { id: string; props: Props; at?: [number, number] | null } | null = null;
   /** in the 3D view: the buildings of the loaded tiles without a usable 3D model, drawn as blocks (renderFlat) */
   private blockIds = new Set<string>();
   /**
@@ -422,8 +452,11 @@ export class MapController {
       : saved ? { center: [saved.lng, saved.lat] as [number, number], zoom: saved.zoom, pitch: saved.pitch, bearing: saved.bearing }
       : mapset?.center ? { ...START, center: mapset.center, zoom: 15, pitch: 58 }
       : START;
+    // a 2D map is seen from straight above, also when it opens on a building (a remembered view keeps its own tilt)
+    const pitch = flat && !saved ? 0 : start.pitch;
     this.route = { ...route, building: target?.pand ?? route.building };
     this.pendingSelect = target?.pand ?? null;
+    this.pendingAt = target ? [target.lon, target.lat] : null;
     this.frame = makeFrame(start.center[0], start.center[1]);
     this.data = new BuildingData(tileBase, () => this.onData(), () => this.dataSources(), (url) => this.onTileRefused(url));
     // the trees of each cell go to whichever scene is current (the scene starts over far across the country); a scene
@@ -454,12 +487,13 @@ export class MapController {
       style,
       center: start.center,
       zoom: sweep ? start.zoom - 0.4 : start.zoom,
-      pitch: sweep ? 38 : intro ? 0 : start.pitch,
+      pitch: sweep ? 38 : intro ? 0 : pitch,
       bearing: sweep ? start.bearing - 78 : intro ? 0 : start.bearing,
       maxPitch: 78,
       hash: true,
       canvasContextAttributes: { antialias: true },
       attributionControl: { compact: true, customAttribution: ATTRIBUTION },
+      locale: LOCALE,
       // our data tiles are asked with the open mapset's tile token
       transformRequest: (url) => ({ url: withTileToken(url) }),
     });
@@ -571,16 +605,17 @@ export class MapController {
     this.map.on('mouseout', () => { this.setHover(null); this.renderTooltip(null, 0, 0); });
     this.map.on('movestart', () => this.renderTooltip(null, 0, 0));
     this.map.on('click', (e) => {
-      // a guest's click opens nothing; it only takes away the mark of a building the search or a link pointed at
-      if (!this.isUser) return this.select(null);
+      // A user's click opens the building's panel. A guest's marks the building and opens the card that says logging in
+      // shows its data (renderLoginCard); a click beside the buildings takes the mark away.
+      const at: [number, number] = [e.lngLat.lng, e.lngLat.lat];
       if (!this.flat) {
         const hit = this.layer?.pick(e.point.x, e.point.y, this.visible) ?? null;
         const block = !hit && this.blockIds.size ? this.flatAt(e.point.x, e.point.y) : null;
-        if (block) return this.selectFlat({ id: String(block.building_id).slice(-16), props: block });
+        if (block) return this.selectFlat({ id: String(block.building_id).slice(-16), props: block, at });
         return this.select(hit);
       }
       const p = this.flatAt(e.point.x, e.point.y);
-      this.selectFlat(p ? { id: String(p.building_id).slice(-16), props: p } : null);
+      this.selectFlat(p ? { id: String(p.building_id).slice(-16), props: p, at } : null);
     });
     if (location.search.includes('debug')) {
       Object.assign(window as any, { __pick: (x: number, y: number) => this.layer?.pick(x, y, this.visible) ?? null, __ctl: this });
@@ -1334,7 +1369,7 @@ export class MapController {
     return { ...p, building_id: p.building_id ?? p.external_id ?? p.id };
   }
 
-  private selectFlat(sel: { id: string; props: Props } | null) {
+  private selectFlat(sel: { id: string; props: Props; at?: [number, number] | null } | null) {
     this.flatSelected = sel;
     if (sel) { this.selected = null; this.layer?.setSelected(null, -1); }
     if (this.map.getLayer('fm-flat-selected')) {
@@ -1342,7 +1377,32 @@ export class MapController {
     }
     this.loadPlace();
     this.renderInfo();
+    this.renderLoginCard();
     this.writeSelection();
+    if (sel) this.frameSelection();
+  }
+
+  /** the middle of a building's shape on our own tiles (lon, lat); null while no loaded tile holds it */
+  private flatCentre(pand: string): [number, number] | null {
+    if (!this.map.getSource('fm')) return null;
+    // a building on a tile edge comes in parts, one per tile: their extent together
+    const parts = this.map.querySourceFeatures('fm', { sourceLayer: 'buildings', filter: ['in', pand, ['to-string', ['get', 'building_id']]] });
+    let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+    const add = (c: number[]) => { w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); };
+    for (const f of parts) {
+      const g = f.geometry;
+      if (g.type === 'Polygon') g.coordinates.forEach((ring) => ring.forEach(add));
+      else if (g.type === 'MultiPolygon') g.coordinates.forEach((poly) => poly.forEach((ring) => ring.forEach(add)));
+    }
+    return w <= e ? [(w + e) / 2, (s + n) / 2] : null;
+  }
+
+  /** where the chosen building is (lon, lat): its 3D model's middle, or the middle of its shape on our own tiles */
+  private selectionAt(): [number, number] | null {
+    const s = this.selected ? this.layer?.selection : null;
+    if (s) return this.layer!.toLngLat(s.x, s.y);
+    if (!this.flatSelected) return null;
+    return this.flatCentre(this.flatSelected.id) ?? this.flatSelected.at ?? null;
   }
 
   // ---- picking --------------------------------------------------------------------------------------------------------
@@ -1366,32 +1426,69 @@ export class MapController {
     this.renderRing();
     this.loadPlace();
     this.renderInfo();
+    this.renderLoginCard();
     this.writeSelection();
     if (hit) this.frameSelection();
   }
 
   /**
-   * After a building is chosen: when it sits under a panel or at the edge of the window, the map brings it to the middle
-   * of the part that is free. A building in plain sight stays where it is: the map does not move under the pointer for
-   * nothing. The building panel opens after the choice, so its place is known by rule: on the right for someone who is
-   * logged in, a sheet over the lower part on a phone.
+   * The part of the map no panel covers once a building is chosen (px, in the map's box): `free` is where a building
+   * is brought, `covers` what lies over the map. The building panel and the guest's login card open after the choice,
+   * so their place is known by rule: the panel on the right for a user, the card in the top right corner for a guest;
+   * on a phone either one over the lower part, under the layer panel folded to its head and the search.
+   */
+  private freeArea(): { free: Box; covers: Box[]; width: number; height: number } {
+    const box = this.map.getContainer().getBoundingClientRect();
+    const width = box.width, height = box.height;
+    const rect = (r: DOMRect): Box => ({ x0: r.left - box.left, x1: r.right - box.left, y0: r.top - box.top, y1: r.bottom - box.top });
+    const covers: Box[] = [];
+    let x0 = 0, x1 = width, y0 = 0, y1 = height;
+    if (matchMedia('(max-width: 640px)').matches) {
+      const search = document.querySelector('.panel .search')?.getBoundingClientRect();
+      y0 = search ? search.bottom - box.top + 10 : 120;
+      const card = document.querySelector('.login-card')?.getBoundingClientRect();
+      y1 = this.isUser ? height * 0.32 : height - (card?.height || 176) - 8;
+      covers.push({ x0: 0, x1: width, y0: 0, y1: y0 }, { x0: 0, x1: width, y0: y1, y1: height });
+    } else {
+      const panel = document.querySelector('.panel')?.getBoundingClientRect();
+      if (panel?.width) {
+        covers.push(rect(panel));
+        // a tall panel takes the left side; a folded one only its corner
+        if (panel.height > height / 2) x0 = panel.right - box.left;
+      }
+      if (this.isUser) {
+        x1 = width - 448;
+        covers.push({ x0: x1, x1: width, y0: 0, y1: height });
+      } else {
+        const card = document.querySelector('.login-card')?.getBoundingClientRect();
+        covers.push(card?.width ? rect(card) : { x0: width - 384, x1: width - 64, y0: 16, y1: 204 });
+      }
+    }
+    return { free: { x0: x0 + 32, x1: x1 - 32, y0: y0 + 32, y1: y1 - 32 }, covers, width, height };
+  }
+
+  /** the shift (px) that brings the middle of the view to the middle of the free part */
+  private freeOffset(): [number, number] {
+    const { free, width, height } = this.freeArea();
+    if (free.x1 <= free.x0 || free.y1 <= free.y0) return [0, 0];
+    return [(free.x0 + free.x1) / 2 - width / 2, (free.y0 + free.y1) / 2 - height / 2];
+  }
+
+  /**
+   * After a building is chosen (on the map, by the search or a link; in 3D and in 2D): when it sits under a panel or at
+   * the edge of the window, the map brings it to the middle of the part that is free. A building in plain sight stays
+   * where it is: the map does not move under the pointer for nothing.
    */
   private frameSelection() {
-    const s = this.layer?.selection;
-    if (!s || this.map.isMoving()) return;
-    const at = this.layer!.toLngLat(s.x, s.y);
+    const at = this.selectionAt();
+    if (!at || this.map.isMoving()) return;
     const p = this.map.project(at);
-    const box = this.map.getContainer().getBoundingClientRect();
-    const phone = matchMedia('(max-width: 640px)').matches;
-    const panel = document.querySelector('.panel:not(.collapsed)')?.getBoundingClientRect();
-    const left = !phone && panel && panel.height > box.height / 2 ? panel.right : 0;
-    const right = !phone && this.isUser ? 440 : 0;
-    const top = phone ? 120 : 0;
-    const bottom = phone && this.isUser ? box.height * 0.68 : 0;
-    const free = { x0: left + 32, x1: box.width - right - 32, y0: top + 32, y1: box.height - bottom - 32 };
+    const { free, covers, width, height } = this.freeArea();
     if (free.x1 <= free.x0 || free.y1 <= free.y0) return;
-    if (p.x >= free.x0 && p.x <= free.x1 && p.y >= free.y0 && p.y <= free.y1) return;
-    this.map.easeTo({ center: at, offset: [(free.x0 + free.x1) / 2 - box.width / 2, (free.y0 + free.y1) / 2 - box.height / 2], duration: 700, essential: true });
+    const inView = p.x >= 32 && p.x <= width - 32 && p.y >= 32 && p.y <= height - 32;
+    const covered = covers.some((c) => p.x >= c.x0 - 16 && p.x <= c.x1 + 16 && p.y >= c.y0 - 16 && p.y <= c.y1 + 16);
+    if (inView && !covered) return;
+    this.map.easeTo({ center: at, offset: this.freeOffset(), duration: 700, essential: true });
   }
 
   /**
@@ -1434,13 +1531,63 @@ export class MapController {
     this.select({ view: entry.view, feature: f });
   }
 
-  /** fly to a place from the search; select its pand once its tile is there */
-  goTo(target: { lon: number; lat: number; zoom: number; buildingId?: string }) {
+  /**
+   * Fly to a place from the search; select its pand once its tile is there. It lands in the middle of the part of the
+   * map no panel covers; a 2D map keeps looking straight down. `away`: the place lies outside the open mapset's area,
+   * and the map offers the way back.
+   */
+  goTo(target: { lon: number; lat: number; zoom: number; buildingId?: string }, opts: { away?: boolean } = {}) {
     this.pendingSelect = target.buildingId ?? null;
+    this.pendingAt = [target.lon, target.lat];
     this.select(null);
-    this.map.flyTo({ center: [target.lon, target.lat], zoom: Math.max(this.map.getZoom(), target.zoom), pitch: 60, bearing: this.map.getBearing(), duration: 2600, essential: true });
+    this.setAway(!!opts.away);
+    this.map.flyTo({
+      center: [target.lon, target.lat], zoom: Math.max(this.map.getZoom(), target.zoom), ...(this.wantFlat ? {} : { pitch: 60 }),
+      bearing: this.map.getBearing(), offset: this.freeOffset(), duration: 2600, essential: true,
+    });
     // the tile or the data may be there already (a building close by): then nothing arrives any more to select it on
-    this.map.once('moveend', () => { for (const e of this.entries.values()) this.trySelectPending(e); this.trySelectPendingFlat(); });
+    this.map.once('moveend', () => { for (const e of this.entries.values()) this.trySelectPending(e); this.trySelectPendingFlat(); this.frameSelection(); });
+  }
+
+  /** whether a place with these area codes (CBS: GM…, WK…, BU…) lies outside the open mapset's area; false when they cannot tell */
+  outsideArea(codes: AreaCodes): boolean {
+    return fenceHolds(this.mapset?.fence ?? null, codes) === false;
+  }
+
+  /** the view went outside the open mapset's area (keep the view to come back to: the one before the first step out), or not */
+  private setAway(on: boolean) {
+    if (!on || !this.mapset) { this.awayFrom = null; this.ui.away = null; return; }
+    if (!this.awayFrom) {
+      const c = this.map.getCenter();
+      this.awayFrom = { center: [c.lng, c.lat], zoom: this.map.getZoom(), pitch: this.map.getPitch(), bearing: this.map.getBearing() };
+    }
+    this.ui.away = { name: this.mapset.name };
+  }
+
+  /** "Terug naar …": the view from before the search that went outside the map's area, without the building found there */
+  goBack() {
+    const view = this.awayFrom;
+    this.setAway(false);
+    this.pendingSelect = null;
+    this.select(null);
+    if (view) this.map.flyTo({ ...view, duration: 2000, essential: true });
+    else if (this.mapset?.center) this.map.flyTo({ center: this.mapset.center, zoom: 15, duration: 2000, essential: true });
+  }
+
+  /** the notice about being outside the map's area, closed: the view stays where it is */
+  closeAway() {
+    this.setAway(false);
+  }
+
+  /** a guest's chosen building: the login card (renderInfo is a user's); closed by the visitor until the next choice */
+  private renderLoginCard() {
+    if (this.isUser) return;
+    this.ui.loginCard = this.selected ? this.selected.view.tile.features[this.selected.feature].id : this.flatSelected?.id ?? null;
+  }
+
+  /** close the login card; the building stays marked */
+  closeLoginCard() {
+    this.ui.loginCard = null;
   }
 
   get centre(): { lon: number; lat: number } {
@@ -1671,6 +1818,7 @@ export class MapController {
     if (!m) { location.assign(`/map/${encodeURIComponent(slug)}`); return; }
     if (m.id === this.mapset?.id) return;
     this.ui.notice = '';
+    this.setAway(false);
     this.setMapset(m);
     this.route = { ...this.route, mapset: m.slug };
     writeRoute(this.route, true);
@@ -1718,12 +1866,12 @@ export class MapController {
       if (this.data.loading > 0 || this.map.isMoving()) return;
       const id = this.pendingSelect;
       this.pendingSelect = null;
-      this.selectFlat({ id, props: { building_id: `NL.IMBAG.PAND.${id}` } });
+      this.selectFlat({ id, props: { building_id: `NL.IMBAG.PAND.${id}` }, at: this.pendingAt });
       return;
     }
     const props = this.data.buildings[b];
     this.pendingSelect = null;
-    this.selectFlat({ id: String(props.id), props });
+    this.selectFlat({ id: String(props.id), props, at: this.pendingAt });
   }
 
   // ---- settings -------------------------------------------------------------------------------------------------------
@@ -2295,7 +2443,7 @@ export class MapController {
 
   /** address, buurt, wijk and gemeente of the selected pand (our public geocoder) */
   private loadPlace() {
-    // a guest gets no card (see renderInfo), so there is nothing to look the address up for
+    // a guest gets no building panel (see renderInfo), so there is nothing to look the address up for
     if (!this.isUser) return;
     const id = this.selected ? this.selected.view.tile.features[this.selected.feature].id : this.flatSelected?.id ?? null;
     if (id === this.infoFor) return;
@@ -2312,8 +2460,8 @@ export class MapController {
   }
 
   private renderInfo() {
-    // What we know of a building is for a logged-in user, in the building panel. A guest on a public map gets no card
-    // of a building, as on the map before this one; a building the search or a link points at is only marked.
+    // What we know of a building is for a logged-in user, in the building panel. A guest on a public map gets nothing
+    // of it: the building is marked, and its login card (renderLoginCard) says logging in shows the rest.
     if (!this.isUser) { this.ui.info = null; return; }
     let f: TileFeature | null = null, b = -1, p: Props = {}, pandId: string;
     if (this.selected) {

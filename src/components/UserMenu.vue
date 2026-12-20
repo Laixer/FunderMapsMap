@@ -101,6 +101,13 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside); do
 .login:disabled { opacity: .5; }
 .avatar { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); color: var(--accent-text); font-size: 12px; font-weight: 700; cursor: pointer; transition: background var(--fast) ease-out, box-shadow var(--fast) ease-out; }
 .avatar:hover, .avatar[aria-expanded="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
+/* under a finger: 44 px to hit, the same look (the room around it is in the header's gaps and padding) */
+@media (pointer: coarse) {
+  .login, .avatar { position: relative; }
+  .login::before, .avatar::before { content: ""; position: absolute; inset: -6px; }
+  /* (inside its 1 px border) */
+  .login::before { inset: -7px -6px; }
+}
 .menu { position: absolute; z-index: 6; top: 40px; right: 0; width: 248px; padding: 6px; display: grid; gap: 1px; border-radius: 14px; background: var(--solid); animation: drop var(--fast) ease-out; }
 @keyframes drop { from { opacity: 0; translate: 0 -4px; } }
 .who { padding: 8px 10px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }

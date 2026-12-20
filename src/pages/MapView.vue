@@ -25,6 +25,9 @@ const loadBuildingPanel = () => import('@/panel/BuildingPanel.vue');
 const BuildingPanel = defineAsyncComponent(loadBuildingPanel);
 const AskPanel = defineAsyncComponent(() => import('@/components/AskPanel.vue'));
 const NoMapsets = defineAsyncComponent(() => import('@/components/NoMapsets.vue'));
+// a guest's card for a chosen building, and the way back from a search outside the map's area: fetched when first shown
+const LoginCard = defineAsyncComponent(() => import('@/components/LoginCard.vue'));
+const AwayNotice = defineAsyncComponent(() => import('@/components/AwayNotice.vue'));
 
 const ui = reactive(initialUi());
 const mapEl = ref<HTMLElement>();
@@ -68,14 +71,19 @@ watch(() => !!ctl.value && !!session.user, (user) => {
 </script>
 
 <template>
-  <div ref="mapEl" class="map" role="application" aria-label="Kaart van Nederland, per pand"></div>
+  <!-- The layer panel, with the search, comes first for the keyboard and a screen reader; the map and its own controls
+       after it (all float over the map, so the order on the page does not move them) -->
   <LayerPanel v-if="ctl" :ui="ui" :ctl="ctl" />
+  <div ref="mapEl" class="map" role="application" aria-label="Kaart van Nederland, per pand"></div>
   <HoverCard :tip="ui.tooltip" />
-  <!-- A user gets the building panel. A guest gets nothing per building (no card, no hover card): the colours and the
-       legend of a public map are what is public, and "Inloggen" in the bar leads to the rest. -->
+  <!-- A user gets the building panel. A guest gets nothing of a building's data (no panel, no hover card): the colours
+       and the legend of a public map are what is public. A building a guest chooses is marked, with a card that says
+       logging in shows the rest. -->
   <Transition name="bp">
     <BuildingPanel v-if="ui.info && session.user && !(ui.ask.open && ui.ask.front === 'ask')" :pand="ui.info.id.slice(-16)" :info="ui.info" :orbiting="ui.orbiting" :model="ui.mapset?.model || undefined" @close="ctl?.select(null)" @orbit="ctl?.toggleOrbit()" />
   </Transition>
+  <LoginCard v-if="ui.loginCard && session.ready && !session.user" :key="ui.loginCard" :pand="ui.loginCard" @close="ctl?.closeLoginCard()" />
+  <AwayNotice v-if="ui.away && ctl" :ui="ui" :ctl="ctl" />
   <!-- "Vraag de kaart": for a logged-in user, as the building panel is -->
   <AskPanel v-if="ctl && session.user && !ui.noMapsets" :ui="ui" :ctl="ctl" />
   <StatusPill v-if="!ui.noMapsets" :status="ui.status" />
