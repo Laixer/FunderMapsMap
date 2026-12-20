@@ -132,7 +132,7 @@ function areaStats(a, own) {
     organization: { id: 'o1', name: 'Gemeente Voorbeeld' },
     area: { level: a.level, code: a.code, name: a.name, partial: false },
     portfolio: own,
-    model: { version: '2026.3', refreshed_at: '2026-12-20T05:09:36.560Z' },
+    model: { version: '2026.3', refreshed_at: '2026-12-20T05:09:36.560113+00:00' },
     coverage: { buildings: r(12000), addresses: r(30500) },
     families: Object.entries(fam).map(([family, n]) => ({ family, buildings: r(n), addresses: r(n * 2.5) })),
     risk_table: C.map((c, i) => ({ class: c, buildings: r(risk.wood[i] + risk.shallow[i]), addresses: r((risk.wood[i] + risk.shallow[i]) * 2) })).reverse(),

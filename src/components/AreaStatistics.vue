@@ -58,8 +58,8 @@ function why(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 403) return 'Uw organisatie heeft geen toegang tot deze cijfers.';
     if (e.status === 404) return 'Dit gebied valt buiten het gebied van de kaart van uw organisatie.';
-    const m = (e.body as { message?: unknown } | null)?.message;
-    if (e.status === 400 && typeof m === 'string' && m) return m;
+    // the lists only offer what the API takes; the one refusal left is the whole area of a map that covers the country
+    if (e.status === 400) return 'Kies een gemeente, wijk of buurt.';
   }
   return 'De cijfers konden niet worden geladen. Probeer het later opnieuw.';
 }
