@@ -3,7 +3,7 @@
 // and writes every number itself. On a computer it is a tall panel on the right (Yorick 2026-12-18: "on the right side and
 // larger"), where the building panel also opens: the one opened last is shown, and closing the building panel brings the
 // chat back. On a phone it is a sheet from the bottom, opened from a button under the map's own controls.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { IControl } from 'maplibre-gl';
 import type { MapController, UiState } from '@/map/controller';
 import { EXAMPLES, ask } from '@/map/ask';
@@ -43,8 +43,6 @@ const panelOpen = computed(() => !!props.ui.info && !!session.user);
 const visible = computed(() => props.ui.ask.open && (props.ui.ask.front === 'ask' || !panelOpen.value));
 // a building the chat chose (while it is busy with its actions) keeps the chat in front: its answer offers the panel
 watch(() => props.ui.info?.id, (id) => { if (id && !props.ui.ask.busy) props.ui.ask.front = 'panel'; });
-watchEffect(() => { props.ui.ask.docked = visible.value && !phone.value; });
-onBeforeUnmount(() => { props.ui.ask.docked = false; });
 
 const open = () => { props.ui.ask.open = true; props.ui.ask.front = 'ask'; };
 function close() {

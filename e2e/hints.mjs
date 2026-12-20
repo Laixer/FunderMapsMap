@@ -1,7 +1,8 @@
 // First-time hints (ui/hints.ts, components/Hint.vue): one short line beside a new feature, once per browser and one at
 // a time. "Vraag de kaart" for a user, "Wat als" in the 3D view for everyone; not for a guest's chat, not in 2D, not
 // while the map loads, never over a dialog or the building panel; gone for good on "Begrepen", Esc or using the feature.
-// The stub's 3D view has no 3D models (their host is refused): the map draws blocks, but "Wat als" is there, as in 3D.
+// The stub's 3D view has no 3D models (their host is refused): the map draws blocks, but "Wat als" is there, as in 3D:
+// in the layer panel, under "Tijdlijn", with its hint right of the panel.
 //   node e2e/hints.mjs (map + stub running)
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -62,7 +63,7 @@ async function audit(p, name) {
   await p.context().close()
 }
 
-// a guest in 3D, light and dark: the "Wat als" hint, not over the disclaimer, above the tabs, pointing at them
+// a guest in 3D, light and dark: the "Wat als" hint, not over the disclaimer, right of the layer panel, pointing at its modes
 for (const mode of ['light', 'dark']) {
   const p = await fresh(mode)
   await p.goto(`${MAP}/map/voorbeeld-publiek?view=3d&debug`)
@@ -72,15 +73,18 @@ for (const mode of ['light', 'dark']) {
   await accept(p)
   ok(await shows(p, 'sim'), `${mode}: a guest in 3D gets the "Wat als" hint`)
   ok((await hint(p, 'ask').count()) === 0, `${mode}: …and no chat hint`)
-  const [box, tabs, arrow] = [await rect(p, '[data-for="sim"]'), await rect(p, '[data-hint="sim"]'), await rect(p, '[data-for="sim"] .arrow')]
-  ok(box && tabs && arrow && box.bottom < tabs.top && tabs.top - box.bottom < 20 && arrow.cx > tabs.left && arrow.cx < tabs.right && arrow.cy > box.bottom - 10, `${mode}: it stands just above the tabs, its arrow pointing down at them`, { box, tabs, arrow })
+  ok((await p.locator('aside.panel section.sim [role="radiogroup"][data-hint="sim"]').count()) === 1 && (await p.getByRole('radio', { name: 'Nu', exact: true, checked: true }).count()) === 1,
+    `${mode}: "Wat als" is in the layer panel, its modes a radio group with "Nu" chosen`)
+  const [box, modes, arrow, panel] = [await rect(p, '[data-for="sim"]'), await rect(p, '[data-hint="sim"]'), await rect(p, '[data-for="sim"] .arrow'), await rect(p, 'aside.panel')]
+  ok(box && modes && arrow && panel && box.left > panel.right && box.left - panel.right < 20 && arrow.cy > modes.top && arrow.cy < modes.bottom && arrow.cx < box.left + 10 && arrow.cx > panel.right,
+    `${mode}: it stands just right of the layer panel, its arrow pointing left at the modes`, { box, modes, arrow, panel })
   ok((await p.getByRole('status').filter({ hasText: 'Wat als' }).count()) === 1, `${mode}: its text is in a polite live region (role=status)`)
   ok(!(await p.evaluate(() => !!document.activeElement?.closest('[data-for]'))), `${mode}: it does not take the focus`)
   await audit(p, `the "Wat als" hint open · ${mode}`)
   if (mode === 'light') {
-    // a click on a tab: found it, the hint is done
-    await p.getByRole('tab', { name: 'Ondergrond' }).click()
-    ok((await gone(p, 'sim')) && (await stored(p, 'sim')) !== null, 'a click on a "Wat als" tab retires its hint')
+    // a click on a mode: found it, the hint is done
+    await p.getByRole('radio', { name: 'Ondergrond', exact: true }).click()
+    ok((await gone(p, 'sim')) && (await stored(p, 'sim')) !== null, 'a click on a "Wat als" mode retires its hint')
   } else {
     await p.keyboard.press('Escape')
     ok((await gone(p, 'sim')) && (await stored(p, 'sim')) !== null, 'Esc closes the hint for good')
@@ -164,9 +168,17 @@ for (const mode of ['light', 'dark']) {
   ok((await gone(p, 'ask')) && (await stored(p, 'ask')) !== null, 'the × closes it for good')
   ok(await shows(p, 'sim'), 'then, a moment later, the "Wat als" hint')
   ok((await p.locator('[data-for]').count()) === 1, '…alone')
-  // "Wat als" in use (a mode chosen another way than a click on its tabs): the hint is done
+  // "Wat als" in use (a mode chosen another way than a click on its modes): the hint is done
   await p.evaluate(() => { window.__ctl.ui.sim.mode = 'under' })
   ok((await gone(p, 'sim')) && (await stored(p, 'sim')) !== null, 'a "Wat als" mode chosen retires its hint')
+  // the modes are one stop for Tab: the chosen one
+  const stops = await p.locator('aside.panel section.sim [role="radio"]').evaluateAll((els) => els.filter((e) => e.tabIndex === 0).map((e) => e.textContent.trim()))
+  ok(stops.length === 1 && stops[0] === 'Ondergrond', '"Wat als": one Tab stop in its modes, the chosen one', stops)
+  // a mode on, as the 3D models would fill it (the stand-in has none): its part in the panel passes axe
+  await p.evaluate(() => { const s = window.__ctl.ui.sim; s.mode = 'sink'; s.stats = [{ value: '12', label: 'panden ≥ 10 cm gezakt in 2051', worse: true }, { value: '4,1 cm', label: 'gemiddeld gezakt', worse: false }]; s.legend = [{ color: '#EEF1F8', label: '< 2 cm' }, { color: '#2A2F7F', label: '> 30 cm' }]; s.note = 'Gemeten zakking rechtdoor doorgetrokken. Geen voorspelling.' })
+  ok(await p.locator('aside.panel section.sim').getByRole('slider', { name: 'Jaar' }).isVisible() && (await p.locator('aside.panel section.sim .stats > div').count()) === 2,
+    '"Wat als" with a mode on: its slider and two counters in the layer panel')
+  await audit(p, '"Wat als" with a mode on')
   ok(p.errors.length === 0, 'no script errors', p.errors)
   await p.context().close()
 }

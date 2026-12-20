@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Left panel: brand, address search, subject tabs, layer list, legend with counts, and the display switches.
+// Left panel: brand, address search, subject tabs, layer list, "Tijdlijn" and "Wat als", legend with counts, and the
+// display switches.
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { MapController, UiState } from '@/map/controller';
 import SearchBox from './SearchBox.vue';
@@ -9,6 +10,8 @@ import HistoryCard from './HistoryCard.vue';
 
 // a logged-in user's dialog: a file of its own, fetched when first opened (MapView fetches it ahead for a user)
 const AccountDialog = defineAsyncComponent(() => import('./AccountDialog.vue'));
+// "Wat als" belongs to the 3D view: a file of its own, fetched when the 3D view is first shown
+const SimCard = defineAsyncComponent(() => import('./SimCard.vue'));
 
 const props = defineProps<{ ui: UiState; ctl: MapController }>();
 const collapsed = ref(matchMedia('(max-width: 640px)').matches);
@@ -108,8 +111,13 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
           </div>
         </div>
       </section>
-      <!-- the classes of an earlier month: for a reader who gets the history, once its months are known -->
-      <HistoryCard v-if="ui.history.available" :ui="ui" :ctl="ctl" />
+      <!-- The past and a possible future, together. "Tijdlijn", the classes of an earlier month: for a reader who gets the
+           history, once its months are known. "Wat als": in the 3D view, for everyone, guests on a public map too (Yorick
+           2026-12-18); it draws from the data the open map's tiles carry, inside its fence. -->
+      <div v-if="ui.history.available || (!ui.flat && !ui.noMapsets)" class="when">
+        <HistoryCard v-if="ui.history.available" :ui="ui" :ctl="ctl" />
+        <SimCard v-if="!ui.flat && !ui.noMapsets" :ui="ui" :ctl="ctl" />
+      </div>
       <section class="legend-card" aria-live="polite">
         <div class="legend-head"><strong>{{ ui.legend.title }}</strong><span class="muted">{{ ui.legend.total }}</span></div>
         <!-- the counts are of the buildings loaded around the view: this draws where that is -->
@@ -171,6 +179,7 @@ h1 { margin: 0; font-size: 16px; font-weight: 680; letter-spacing: -0.015em; lin
 /* the last thing in the list, without a height of its own: in sight = nothing more below */
 .end { height: 1px; margin-top: -17px; pointer-events: none; }
 .part { display: grid; gap: 8px; }
+.when { display: grid; gap: 8px; }
 /* a row of tabs: one filled track, the open one in the accent */
 .tabs, .maps { display: grid; gap: 2px; padding: 3px; border-radius: 12px; background: var(--raise); }
 .tabs { grid-template-columns: repeat(3, 1fr); }
