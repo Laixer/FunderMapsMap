@@ -8,6 +8,8 @@
 //                                             building_history: a made-up history of some of the buildings (HISTORY).
 //       POST /api/map/ask                   "Vraag de kaart": canned actions for a few known questions, and a 429 and a
 //                                             503 (no model is asked)
+//       GET /api/map/statistics[/organizations|/areas]  "Gebiedscijfers": one organisation with a map of one made-up
+//                                             municipality, its districts and a neighbourhood, and made-up figures
 // Control (for the checks): POST /__now {now} sets the stub's clock (ms); POST /__refuse {all} refuses every token;
 //                           POST /__src {src} makes the tokens name these sources (null: none); GET /__log; POST /__reset.
 import http from 'node:http'
@@ -22,7 +24,7 @@ let now = Date.now()
 let refuseAll = false
 /** the sources the tokens name (claim "src"), for a check; null: none, as for every mapset here */
 let namedSrc = null
-const log = { mapsetCalls: 0, issued: [], tiles: [], api: [], ask: [] }
+const log = { mapsetCalls: 0, issued: [], tiles: [], api: [], ask: [], stats: [] }
 
 // ---- made-up data ----
 const CENTER = [5.1214, 52.0907]
@@ -112,6 +114,41 @@ function mapset(m) {
 }
 const USER = { id: '11111111-1111-4111-8111-111111111111', email: 'test@example.test', name: 'Tessa Tester' }
 const ME = { id: USER.id, email: USER.email, given_name: 'Tessa', family_name: 'Tester', job_title: null, phone_number: null, organizations: [{ id: 'o1', name: 'Gemeente Voorbeeld', role: 'reader', account_holder: null }] }
+// "Gebiedscijfers": the made-up areas of the organisation's map, and figures that scale with the area chosen
+const AREAS = [
+  { code: 'GM0344', name: 'Voorbeeldstad', level: 'municipality' },
+  { code: 'WK034401', name: 'Centrum', level: 'district', parent: 'GM0344' },
+  { code: 'WK034402', name: 'Oost', level: 'district', parent: 'GM0344' },
+  { code: 'BU03440101', name: 'Voorbeeldbuurt', level: 'neighborhood', parent: 'WK034401' },
+]
+function areaStats(a, own) {
+  const k = (own ? 0.1 : 1) * (a.level === 'district' ? 0.4 : a.level === 'neighborhood' ? 0.1 : 1)
+  const r = (v) => Math.round(v * k)
+  const fam = { concrete: 6000, wood: 4000, shallow: 1800, other: 200 }
+  const risk = { wood: [800, 1200, 900, 700, 400], shallow: [300, 500, 500, 300, 200], concrete: [5900, 100, 0, 0, 0], other: [150, 50, 0, 0, 0] }
+  const decades = [1900, 1910, 1920, 1930, 1950, 1970, 1990, 2010]
+  const C = ['A', 'B', 'C', 'D', 'E']
+  return {
+    organization: { id: 'o1', name: 'Gemeente Voorbeeld' },
+    area: { level: a.level, code: a.code, name: a.name, partial: false },
+    portfolio: own,
+    model: { version: '2026.3', refreshed_at: '2026-12-20T05:09:36.560113+00:00' },
+    coverage: { buildings: r(12000), addresses: r(30500) },
+    families: Object.entries(fam).map(([family, n]) => ({ family, buildings: r(n), addresses: r(n * 2.5) })),
+    risk_table: C.map((c, i) => ({ class: c, buildings: r(risk.wood[i] + risk.shallow[i]), addresses: r((risk.wood[i] + risk.shallow[i]) * 2) })).reverse(),
+    family_risk: Object.entries(risk).flatMap(([family, v]) => v.map((n, i) => ({ family, class: C[i], buildings: r(n) })).filter((x) => x.buildings > 0)),
+    decade_risk: decades.flatMap((d, j) => C.map((c, i) => ({ decade: d, class: c, buildings: r(Math.max(0, 300 - j * 35 - i * 40 + (i === 4 && j < 3 ? 120 : 0))) })).filter((x) => x.buildings > 0)),
+    decade_family: decades.flatMap((d, j) => [['wood', 500 - j * 60], ['shallow', 300 - j * 30], ['concrete', 100 + j * 150]].map(([family, n]) => ({ decade: d, family, buildings: r(Math.max(0, n)) }))),
+    costs: { de_with_cost: r(1500), de_total: r(118_000_000), families: [
+      { family: 'wood', buildings: r(4000), de_buildings: r(1100), de_with_cost: r(1050), de_avg: 81000, de_total: r(92_000_000) },
+      { family: 'shallow', buildings: r(1800), de_buildings: r(500), de_with_cost: r(450), de_avg: 52000, de_total: r(26_000_000) },
+    ] },
+    cost_bands: [['wood', [50, 200, 400, 300, 100]], ['shallow', [80, 150, 150, 60, 10]]].flatMap(([family, v]) => v.map((n, band) => ({ family, band, buildings: r(n) }))),
+    hotspots: { buildings: r(1600), addresses: r(3900), d: r(1000), e: r(600) },
+    research: { vfo_reports: r(42), vfo_buildings: r(39) },
+    incidents: r(17),
+  }
+}
 const STYLE = { version: 8, name: 'stub', sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#e8e4dc' } }] }
 
 // ---- the stub server ----
@@ -135,7 +172,7 @@ http.createServer(async (req, res) => {
   if (p === '/__now') { now = Number(body.now); return send(res, 200, { now }) }
   if (p === '/__refuse') { refuseAll = !!body.all; return send(res, 200, { refuseAll }) }
   if (p === '/__src') { namedSrc = typeof body?.src === 'string' ? body.src : null; return send(res, 200, { namedSrc }) }
-  if (p === '/__reset') { log.mapsetCalls = 0; log.issued.length = 0; log.tiles.length = 0; log.api.length = 0; log.ask.length = 0; refuseAll = false; namedSrc = null; now = Date.now(); return send(res, 200, {}) }
+  if (p === '/__reset') { log.mapsetCalls = 0; log.issued.length = 0; log.tiles.length = 0; log.api.length = 0; log.ask.length = 0; log.stats.length = 0; refuseAll = false; namedSrc = null; now = Date.now(); return send(res, 200, {}) }
   if (p === '/__log') return send(res, 200, log)
   if (p.startsWith('/api/')) {
     log.api.push(`${req.method} ${p}`)
@@ -205,6 +242,28 @@ http.createServer(async (req, res) => {
       return answer([], 'Dat kan ik niet op de kaart laten zien.')
     }
     if (/^\/api\/assessment\//.test(p)) return send(res, 404, { message: 'Not Found' })
+    // ---- "Gebiedscijfers" (made-up figures; the shape of the API's answers) ----
+    if (p.startsWith('/api/map/statistics')) {
+      if (!user) return send(res, 401, { message: 'Unauthorized' })
+      log.stats.push(`${p}${url.search}`)
+      if (p === '/api/map/statistics/organizations') return send(res, 200, [{ id: 'o1', name: 'Gemeente Voorbeeld', fenced: true, portfolio: true }])
+      if (url.searchParams.get('org') !== 'o1') return send(res, 403, { message: 'Forbidden' })
+      if (p === '/api/map/statistics/areas') {
+        const parent = url.searchParams.get('parent')
+        const of = AREAS.find((a) => a.code === parent)
+        if (parent && !of) return send(res, 404, { message: 'Not Found' })
+        const level = !parent ? 'municipality' : parent.startsWith('GM') ? 'district' : 'neighborhood'
+        return send(res, 200, { level, parent: of ? { code: of.code, name: of.name, level: of.level } : null,
+          areas: AREAS.filter((a) => a.level === level && (a.parent ?? null) === (parent ?? null)).map(({ code, name }) => ({ code, name, partial: false })) })
+      }
+      if (p === '/api/map/statistics') {
+        const code = url.searchParams.get('area')
+        const a = code === 'fence' ? { code: null, name: 'Gemeente Voorbeeld', level: 'fence' } : AREAS.find((x) => x.code === code)
+        if (!a) return send(res, 404, { message: 'Not Found' })
+        return send(res, 200, areaStats(a, url.searchParams.get('portfolio') === '1'))
+      }
+      return send(res, 404, { message: 'Not Found' })
+    }
     if (p === '/api/mapset') return user ? send(res, 200, [mapset(MAPSETS.public), mapset(MAPSETS.own)]) : send(res, 401, { message: 'Unauthorized' })
     const m = /^\/api\/mapset\/([^/]+)$/.exec(p)
     if (m) {
