@@ -3,6 +3,7 @@
 // display switches.
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { MapController, UiState } from '@/map/controller';
+import { session } from '@/api/session';
 import SearchBox from './SearchBox.vue';
 import UserMenu from './UserMenu.vue';
 import FilterChips from './FilterChips.vue';
@@ -17,7 +18,8 @@ const AreaStatistics = defineAsyncComponent(() => import('./AreaStatistics.vue')
 const figures = ref(false);
 
 const props = defineProps<{ ui: UiState; ctl: MapController }>();
-const collapsed = ref(matchMedia('(max-width: 640px)').matches);
+const phone = () => matchMedia('(max-width: 640px)').matches;
+const collapsed = ref(phone());
 const toggle = () => { collapsed.value = !collapsed.value; };
 // more below: the foot of the list fades while there is something under it to scroll to
 const bodyEl = ref<HTMLElement | null>(null);
@@ -30,9 +32,43 @@ onMounted(() => {
   seeEnd.observe(endEl.value);
 });
 onBeforeUnmount(() => seeEnd?.disconnect());
-// a legend row under the pointer shows only its buildings on the map; not on a touch screen, where a tap is the switch
+
+// A legend row under the pointer shows only its buildings on the map; not on a touch screen, where a tap is the switch.
+// Only when the pointer itself moved onto the row: a row that slides under a pointer standing still (a part of the
+// panel above it opens, "Wat als" comes with the 3D view, the list scrolls) shows nothing, and any such change of the
+// panel's layout takes the focus away. The browser does tell such a row the pointer "entered" it.
 const canHover = matchMedia('(hover: hover)').matches;
-const focusRow = (key: number | null) => { if (canHover) props.ctl.focusRow(key); };
+/** where the pointer was at its last move anywhere in the page, and the row asked for last */
+let lastAt: [number, number] | null = null;
+let asked: number | null = null;
+const onPointerMove = (e: PointerEvent) => { lastAt = [e.clientX, e.clientY]; };
+function rowMove(e: PointerEvent, key: number | null) {
+  // (this runs before the page's own listener below has noted this move)
+  const moved = !lastAt || lastAt[0] !== e.clientX || lastAt[1] !== e.clientY;
+  if (!canHover || e.pointerType === 'touch' || !moved || key === asked) return;
+  asked = key;
+  props.ctl.focusRow(key);
+}
+function rowLeave() {
+  if (asked === null) return;
+  asked = null;
+  props.ctl.focusRow(null);
+}
+let layout: ResizeObserver | null = null;
+let parts: MutationObserver | null = null;
+onMounted(() => {
+  const body = bodyEl.value;
+  if (!body) return;
+  addEventListener('pointermove', onPointerMove, { passive: true });
+  // every part of the list: one that grows, shrinks, comes or goes moves the legend's rows
+  layout = new ResizeObserver(rowLeave);
+  const watchParts = () => { layout!.disconnect(); for (const el of body.children) layout!.observe(el); };
+  watchParts();
+  parts = new MutationObserver(() => { rowLeave(); watchParts(); });
+  parts.observe(body, { childList: true });
+  body.addEventListener('scroll', rowLeave, { passive: true });
+});
+onBeforeUnmount(() => { removeEventListener('pointermove', onPointerMove); layout?.disconnect(); parts?.disconnect(); });
 const dialog = ref<'profile' | 'password' | null>(null);
 // The mapsets under "Kaartbundel": one with a short name is a tab, three to a row; one whose name does not fit a tab (a
 // candidate model, "Kandidaat funderingstype 2026.2") is in a select under them. A long name as a tab took most of a
@@ -48,8 +84,16 @@ const boxTitle = (l: UiState['layers'][number]) => (!l.stackable ? undefined
 const canStack = computed(() => props.ui.layers.filter((l) => l.stackable).length > 1);
 // the names and the boxes are two columns that share their rows, so a name on two lines keeps its box beside it
 const rows = computed(() => ({ gridRow: `1 / span ${Math.max(1, props.ui.layers.length)}` }));
-// on a phone the building's panel needs the room: the layer panel folds when a building opens
-watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640px)').matches) collapsed.value = true; });
+// on a phone the building's panel (a guest's login card) needs the room, and a place searched for wants to be seen: the
+// layer panel folds when a building opens and after a choice in the search
+watch(() => !!props.ui.info || !!props.ui.loginCard, (open) => { if (open && phone()) collapsed.value = true; });
+const onPicked = () => { if (phone()) collapsed.value = true; };
+// how to use the map, in the words of this device; a guest learns that the data per building comes with a login
+const touch = matchMedia('(pointer: coarse)').matches;
+const hint = computed(() => [
+  session.user ? `${touch ? 'Tik' : 'Klik'} op een pand voor de gegevens` : 'Log in om de gegevens per pand te zien',
+  touch ? 'draai en kantel de kaart met twee vingers.' : 'rechtermuisknop of Ctrl + slepen om te draaien.',
+].join(' · '));
 </script>
 
 <template>
@@ -71,7 +115,7 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6" /></svg>
       </button>
     </header>
-    <SearchBox :ctl="ctl" />
+    <SearchBox :ctl="ctl" @picked="onPicked" />
     <!-- folded, the body is out of reach of the keyboard and of a screen reader (inert), not only out of sight -->
     <div class="fold-wrap" :inert="collapsed || undefined">
     <div ref="bodyEl" class="body" :class="{ below: below && !collapsed }">
@@ -138,7 +182,7 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
           <!-- a row of the layer is a switch: off, its buildings are no longer coloured, so the rows left on stand out -->
           <component :is="r.key === null ? 'div' : 'button'" v-for="r in s.rows" :key="r.name" class="row" :class="{ empty: r.empty, off: r.off, focus: r.key !== null && ui.legend.focus === r.key }"
             v-bind="r.key === null ? {} : { type: 'button', 'aria-pressed': !r.off, title: r.off ? 'Weer tonen op de kaart' : 'Verbergen op de kaart' }"
-            @click="r.key !== null && ctl.toggleRow(r.key)" @mouseenter="r.key !== null && focusRow(r.key)" @mouseleave="focusRow(null)">
+            @click="r.key !== null && ctl.toggleRow(r.key)" @pointermove="rowMove($event, r.key)" @pointerleave="rowLeave">
             <span class="sw" :style="{ background: r.color }"></span><span class="name">{{ r.name }}</span><span class="count">{{ r.count }}</span>
             <span class="bar"><i :style="{ width: r.width + '%', background: r.color }"></i></span>
           </component>
@@ -155,7 +199,7 @@ watch(() => !!props.ui.info, (open) => { if (open && matchMedia('(max-width: 640
           <label class="switch">Bouwkundige eenheid<input type="checkbox" :checked="ui.clusters" @change="ctl.setClusters(($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
           <label v-if="ui.owner" class="switch">Filter op eigendom<input type="checkbox" :checked="ui.ownerOnly" @change="ctl.setOwnerOnly(($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
         </div>
-        <p class="hint">Klik op een pand voor de gegevens · rechtermuisknop of Ctrl + slepen om te draaien. Zonder 3D-panden is de kaart plat (2D) en lichter voor telefoon en oudere computers.</p>
+        <p class="hint">{{ hint }} Zonder 3D-panden is de kaart plat (2D) en lichter voor telefoon en oudere computers.</p>
       </section>
       <span ref="endEl" class="end" aria-hidden="true"></span>
     </div>
@@ -321,4 +365,15 @@ button.row.focus { background: var(--accent-soft); }
   .tabs button, .maps button, .more { min-height: 40px; }
   .switch { min-height: 40px; }
 }
+/* under a finger every target is 44 px at least (WCAG 2.5.5); a small one keeps its look and gets the room around it */
+@media (pointer: coarse) {
+  .layer, .tabs button, .maps button, .more, .about summary, .switch, button.row { min-height: 44px; }
+  button.row { align-content: center; }
+  .also { min-width: 44px; }
+  .area { display: flex; align-items: center; min-height: 44px; margin: -6px 0 2px; }
+  .all { position: relative; }
+  .all::before { content: ""; position: absolute; inset: -8px 0; }
+}
+/* a phone's map controls are wider under a finger: the panel keeps its gap to them */
+@media (max-width: 640px) and (pointer: coarse) { .panel { right: 62px; } }
 </style>

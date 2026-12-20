@@ -10,6 +10,8 @@
 //                                             503 (no model is asked)
 //       GET /api/map/statistics[/organizations|/areas]  "Gebiedscijfers": one organisation with a map of one made-up
 //                                             municipality, its districts and a neighbourhood, and made-up figures
+//       GET /api/geocoder/building-info/<id>  a building of the grid; or ELSEWHERE, a made-up building in another
+//                                             municipality, outside the public map's fence (GM0344)
 // Control (for the checks): POST /__now {now} sets the stub's clock (ms); POST /__refuse {all} refuses every token;
 //                           POST /__src {src} makes the tokens name these sources (null: none); GET /__log; POST /__reset.
 import http from 'node:http'
@@ -34,11 +36,14 @@ const LAYERSET = [
   { id: 'foundation-type-established', name: 'Funderingstype', order: 2, fields: [] },
 ]
 const MAPSETS = {
-  public: { id: 'voorbeeld-1', name: 'Voorbeeld publiek', slug: 'voorbeeld-publiek', public: true, consent: CONSENT },
+  // a public map is fenced to its municipality, as the live ones are
+  public: { id: 'voorbeeld-1', name: 'Voorbeeld publiek', slug: 'voorbeeld-publiek', public: true, consent: CONSENT, fence: ['GM0344'] },
   // the organisation's own map has a risk layer as well
   own: { id: 'eigen-1', name: 'Gemeente Voorbeeld', slug: 'eigen-kaart', public: false, consent: null, layerset: [...LAYERSET,
     { id: 'drystand-risk', name: 'Droogstand', order: 3, fields: [{ name: 'A', color: '42FF33' }, { name: 'B', color: 'D1FF33' }, { name: 'C', color: 'FFEC33' }, { name: 'D', color: 'FFAC33' }, { name: 'E', color: 'FF5533' }] }] },
 }
+/** a building in another municipality, 3 km east of the grid: outside the public map's fence, no data tiles there */
+const ELSEWHERE = { id: '0599100000000001', lon: CENTER[0] + 0.044, lat: CENTER[1] + 0.002 }
 const RECOVERY = ['table', 'pile_in_wall', 'pile_lowering', 'injection', 'unknown', null, null, null]
 const FOUNDATION = ['wood', 'concrete', 'no_pile']
 const RISK = ['a', 'b', 'c', 'd', 'e']
@@ -108,9 +113,9 @@ const expOf = (token) => { try { return JSON.parse(Buffer.from(token.split('.')[
 function mapset(m) {
   log.mapsetCalls++
   const { token, exp } = sign()
-  const { layerset, ...rest } = m
+  const { layerset, fence, ...rest } = m
   return { ...rest, metadata: { center: CENTER }, note: null, icon: null, order: 0, layerset: layerset ?? LAYERSET,
-    fence_municipality: null, fence_district: null, fence_neighborhood: null, tile_token: token, tile_token_expires: new Date(exp).toISOString() }
+    fence_municipality: fence ?? null, fence_district: null, fence_neighborhood: null, tile_token: token, tile_token_expires: new Date(exp).toISOString() }
 }
 const USER = { id: '11111111-1111-4111-8111-111111111111', email: 'test@example.test', name: 'Tessa Tester' }
 const ME = { id: USER.id, email: USER.email, given_name: 'Tessa', family_name: 'Tester', job_title: null, phone_number: null, organizations: [{ id: 'o1', name: 'Gemeente Voorbeeld', role: 'reader', account_holder: null }] }
@@ -185,6 +190,9 @@ http.createServer(async (req, res) => {
     if (p === '/api/user/me') return user ? send(res, 200, ME) : send(res, 401, { message: 'Unauthorized' })
     // ---- the building panel: made-up data, the same for every building (the address and place from the grid) ----
     let g = /^\/api\/geocoder\/building-info\/(?:NL\.IMBAG\.PAND\.)?(\d{16})$/i.exec(p)
+    if (g && g[1] === ELSEWHERE.id) return send(res, 200, { building_id: `NL.IMBAG.PAND.${ELSEWHERE.id}`, building_lon: ELSEWHERE.lon, building_lat: ELSEWHERE.lat,
+      street: 'Verweg', building_number: '1', postal_code: '3011AA', city: 'Anderstad', neighborhood_name: 'Elders', neighborhood_external_id: 'BU05990101',
+      district_name: 'Elders', district_external_id: 'WK059901', municipality_name: 'Anderstad', municipality_external_id: 'GM0599', state_name: 'Zuid-Holland', state_external_id: 'PV28' })
     if (g) {
       const b = BUILDINGS.find((x) => x.props.building_id.endsWith(g[1]))
       if (!b) return send(res, 404, { message: 'Not Found' })

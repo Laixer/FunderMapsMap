@@ -1,4 +1,4 @@
-// The building panel: nothing for a guest, everything the API gives for a user (made-up answers from the stand-in).
+// The building panel: a guest gets the login card, a user everything the API gives (made-up answers from the stand-in).
 //   node e2e/panel.mjs (map + stub running)
 import { MAP, accept, browser, done, login, ok, page, post, stubLog } from './lib.mjs'
 
@@ -7,13 +7,14 @@ const LINK = `/map/eigen-kaart/building/${PAND}`
 const b = await browser()
 await post('/__reset')
 
-// a guest with a building link on the public map: the map, no panel, and no call that needs a login
+// a guest with a building link on the public map: the map and the login card, no panel, and no call that needs a login
 {
   const p = await page(b)
   await p.goto(`${MAP}/map/voorbeeld-publiek/building/${PAND}?view=flat`)
   await accept(p, 15000)
   await p.waitForTimeout(4000)
-  ok((await p.locator('aside.info, aside.bp').count()) === 0 && (await p.locator('canvas').count()) > 0, 'a guest opening a building link gets the map, without a card or a panel')
+  ok((await p.locator('aside.info, aside.bp').count()) === 0 && (await p.locator('.login-card').count()) === 1 && (await p.locator('canvas').count()) > 0,
+    'a guest opening a building link gets the map and the card that says logging in shows the data, no building panel')
   ok(!(await stubLog()).api.some((c) => /\/api\/(product|report|incident)\//.test(c)), '…and no call that needs a login', (await stubLog()).api)
   await p.context().close()
 }

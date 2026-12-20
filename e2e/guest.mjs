@@ -1,6 +1,20 @@
 // A visitor who is not logged in: every view is a mapset's view, a guest sees public mapsets only, with their own
-// layers and legend, and nothing per building (no card, no panel).   node e2e/guest.mjs (map + stub running)
+// layers and legend, and no data per building: a building a guest chooses is marked, with a card that says logging in
+// shows its data and leads to the login page, back to this building.   node e2e/guest.mjs (map + stub running)
 import { MAP, accept, browser, done, ok, page, post, started } from './lib.mjs'
+
+const PAND = '0344100000000213'
+/** where a building's middle is on the screen (its shape on the 2D map) */
+const centre = (p, pand) => p.evaluate((pand) => {
+  const m = window.__ctl.map
+  const fs = m.querySourceFeatures('fm', { sourceLayer: 'buildings' }).filter((f) => String(f.properties.building_id).endsWith(pand))
+  if (!fs.length) return null
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity
+  for (const f of fs) for (const ring of f.geometry.coordinates) for (const [x, y] of ring) { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y) }
+  const pt = m.project([(w + e) / 2, (s + n) / 2])
+  return { x: pt.x, y: pt.y }
+}, pand)
+const marked = (p) => p.evaluate(() => JSON.stringify(window.__ctl.map.getFilter('fm-flat-selected')))
 
 const b = await browser()
 const p = await page(b)
@@ -36,9 +50,28 @@ const drawn = await p.evaluate(() => {
 })
 ok(drawn > 0, 'the made-up buildings are drawn in the layer\'s colours (2D)', drawn)
 
-await p.mouse.click(640, 410)
-await p.waitForTimeout(1500)
-ok((await p.locator('aside.info, aside.bp').count()) === 0, 'a guest\'s click on a building opens no card and no panel')
+ok((await p.locator('.settings .hint').innerText()).startsWith('Log in om de gegevens per pand te zien · rechtermuisknop'), 'the panel\'s hint tells a guest what logging in gives', await p.locator('.settings .hint').innerText())
+const c = await centre(p, PAND)
+await p.mouse.click(c.x, c.y)
+const card = p.locator('.login-card')
+await card.waitFor({ timeout: 8000 }).catch(() => {})
+ok((await card.count()) === 1 && (await p.locator('aside.info, aside.bp').count()) === 0 && (await card.innerText()).includes('Log in voor de gegevens van dit pand'),
+  'a guest\'s click on a building: a card that says logging in shows its data, no building panel', await card.innerText().catch(() => ''))
+ok((await marked(p)).includes(PAND) && new URL(p.url()).pathname === `/map/voorbeeld-publiek/building/NL.IMBAG.PAND.${PAND}`, '…the building is marked, and the address names it', { url: p.url() })
+await card.getByRole('button', { name: 'Sluiten' }).click()
+await p.waitForTimeout(400)
+ok((await card.count()) === 0 && (await marked(p)).includes(PAND), 'closing the card keeps the building marked')
+await p.mouse.click(c.x, c.y)
+await card.waitFor({ timeout: 8000 }).catch(() => {})
+ok((await card.count()) === 1, 'a click on it again: the card again')
+await p.mouse.click(1180, 760)
+await p.waitForTimeout(800)
+ok((await card.count()) === 0 && !(await marked(p)).includes(PAND), 'a click beside the buildings takes the card and the mark away')
+await p.mouse.click(c.x, c.y)
+await card.getByRole('button', { name: 'Inloggen' }).click()
+await p.waitForURL('**/login?**', { timeout: 10000 }).catch(() => {})
+const back = new URL(p.url()).searchParams.get('redirect') ?? ''
+ok(new URL(p.url()).pathname === '/login' && back.startsWith(`/map/voorbeeld-publiek/building/NL.IMBAG.PAND.${PAND}`), '"Inloggen" on the card: the login page, back to this building after', p.url())
 
 await p.goto(`${MAP}/`)
 await p.waitForTimeout(4000)

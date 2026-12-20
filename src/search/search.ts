@@ -1,21 +1,41 @@
 // Address search for the whole country: PDOK Locatieserver suggestions (near the view), then our public building
 // lookup turns the chosen address into its pand and a point. No login needed for either.
 import { API, PDOK } from '@/config';
+import type { AreaCodes } from '@/map/mapsets';
 
-export interface Suggestion { id: string; label: string; sub: string }
+/** `area`: the CBS codes of where it lies, so the list can tell a hit outside the open map's area; `outside`: it does */
+export interface Suggestion { id: string; label: string; sub: string; area?: AreaCodes; outside?: boolean }
 export interface Place { buildingId: string; lon: number; lat: number; label: string }
 
-interface PdokDoc { id: string; type: string; weergavenaam: string; nummeraanduiding_id?: string; centroide_ll?: string }
+interface PdokDoc {
+  id: string; type: string; weergavenaam: string; nummeraanduiding_id?: string; centroide_ll?: string;
+  gemeentecode?: string; wijkcode?: string; buurtcode?: string;
+}
 
 const TYPES = 'type:(woonplaats OR postcode OR adres)';
 const TYPE_LABEL: Record<string, string> = { adres: 'Adres', postcode: 'Postcode', woonplaats: 'Plaats' };
 
+/** what a suggestion needs: its name and kind, and the areas it lies in (gemeente, wijk, buurt) */
+const FIELDS = 'id,type,weergavenaam,gemeentecode,wijkcode,buurtcode';
+
 export async function suggest(query: string, near?: { lon: number; lat: number }, signal?: AbortSignal): Promise<Suggestion[]> {
   const where = near ? `&lat=${near.lat.toFixed(5)}&lon=${near.lon.toFixed(5)}` : '';
-  const res = await fetch(`${PDOK}/suggest?q=${encodeURIComponent(query)}&rows=8&fq=${encodeURIComponent(TYPES)}${where}`, { signal });
+  const res = await fetch(`${PDOK}/suggest?q=${encodeURIComponent(query)}&rows=8&fq=${encodeURIComponent(TYPES)}&fl=${FIELDS}${where}`, { signal });
   if (!res.ok) return [];
   const docs: PdokDoc[] = (await res.json()).response?.docs ?? [];
-  return docs.map((d) => ({ id: d.id, label: d.weergavenaam, sub: TYPE_LABEL[d.type] ?? d.type }));
+  // PDOK lists some addresses twice (one name, two ids): the list shows each name once
+  const seen = new Set<string>();
+  const out: Suggestion[] = [];
+  for (const d of docs) {
+    const key = `${d.type} ${d.weergavenaam}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      id: d.id, label: d.weergavenaam, sub: TYPE_LABEL[d.type] ?? d.type,
+      area: { municipality: d.gemeentecode ? `GM${d.gemeentecode}` : null, district: d.wijkcode ?? null, neighborhood: d.buurtcode ?? null },
+    });
+  }
+  return out;
 }
 
 /**
@@ -37,11 +57,12 @@ export function bagId(query: string): string | null {
 }
 
 /** such an id → the building to open; null when we do not know it */
-export async function resolveId(id: string, signal?: AbortSignal): Promise<{ lon: number; lat: number; zoom: number; buildingId: string; label: string } | null> {
+export async function resolveId(id: string, signal?: AbortSignal): Promise<{ lon: number; lat: number; zoom: number; buildingId: string; label: string; area: AreaCodes } | null> {
   const info = await buildingInfo(id, signal);
   if (!info?.building_id || typeof info.building_lon !== 'number' || typeof info.building_lat !== 'number') return null;
   const label = info.street ? `${info.street} ${info.building_number ?? ''}, ${info.city ?? ''}`.replace(/\s+,/, ',').trim() : info.building_id;
-  return { lon: info.building_lon, lat: info.building_lat, zoom: 17.4, buildingId: info.building_id.slice(-16), label };
+  const area = { municipality: info.municipality_external_id, district: info.district_external_id, neighborhood: info.neighborhood_external_id };
+  return { lon: info.building_lon, lat: info.building_lat, zoom: 17.4, buildingId: info.building_id.slice(-16), label, area };
 }
 
 /** a PDOK id → where to go; for an address also the pand to select */
@@ -68,6 +89,9 @@ export interface BuildingInfo {
   district_name?: string | null;
   municipality_name?: string | null;
   state_name?: string | null;
+  municipality_external_id?: string | null;
+  district_external_id?: string | null;
+  neighborhood_external_id?: string | null;
   building_lon?: number;
   building_lat?: number;
 }

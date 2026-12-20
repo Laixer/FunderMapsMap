@@ -104,7 +104,7 @@ dialog.glass::backdrop { background: var(--scrim); animation: fade var(--slow) e
 .icon:hover:not(:disabled) { background: var(--raise-2); color: var(--ink); }
 .icon:disabled { color: var(--muted); cursor: default; }
 /* a finger needs more room than a mouse pointer */
-@media (pointer: coarse) { .icon { width: 40px; height: 40px; } }
+@media (pointer: coarse) { .icon { width: 44px; height: 44px; } }
 .icon svg { width: 18px; height: 18px; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px;
@@ -173,5 +173,12 @@ dialog.glass::backdrop { background: var(--scrim); animation: fade var(--slow) e
 @media (max-width: 640px) {
   .maplibregl-ctrl-top-right .maplibregl-ctrl { margin: 8px 8px 0 0; }
   .maplibregl-ctrl-bottom-right { padding: 0 8px 8px; }
+}
+/* under a finger: the controls and the credits' button 44 px (WCAG 2.5.5) */
+@media (pointer: coarse) {
+  .maplibregl-ctrl-group button { width: 44px; height: 44px; }
+  .maplibregl-ctrl-attrib.maplibregl-compact { min-height: 40px; padding-right: 44px; }
+  .maplibregl-ctrl-attrib.maplibregl-compact-show { padding-right: 52px; line-height: 20px; }
+  .maplibregl-ctrl-attrib-button { width: 44px; height: 44px; border-radius: var(--radius-m); background-repeat: no-repeat; background-position: center; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { animation: none !important; transition: none !important; } }

@@ -1,5 +1,6 @@
 // The legend's rows are switches: one off hides its buildings, "Alles tonen" brings them back; another layer starts with
-// every row on.   node e2e/legend.mjs (map + stub running)
+// every row on. A row under a pointer that moved there shows only its buildings; one that slid under a still pointer
+// does not.   node e2e/legend.mjs (map + stub running)
 import { MAP, accept, browser, done, ok, page, post, started } from './lib.mjs'
 
 const b = await browser()
@@ -43,5 +44,42 @@ await p.getByRole('radio', { name: 'Hersteld', exact: true }).click()
 await p.waitForTimeout(1500)
 ok((await rows()).every((r) => !r.off), 'another layer and back: every row on again', await rows())
 ok(p.errors.length === 0, 'no script errors', p.errors)
+await p.context().close()
+
+// The pointer over a row shows only its buildings, but only when the pointer moved there: a row that slides under a
+// pointer standing still (turning 3D on puts "Wat als" above the legend) shows nothing. A window tall enough for the
+// whole panel: nothing scrolls.
+{
+  const q = await page(b, { viewport: { width: 1280, height: 1100 } })
+  await q.goto(`${MAP}/map/voorbeeld-publiek?view=flat&debug`)
+  await accept(q, 15000)
+  await started(q)
+  await q.waitForTimeout(2500)
+  const focus = () => q.evaluate(() => ({ row: window.__ctl.focusedRow, ui: window.__ctl.ui.legend.focus }))
+  const row = await q.locator('.legend-card button.row').nth(1).boundingBox()
+  await q.mouse.move(row.x + 40, row.y + row.height / 2, { steps: 4 })
+  await q.waitForTimeout(600)
+  ok((await focus()).row !== null, 'the pointer moved onto a row: only its buildings keep their colour', await focus())
+  // at rest just under the legend, over "Weergave"
+  const rest = await q.locator('aside.panel .settings').boundingBox()
+  const at = { x: rest.x + 40, y: rest.y + 6 }
+  await q.mouse.move(at.x, at.y, { steps: 4 })
+  await q.waitForTimeout(600)
+  ok((await focus()).row === null, '…off the rows: every colour back')
+  await q.evaluate(() => window.__ctl.setView(false))
+  await q.locator('aside.panel section.sim').waitFor({ timeout: 15000 }).catch(() => {})
+  await q.waitForTimeout(1500)
+  const under = await q.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('button.row'), at)
+  const f = await focus()
+  ok(under && f.row === null && f.ui === null, '3D on: "Wat als" comes above the legend and a row slides under the still pointer, which shows nothing', { under, f })
+  await q.mouse.move(at.x + 2, at.y + 1)
+  await q.waitForTimeout(600)
+  ok((await focus()).row !== null, '…until the pointer moves over it')
+  await q.evaluate(() => { document.querySelector('aside.panel .body').scrollTop += 60 })
+  await q.waitForTimeout(400)
+  ok((await focus()).row === null, 'the list scrolls under the pointer: the focus goes')
+  ok(q.errors.length === 0, 'no script errors', q.errors)
+  await q.context().close()
+}
 await b.close()
 done('legend')

@@ -108,6 +108,26 @@ export function fenceTest(fence: Fence | null): ((p: Props) => boolean) | null {
   return (p) => levels.some(({ prop, ids }) => p[prop] === undefined || ids.has(String(p[prop])));
 }
 
+/** the CBS codes of the areas a place lies in (GM0599, WK059901, BU05990110), as far as they are known */
+export type AreaCodes = Partial<Record<keyof Fence, string | null | undefined>>;
+
+/**
+ * Whether a place with these area codes lies inside the fence, by the same rule as fenceTest: true when one fenced level
+ * lists its area, false when every fenced level knows its area and lists none of them, null when its codes cannot tell
+ * (a postcode has no neighbourhood). No fence: inside.
+ */
+export function fenceHolds(fence: Fence | null, codes: AreaCodes): boolean | null {
+  if (!fence) return true;
+  let unknown = false;
+  for (const [level] of LEVELS) {
+    if (!fence[level].length) continue;
+    const code = codes[level];
+    if (!code) unknown = true;
+    else if (fence[level].includes(code)) return true;
+  }
+  return unknown ? null : false;
+}
+
 /** the same test as a MapLibre filter expression, for flat mode */
 export function fenceExpression(fence: Fence | null): unknown[] | null {
   if (!fence) return null;

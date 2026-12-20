@@ -1,10 +1,13 @@
 <script setup lang="ts">
 // Address search for the whole country (PDOK suggestions near the view; choosing one flies there and selects the pand).
+// A hit outside the open map's area is marked so, under the others: the map shows no data there. Chosen anyway, the
+// map offers the way back.
 import { ref } from 'vue';
 import type { MapController } from '@/map/controller';
 import { bagId, resolve, resolveId, suggest, type Suggestion } from '@/search/search';
 
 const props = defineProps<{ ctl: MapController }>();
+const emit = defineEmits<{ picked: [] }>();
 const query = ref('');
 const hits = ref<Suggestion[]>([]);
 const active = ref(-1);
@@ -29,26 +32,33 @@ function onInput() {
       const id = bagId(q);
       if (id) {
         const found = await resolveId(id, abort.signal);
-        hits.value = found ? [{ id: `bag:${id}`, label: found.label, sub: 'Pand' }] : [];
+        hits.value = found ? mark([{ id: `bag:${id}`, label: found.label, sub: 'Pand', area: found.area }]) : [];
         notFound.value = !found;
         active.value = found ? 0 : -1;
         open.value = true;
         return;
       }
       notFound.value = false;
-      hits.value = await suggest(q, props.ctl.centre, abort.signal);
+      hits.value = mark(await suggest(q, props.ctl.centre, abort.signal));
       active.value = hits.value.length ? 0 : -1;
       open.value = true;
     } catch { /* aborted by the next keystroke */ } finally { searching.value = false; }
   }, 160);
 }
 
+/** the hits outside the open map's area marked, and after the ones inside it (each group in PDOK's order) */
+function mark(list: Suggestion[]): Suggestion[] {
+  const all = list.map((h) => ({ ...h, outside: !!h.area && props.ctl.outsideArea(h.area) }));
+  return [...all.filter((h) => !h.outside), ...all.filter((h) => h.outside)];
+}
+
 async function choose(h: Suggestion) {
   query.value = h.label;
   open.value = false;
   (document.activeElement as HTMLElement | null)?.blur();
+  emit('picked');
   const target = h.id.startsWith('bag:') ? await resolveId(h.id.slice(4)) : await resolve(h.id);
-  if (target) props.ctl.goTo(target);
+  if (target) props.ctl.goTo(target, { away: h.outside });
 }
 
 function onKey(e: KeyboardEvent) {
@@ -77,8 +87,8 @@ const onFocus = () => { if (hits.value.length) open.value = true; };
       :aria-activedescendant="open && active >= 0 ? `hit-${active}` : ''"
       @input="onInput" @keydown="onKey" @blur="onBlur" @focus="onFocus">
     <ul v-if="open" id="search-results" class="results glass" role="listbox">
-      <li v-for="(h, i) in hits" :id="`hit-${i}`" :key="h.id" role="option" :aria-selected="i === active" @mousedown.prevent="choose(h)">
-        <b>{{ h.label }}</b><span>{{ h.sub }}</span>
+      <li v-for="(h, i) in hits" :id="`hit-${i}`" :key="h.id" role="option" :class="{ away: h.outside }" :aria-selected="i === active" @mousedown.prevent="choose(h)">
+        <b>{{ h.label }} <small v-if="h.outside">Buiten deze kaart</small></b><span>{{ h.sub }}</span>
       </li>
       <li v-if="!hits.length" class="empty" role="option" aria-disabled="true">{{ searching ? 'Zoeken…' : notFound ? 'Dit nummer kennen we niet' : 'Niets gevonden' }}</li>
     </ul>
@@ -108,6 +118,11 @@ const onFocus = () => { if (hits.value.length) open.value = true; };
 .results li b { font-size: 13.5px; font-weight: 500; }
 .results li span { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .results .empty { color: var(--muted); cursor: default; }
+/* outside the open map's area: quieter, with a line that says so */
+.results li.away b { color: var(--muted); }
+.results li.away small { display: block; font-size: 12px; font-weight: 500; }
+/* a finger's height per hit */
+@media (pointer: coarse) { .results li { min-height: 44px; align-items: center; } }
 .results .empty:hover { background: transparent; }
 /* on a phone: 16 px, or the browser zooms in on the field */
 @media (max-width: 640px) {

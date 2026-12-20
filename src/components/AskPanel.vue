@@ -252,6 +252,11 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3
 .send svg { width: 18px; height: 18px; }
 .send:hover:not(:disabled) { filter: brightness(1.08); }
 .send:disabled { opacity: 0.4; cursor: default; }
+/* under a finger: 44 px to hit */
+@media (pointer: coarse) {
+  .send { width: 44px; height: 44px; }
+  .examples button, .to-panel { min-height: 44px; }
+}
 .fine { margin: 0; padding: 2px 14px 10px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
