@@ -19,11 +19,11 @@ const Hint = defineAsyncComponent(() => import('@/components/Hint.vue'));
 const hintsLeft = HINTS.some((h) => !hintSeen(h.id));
 
 // What a first view does not need comes in files of its own, fetched when it is first shown: the building panel and
-// "Vraag de kaart" are a logged-in user's, "Wat als" belongs to the 3D view, the note for a user without mapsets is rare.
+// "Vraag de kaart" are a logged-in user's, the note for a user without mapsets is rare ("Wat als", of the 3D view, is
+// fetched by the layer panel).
 const loadBuildingPanel = () => import('@/panel/BuildingPanel.vue');
 const BuildingPanel = defineAsyncComponent(loadBuildingPanel);
 const AskPanel = defineAsyncComponent(() => import('@/components/AskPanel.vue'));
-const SimDock = defineAsyncComponent(() => import('@/components/SimDock.vue'));
 const NoMapsets = defineAsyncComponent(() => import('@/components/NoMapsets.vue'));
 
 const ui = reactive(initialUi());
@@ -76,9 +76,6 @@ watch(() => !!ctl.value && !!session.user, (user) => {
   <Transition name="bp">
     <BuildingPanel v-if="ui.info && session.user && !(ui.ask.open && ui.ask.front === 'ask')" :pand="ui.info.id.slice(-16)" :info="ui.info" :orbiting="ui.orbiting" :model="ui.mapset?.model || undefined" @close="ctl?.select(null)" @orbit="ctl?.toggleOrbit()" />
   </Transition>
-  <!-- "Wat als": for everyone in the 3D view, guests on a public map too (Yorick 2026-12-18). It draws from the data the
-       open map's tiles carry, inside its fence; a guest still gets no card or panel of a building. -->
-  <SimDock v-if="ctl && !ui.flat && !ui.noMapsets" :ui="ui" :ctl="ctl" :beside-panel="!!ui.info && !!session.user && !(ui.ask.open && ui.ask.front === 'ask')" />
   <!-- "Vraag de kaart": for a logged-in user, as the building panel is -->
   <AskPanel v-if="ctl && session.user && !ui.noMapsets" :ui="ui" :ctl="ctl" />
   <StatusPill v-if="!ui.noMapsets" :status="ui.status" />

@@ -20,7 +20,7 @@ export interface Link {
   sim: LinkSim | null;
 }
 
-/** the slider of each mode (the same ranges as SimDock's) */
+/** the slider of each mode (SimCard's sliders run over these) */
 export const SIM_SLIDER: Record<LinkSim['mode'], { key: SimKey; min: number; max: number; step: number }> = {
   under: { key: 'water', min: -100, max: 50, step: 5 },
   sink: { key: 'year', min: NOW_YEAR, max: LAST_YEAR, step: 1 },

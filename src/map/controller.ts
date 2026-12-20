@@ -97,12 +97,11 @@ export interface UiState {
    * how many of the buildings counted pass ("312 van 4.210 panden"; empty without a filter or without buildings).
    */
   filter: { conditions: Condition[]; match: Match; chips: string[]; summary: string };
-  /** "Vraag de kaart" (map/ask.ts): the card open or not, the conversation, an answer on its way, what went wrong */
   /**
-   * "Vraag de kaart". `front`: the chat and the building panel share the right side; the one opened last is shown.
-   * `docked`: the chat stands on the right now ("Wat als" moves aside for it).
+   * "Vraag de kaart" (map/ask.ts): the card open or not, the conversation, an answer on its way, what went wrong.
+   * `front`: the chat and the building panel share the right side; the one opened last is shown.
    */
-  ask: { open: boolean; messages: AskMessage[]; busy: boolean; error: string; front: 'ask' | 'panel'; docked: boolean };
+  ask: { open: boolean; messages: AskMessage[]; busy: boolean; error: string; front: 'ask' | 'panel' };
   /** "Tijdlijn" (map/history.ts): the buildings coloured by an earlier month's classes */
   history: HistoryUi;
   /** `valueNone`: the building has no class in the active layer (not in it, outside the area, no data) */
@@ -125,7 +124,7 @@ export function initialUi(): UiState {
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
     status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(),
     filter: { conditions: [], match: 'all', chips: [], summary: '' },
-    ask: { open: false, messages: [], busy: false, error: '', front: 'ask', docked: false },
+    ask: { open: false, messages: [], busy: false, error: '', front: 'ask' },
     history: initialHistory(),
     tooltip: null, info: null,
   };

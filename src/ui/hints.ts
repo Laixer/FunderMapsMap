@@ -12,8 +12,11 @@ export interface HintDef {
   text: string;
   /** on a phone, when it has to say where to look (the hint is a strip along the bottom there) */
   phone?: string;
-  /** where the hint stands beside the element on a computer */
-  side: 'above' | 'below';
+  /**
+   * where the hint stands beside the element on a computer; 'right': right of the panel the element is in, over the map
+   * (below the element when the window has no room there)
+   */
+  side: 'above' | 'below' | 'right';
   /** the feature was used another way than a click on its element (a key, a link): the hint is done */
   used?: (ui: UiState) => boolean;
 }
@@ -21,7 +24,7 @@ export interface HintDef {
 /** in the order they are offered */
 export const HINTS: HintDef[] = [
   { id: 'ask', title: 'Vraag de kaart', side: 'below', text: 'Typ in gewone taal wat je wilt zien of tellen; de kaart filtert en telt zelf.', phone: 'Tik rechtsboven op het tekstballonnetje en typ in gewone taal wat je wilt zien.', used: (ui) => ui.ask.open },
-  { id: 'sim', title: 'Wat als', side: 'above', text: 'Kies hier en zie wat zakkend grondwater, bodemdaling of een hoosbui met de panden doet.', used: (ui) => ui.sim.mode !== 'off' },
+  { id: 'sim', title: 'Wat als', side: 'right', text: 'Kies hier en zie wat zakkend grondwater, bodemdaling of een hoosbui met de panden doet.', phone: 'Kies in het paneel onder “Wat als” en zie wat zakkend grondwater, bodemdaling of een hoosbui met de panden doet.', used: (ui) => ui.sim.mode !== 'off' },
 ];
 
 const KEY = 'fm-hint-';

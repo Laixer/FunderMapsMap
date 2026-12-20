@@ -15,7 +15,7 @@ const GAP = 4000;
 
 const hint = shallowRef<HintDef | null>(null);
 const box = ref<HTMLElement>();
-type Place = { side: 'above' | 'below' | 'phone'; arrow: number; style: Record<string, string> };
+type Place = { side: 'above' | 'below' | 'right' | 'phone'; arrow: number; style: Record<string, string> };
 const place = shallowRef<Place>({ side: 'below', arrow: 0, style: {} });
 const phoneQuery = matchMedia('(max-width: 640px)');
 const phone = ref(phoneQuery.matches);
@@ -23,13 +23,26 @@ const phone = ref(phoneQuery.matches);
 let loaded = 0;
 let calm = 0;
 
-/** the hint's element on screen: the first marked one with a size (the other may be its twin for a phone) */
+/** the hint's element on screen: the first marked one in sight (the other may be its twin for a phone) */
 function anchorOf(id: string): HTMLElement | null {
-  for (const el of document.querySelectorAll<HTMLElement>(`[data-hint="${id}"]`)) {
-    const r = el.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth) return el;
-  }
+  for (const el of document.querySelectorAll<HTMLElement>(`[data-hint="${id}"]`)) if (inSight(el)) return el;
   return null;
+}
+
+/** an element with a size whose middle is in the window and not scrolled or folded out of a panel it is in */
+function inSight(el: HTMLElement): boolean {
+  const r = el.getBoundingClientRect();
+  if (!(r.width > 0 && r.height > 0) || getComputedStyle(el).visibility === 'hidden') return false;
+  const x = r.left + r.width / 2;
+  const y = r.top + r.height / 2;
+  if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const s = getComputedStyle(p);
+    if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+    const c = p.getBoundingClientRect();
+    if (x < c.left || x > c.right || y < c.top || y > c.bottom) return false;
+  }
+  return true;
 }
 
 /** too early, or something else has the room */
@@ -61,6 +74,13 @@ function position() {
   if (phone.value) {
     // a strip along the bottom; over the element when that is at the bottom itself
     next = { side: 'phone', arrow: 0, style: { bottom: `calc(${r.top > innerHeight / 2 ? Math.round(innerHeight - r.top + 8) : 8}px + env(safe-area-inset-bottom))` } };
+  } else if (h.side === 'right' && fitsRight(el, box.value.offsetWidth)) {
+    // beside the panel the element is in, over the map, the arrow level with the element
+    const outer = (el.closest('.glass') ?? el).getBoundingClientRect();
+    const hh = box.value.offsetHeight;
+    const cy = r.top + r.height / 2;
+    const top = Math.round(Math.min(Math.max(cy - hh / 2, 12), innerHeight - hh - 12));
+    next = { side: 'right', arrow: Math.round(Math.min(Math.max(cy - top, 16), hh - 16)), style: { left: `${Math.round(outer.right + 12)}px`, top: `${top}px` } };
   } else {
     const w = box.value.offsetWidth;
     const cx = r.left + r.width / 2;
@@ -70,10 +90,15 @@ function position() {
     if (left < 12) left = r.left;
     left = Math.round(Math.min(Math.max(left, 12), innerWidth - w - 12));
     const arrow = Math.round(Math.min(Math.max(cx - left, 20), w - 20));
-    next = { side: h.side, arrow, style: h.side === 'below' ? { left: `${left}px`, top: `${Math.round(r.bottom + 12)}px` } : { left: `${left}px`, bottom: `${Math.round(innerHeight - r.top + 12)}px` } };
+    // a hint for the right side without the room there (a narrow window) stands below its element
+    const side = h.side === 'above' ? 'above' : 'below';
+    next = { side, arrow, style: side === 'below' ? { left: `${left}px`, top: `${Math.round(r.bottom + 12)}px` } : { left: `${left}px`, bottom: `${Math.round(innerHeight - r.top + 12)}px` } };
   }
   if (JSON.stringify(next) !== JSON.stringify(place.value)) place.value = next;
 }
+
+/** room for the hint to the right of the panel its element is in */
+const fitsRight = (el: HTMLElement, w: number) => (el.closest('.glass') ?? el).getBoundingClientRect().right + 12 + w <= innerWidth - 12;
 
 function retire(h: HintDef) {
   retireHint(h.id);
@@ -88,7 +113,7 @@ function dismiss() {
   const had = !!box.value?.contains(document.activeElement);
   const el = anchorOf(h.id);
   retire(h);
-  if (had && el) (el.matches('button, a, [tabindex]') ? el : el.querySelector<HTMLElement>('[aria-selected="true"], button, a, [tabindex]'))?.focus();
+  if (had && el) (el.matches('button, a, [tabindex]') ? el : el.querySelector<HTMLElement>('[aria-selected="true"], [aria-checked="true"], button, a, [tabindex]'))?.focus();
 }
 
 function onKey(e: KeyboardEvent) {
@@ -108,14 +133,17 @@ const onPhone = () => { phone.value = phoneQuery.matches; update(); };
 
 // used another way (its key, a mode chosen): done
 watch(() => HINTS.map((h) => !!h.used?.(props.ui)), (used) => used.forEach((u, i) => { if (u && !hintSeen(HINTS[i].id)) retire(HINTS[i]); }), { immediate: true });
-// at once when what decides it changes (the map settling, the building panel, the chat, the view); a timer for the rest
-// (a dialog closing, an element moving)
-watch(() => [props.ui.status.busy, props.ui.ask.open, props.ui.info, session.user, props.ui.flat, props.ui.ask.docked], update, { flush: 'post' });
+// at once when what decides it changes (the map settling, the building panel, the chat, the view) and when a panel
+// scrolls (the element in it moves); a timer for the rest (a dialog closing, an element moving)
+watch(() => [props.ui.status.busy, props.ui.ask.open, props.ui.info, session.user, props.ui.flat], update, { flush: 'post' });
 let timer = 0;
+let frame = 0;
+const onScroll = () => { if (hint.value && !frame) frame = requestAnimationFrame(() => { frame = 0; update(); }); };
 function stop() { window.clearInterval(timer); timer = 0; }
 onMounted(() => {
   timer = window.setInterval(update, 500);
   addEventListener('resize', update);
+  document.addEventListener('scroll', onScroll, { capture: true, passive: true });
   document.addEventListener('keydown', onKey);
   document.addEventListener('click', onClick, true);
   phoneQuery.addEventListener('change', onPhone);
@@ -123,7 +151,9 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   stop();
+  cancelAnimationFrame(frame);
   removeEventListener('resize', update);
+  document.removeEventListener('scroll', onScroll, { capture: true });
   document.removeEventListener('keydown', onKey);
   document.removeEventListener('click', onClick, true);
   phoneQuery.removeEventListener('change', onPhone);
@@ -134,7 +164,7 @@ onBeforeUnmount(() => {
   <div role="status">
     <Transition name="hint">
       <div v-if="hint" ref="box" :key="hint.id" class="hint-card glass" :class="place.side" :data-for="hint.id" :style="place.style">
-        <span v-if="place.side !== 'phone'" class="arrow" aria-hidden="true" :style="{ left: `${place.arrow}px` }"></span>
+        <span v-if="place.side !== 'phone'" class="arrow" aria-hidden="true" :style="place.side === 'right' ? { top: `${place.arrow}px` } : { left: `${place.arrow}px` }"></span>
         <p class="cap"><span class="new">Nieuw</span>{{ hint.title }}</p>
         <p class="line">{{ (phone && hint.phone) || hint.text }}</p>
         <button type="button" class="ok" @click="dismiss">Begrepen</button>
@@ -156,6 +186,7 @@ onBeforeUnmount(() => {
 .arrow { position: absolute; width: 12px; height: 12px; margin-left: -6px; background: var(--surface-strong); border: 1px solid var(--accent-line); transform: rotate(45deg); }
 .below .arrow { top: -7px; border-right: 0; border-bottom: 0; border-top-left-radius: 3px; }
 .above .arrow { bottom: -7px; border-left: 0; border-top: 0; border-bottom-right-radius: 3px; }
+.right .arrow { left: -7px; margin: -6px 0 0; border-top: 0; border-right: 0; border-bottom-left-radius: 3px; }
 .cap { grid-area: cap; display: flex; align-items: center; gap: 7px; color: var(--accent-text); }
 .new { padding: 1px 6px; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-size: 10px; letter-spacing: 0.05em; }
 .close { grid-area: close; width: 28px; height: 28px; border-radius: 8px; }
@@ -180,5 +211,6 @@ onBeforeUnmount(() => {
 .hint-enter-from, .hint-leave-to { opacity: 0; }
 .below.hint-enter-from { transform: translateY(-6px); }
 .above.hint-enter-from, .phone.hint-enter-from { transform: translateY(6px); }
+.right.hint-enter-from { transform: translateX(-6px); }
 @media (prefers-reduced-motion: reduce) { .hint-enter-active, .hint-leave-active { transition: none; } }
 </style>
