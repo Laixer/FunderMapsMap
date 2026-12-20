@@ -1,15 +1,15 @@
 <script setup lang="ts">
 // "Statistieken" of a building's neighbourhood, the six charts of the current map app: subsidence over time with its
 // trend, foundation types, buildings per decade, foundation risk, and incidents and rapportages per year (of the
-// neighbourhood, or of the municipality when the neighbourhood has none). Chart.js loads with this dialog.
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { Chart, ChartConfiguration } from 'chart.js';
+// neighbourhood, or of the municipality when the neighbourhood has none). Drawn by our own StatChart (was Chart.js).
+import { onMounted, ref } from 'vue';
+import StatChart from './StatChart.vue';
+import { trendLine, type ChartSpec } from './charts';
 import type { Statistics, Subsidence } from './data';
 
 const props = defineProps<{ statistics: Statistics; subsidence: Subsidence[] }>();
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement>();
-const charts: Chart[] = [];
 
 const P = { blue: '#17a4ea', green: '#28cc8b', yellow: '#ffcc69', orange: '#ea5d17', red: '#ed1c24', grey: '#7f8fa4', navy: '#191e3c' };
 const SOFT = { blue: '#d1edfb', green: '#afecd4' };
@@ -26,7 +26,7 @@ const RISK_COLORS: Record<string, string> = { a: P.green, b: SOFT.green, c: P.ye
 
 // the dark look: the measurements and the lines between pie slices in colours that show on a dark dialog
 const dark = document.documentElement.dataset.theme === 'dark';
-interface Section { id: string; title: string; height: number; config: ChartConfiguration }
+interface Section { id: string; title: string; height: number; chart: ChartSpec }
 const sections: Section[] = [];
 const s = props.statistics;
 const pct = (v: number) => `${new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 1 }).format(v)}%`;
@@ -34,25 +34,11 @@ const pct = (v: number) => `${new Intl.NumberFormat('nl-NL', { maximumFractionDi
 // 1. subsidence over time, with a straight trend line
 const points = props.subsidence.map((p) => ({ x: Date.parse(p.mark_at), y: Number(p.velocity) })).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)).sort((a, b) => a.x - b.x);
 if (points.length) {
-  const n = points.length, mx = points.reduce((t, p) => t + p.x, 0) / n, my = points.reduce((t, p) => t + p.y, 0) / n;
-  const den = points.reduce((t, p) => t + (p.x - mx) ** 2, 0);
-  const slope = den ? points.reduce((t, p) => t + (p.x - mx) * (p.y - my), 0) / den : 0;
-  const trend = [points[0], points[n - 1]].map((p) => ({ x: p.x, y: my + slope * (p.x - mx) }));
   const month = (v: number) => new Date(v).toLocaleDateString('nl-NL', { month: 'short', year: 'numeric' });
-  sections.push({
-    id: 'subsidence', title: 'Pandzakking (mm)', height: 320,
-    config: {
-      type: 'scatter',
-      data: { datasets: [
-        { label: 'Meting', data: points, backgroundColor: dark ? '#B8C0CB' : P.navy, pointRadius: 2 },
-        { label: 'Trend', data: trend, type: 'line', borderColor: P.blue, borderWidth: 2, pointRadius: 0 },
-      ] },
-      options: {
-        scales: { x: { type: 'linear', ticks: { callback: (v) => month(Number(v)), maxTicksLimit: 6 } }, y: { title: { display: true, text: 'mm' } } },
-        plugins: { tooltip: { callbacks: { label: (c) => `${new Date((c.raw as { x: number }).x).toLocaleDateString('nl-NL')}: ${(c.raw as { y: number }).y} mm` } } },
-      },
-    } as ChartConfiguration,
-  });
+  sections.push({ id: 'subsidence', title: 'Pandzakking (mm)', height: 320, chart: {
+    kind: 'scatter', points, trend: trendLine(points), pointColor: dark ? '#B8C0CB' : P.navy, trendColor: P.blue, xLabel: month, yTitle: 'mm',
+    tip: (p) => `${new Date(p.x).toLocaleDateString('nl-NL')}: ${p.y} mm`,
+  } });
 }
 
 // 2. foundation types in the neighbourhood, in the five families
@@ -60,24 +46,21 @@ const types = s.foundation_type_distribution ?? [];
 if (types.length) {
   const named = new Set(TYPE_GROUPS.flatMap((g) => g.types ?? []));
   const groups = TYPE_GROUPS.map((g) => ({ ...g, value: types.filter((t) => (g.types ? g.types.includes(t.foundation_type) : !named.has(t.foundation_type))).reduce((t, x) => t + Number(x.percentage), 0) })).filter((g) => g.value > 0);
-  sections.push({ id: 'types', title: 'Verhouding funderingstype in de buurt', height: 320, config: {
-    type: 'pie', data: { labels: groups.map((g) => g.name), datasets: [{ data: groups.map((g) => g.value), backgroundColor: groups.map((g) => g.color) }] },
-    options: { plugins: { tooltip: { callbacks: { label: (c) => `${c.label}: ${pct(Number(c.raw))}` } } } },
+  sections.push({ id: 'types', title: 'Verhouding funderingstype in de buurt', height: 320, chart: {
+    kind: 'pie', slices: groups.map((g) => ({ label: g.name, value: g.value, color: g.color })), tip: (x) => `${x.label}: ${pct(x.value)}`,
   } });
 }
 
 // 3. buildings per decade
 const decades = s.construction_year_distribution ?? [];
-if (decades.length) sections.push({ id: 'decades', title: 'Aantal panden per bouwdecennium in de buurt', height: 320, config: {
-  type: 'bar', data: { labels: decades.map((d) => `${d.year_from}-${d.year_from + 9}`), datasets: [{ label: 'Panden', data: decades.map((d) => d.count), backgroundColor: SOFT.blue, borderColor: P.blue, borderWidth: 1 }] },
-  options: { scales: { y: { ticks: { precision: 0 } } }, plugins: { legend: { display: false } } },
+if (decades.length) sections.push({ id: 'decades', title: 'Aantal panden per bouwdecennium in de buurt', height: 320, chart: {
+  kind: 'bar', horizontal: false, name: 'Panden', bars: decades.map((d) => ({ label: `${d.year_from}-${d.year_from + 9}`, value: Number(d.count) })), fill: SOFT.blue, stroke: P.blue,
 } });
 
 // 4. foundation risk
 const risks = (s.foundation_risk_distribution ?? []).filter((r) => RISK_LABELS[r.foundation_risk]).sort((a, b) => a.foundation_risk.localeCompare(b.foundation_risk));
-if (risks.some((r) => Number(r.percentage) > 0)) sections.push({ id: 'risk', title: 'Verhouding funderingsrisico in de buurt', height: 320, config: {
-  type: 'pie', data: { labels: risks.map((r) => RISK_LABELS[r.foundation_risk]), datasets: [{ data: risks.map((r) => Number(r.percentage)), backgroundColor: risks.map((r) => RISK_COLORS[r.foundation_risk]) }] },
-  options: { plugins: { tooltip: { callbacks: { label: (c) => `${c.label}: ${pct(Number(c.raw))}` } } } },
+if (risks.some((r) => Number(r.percentage) > 0)) sections.push({ id: 'risk', title: 'Verhouding funderingsrisico in de buurt', height: 320, chart: {
+  kind: 'pie', slices: risks.map((r) => ({ label: RISK_LABELS[r.foundation_risk], value: Number(r.percentage), color: RISK_COLORS[r.foundation_risk] })), tip: (x) => `${x.label}: ${pct(x.value)}`,
 } });
 
 // 5 and 6. per year: the neighbourhood's, else the municipality's
@@ -85,34 +68,14 @@ function perYear(id: string, what: string, own: { year: number; count: number }[
   const list = own?.length ? own : municipality ?? [];
   if (!list.length) return;
   const sorted = [...list].sort((a, b) => a.year - b.year);
-  sections.push({ id, title: `Aantal ${what} per jaar in de ${own?.length ? 'buurt' : 'gemeente'}`, height: Math.max(320, sorted.length * 22), config: {
-    type: 'bar', data: { labels: sorted.map((y) => String(y.year)), datasets: [{ label: what, data: sorted.map((y) => y.count), backgroundColor: soft, borderColor: color, borderWidth: 1 }] },
-    options: { indexAxis: 'y', scales: { x: { ticks: { precision: 0 } } }, plugins: { legend: { display: false } } },
+  sections.push({ id, title: `Aantal ${what} per jaar in de ${own?.length ? 'buurt' : 'gemeente'}`, height: Math.max(320, sorted.length * 22), chart: {
+    kind: 'bar', horizontal: true, name: what, bars: sorted.map((y) => ({ label: String(y.year), value: Number(y.count) })), fill: soft, stroke: color,
   } });
 }
 perYear('incidents', 'incidenten', s.total_incident_count, s.municipality_incident_count, P.orange, '#fbd6c2');
 perYear('reports', 'onderzoeken', s.total_report_count, s.municipality_report_count, P.green, SOFT.green);
 
-onMounted(async () => {
-  dialog.value?.showModal();
-  if (!sections.length) return;
-  const { Chart, registerables } = await import('chart.js');
-  Chart.register(...registerables);
-  const token = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
-  Chart.defaults.color = token('--ink-2', '#4A525E');
-  Chart.defaults.borderColor = token('--line', 'rgba(20, 24, 31, 0.1)');
-  Chart.defaults.elements.arc.borderColor = token('--solid', '#FFFFFF');
-  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
-  Chart.defaults.animation = false;
-  Chart.defaults.maintainAspectRatio = false;
-  Chart.defaults.plugins.legend.position = 'bottom';
-  await nextTick();
-  for (const sec of sections) {
-    const canvas = dialog.value?.querySelector<HTMLCanvasElement>(`canvas[data-chart="${sec.id}"]`);
-    if (canvas) charts.push(new Chart(canvas, sec.config));
-  }
-});
-onBeforeUnmount(() => charts.forEach((c) => c.destroy()));
+onMounted(() => dialog.value?.showModal());
 </script>
 
 <template>
@@ -122,7 +85,7 @@ onBeforeUnmount(() => charts.forEach((c) => c.destroy()));
       <p v-if="!sections.length" class="muted">Er zijn geen statistieken beschikbaar voor dit pand.</p>
       <section v-for="sec in sections" :key="sec.id">
         <h3>{{ sec.title }}</h3>
-        <div class="chart" :style="{ height: `${sec.height}px` }"><canvas :data-chart="sec.id" role="img" :aria-label="sec.title"></canvas></div>
+        <div class="chart" :style="{ height: `${sec.height}px` }"><StatChart :id="sec.id" :chart="sec.chart" :label="sec.title" /></div>
       </section>
     </div>
   </dialog>
