@@ -8,6 +8,7 @@ import {
   resetPassword, safeRedirect, signOut, ssoErrorMessage, ssoLookup, ssoStartUrl, AuthError, RESET_LINK_EXPIRED,
   SessionExpiredError, SSO_REQUIRED, type Passkey, type SessionUser, type SsoOption,
 } from '@/api/auth';
+import { CONTACT_EMAIL, PUBLIC_MAPS } from '@/config';
 
 const props = defineProps<{ page: 'login' | 'forgot-password' | 'reset-password' | 'account' }>();
 const query = new URLSearchParams(location.search);
@@ -39,6 +40,8 @@ const done = ref(false);
 const busy = ref(false);
 const passkeyBusy = ref(false);
 const canPasskey = passkeysSupported();
+// the same request for access as on fundermaps.com/demo
+const accessMail = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Toegang FunderMaps')}`;
 const title = computed(() => ({ login: 'Inloggen', 'forgot-password': 'Wachtwoord vergeten', 'reset-password': 'Nieuw wachtwoord', account: 'Account' })[props.page]);
 
 // ---- login ----
@@ -347,6 +350,10 @@ onMounted(async () => {
           <a class="link" :href="withRedirect('/forgot-password')">Wachtwoord vergeten?</a>
           <button v-if="!sso && !asked" class="link text" type="button" @click="onAskSso">Inloggen via je organisatie (SSO)</button>
         </div>
+        <div class="help">
+          <p>Nog geen account? Vraag toegang aan via je organisatie of mail <a :href="accessMail">{{ CONTACT_EMAIL }}</a>.</p>
+          <p>Zonder account bekijk je de openbare kaart van <template v-for="(m, i) in PUBLIC_MAPS" :key="m.slug">{{ i === 0 ? '' : i === PUBLIC_MAPS.length - 1 ? ' of ' : ', ' }}<a :href="`/map/${m.slug}`">{{ m.name }}</a></template>.</p>
+        </div>
       </form>
 
       <form v-else-if="page === 'forgot-password'" @submit.prevent="onForgot">
@@ -359,6 +366,11 @@ onMounted(async () => {
           <button class="btn primary" type="submit" :disabled="busy">{{ busy ? 'Bezig…' : 'Stuur resetlink' }}</button>
         </template>
         <a class="link" :href="withRedirect('/login')">Terug naar inloggen</a>
+        <!-- fixed words, before and after the request: they never depend on the address that was filled in -->
+        <div class="help">
+          <p>Geen mail binnen een paar minuten? Kijk in de spamfolder. Is dit adres niet bij ons bekend, dan sturen we geen mail.</p>
+          <p>Nog geen account? Vraag toegang aan via je organisatie of mail <a :href="accessMail">{{ CONTACT_EMAIL }}</a>.</p>
+        </div>
       </form>
 
       <form v-else-if="page === 'reset-password'" @submit.prevent="onReset">
@@ -406,7 +418,7 @@ onMounted(async () => {
 /* The login pages in light mode: the FunderMaps green one shade darker than on the map (Yorick 2026-12-18), for the
    button (white on it 5.96:1) and the links (7.82:1). Dark mode keeps the map's green. */
 :root:not([data-theme="dark"]) .auth { --accent: #09724D; --accent-text: #065E41; }
-.auth { position: absolute; inset: 0; overflow: auto; display: grid; place-content: center; justify-items: center; gap: 20px; padding: 24px 16px; background: var(--page); }
+.auth { position: absolute; inset: 0; overflow: auto; display: grid; place-content: safe center; justify-items: center; gap: 20px; padding: 24px 16px; background: var(--page); }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 680; letter-spacing: -0.015em; color: var(--ink); text-decoration: none; border-radius: 8px; }
 .mark { width: 36px; height: 36px; display: grid; place-items: center; }
 .mark img { width: 27px; height: 31px; display: block; }
@@ -425,6 +437,8 @@ label { display: grid; gap: 6px; font-size: 13px; font-weight: 550; color: var(-
 .text { font-size: 13.5px; }
 .alert a { color: var(--accent-text); }
 .links { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 20px; }
+.help { display: grid; gap: 6px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.help a { color: var(--accent-text); }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 /* the organisation's login, under the e-mail address once the API has answered */
 .field { position: relative; display: block; }
