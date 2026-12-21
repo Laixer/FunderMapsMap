@@ -47,8 +47,8 @@ ok(p.errors.length === 0, 'no script errors', p.errors)
 await p.context().close()
 
 // The pointer over a row shows only its buildings, but only when the pointer moved there: a row that slides under a
-// pointer standing still (turning 3D on puts "Wat als" above the legend) shows nothing. A window tall enough for the
-// whole panel: nothing scrolls.
+// pointer standing still (a filter comes over the layers and pushes their classes down) shows nothing. A window tall
+// enough for the whole panel: nothing scrolls.
 {
   const q = await page(b, { viewport: { width: 1280, height: 1100 } })
   await q.goto(`${MAP}/map/voorbeeld-publiek?view=flat&debug`)
@@ -60,18 +60,19 @@ await p.context().close()
   await q.mouse.move(row.x + 40, row.y + row.height / 2, { steps: 4 })
   await q.waitForTimeout(600)
   ok((await focus()).row !== null, 'the pointer moved onto a row: only its buildings keep their colour', await focus())
-  // at rest just under the legend, over "Weergave"
-  const rest = await q.locator('aside.panel .settings').boundingBox()
-  const at = { x: rest.x + 40, y: rest.y + 6 }
+  // at rest just under the classes, beside the layer list
+  const last = await q.locator('.legend-card .classes').last().boundingBox()
+  const at = { x: last.x + 60, y: last.y + last.height + 14 }
   await q.mouse.move(at.x, at.y, { steps: 4 })
   await q.waitForTimeout(600)
-  ok((await focus()).row === null, '…off the rows: every colour back')
-  await q.evaluate(() => window.__ctl.setView(false))
-  await q.locator('aside.panel section.sim').waitFor({ timeout: 15000 }).catch(() => {})
+  ok((await focus()).row === null && !(await q.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.row'), at)), '…off the rows: every colour back')
+  // a filter: its chips come over the layers, and a class slides under the still pointer
+  await q.evaluate(() => window.__ctl.setFilter([{ field: 'construction_year', op: 'gte', value: 1900 }]))
+  await q.locator('.legend-card .chip').first().waitFor({ timeout: 10000 }).catch(() => {})
   await q.waitForTimeout(1500)
   const under = await q.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('button.row'), at)
   const f = await focus()
-  ok(under && f.row === null && f.ui === null, '3D on: "Wat als" comes above the legend and a row slides under the still pointer, which shows nothing', { under, f })
+  ok(under && f.row === null && f.ui === null, 'a filter set: its chips push the classes down, a class slides under the still pointer, which shows nothing', { under, f })
   await q.mouse.move(at.x + 2, at.y + 1)
   await q.waitForTimeout(600)
   ok((await focus()).row !== null, '…until the pointer moves over it')

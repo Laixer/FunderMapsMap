@@ -49,6 +49,7 @@ export interface LegendRowView {
   key: number | null;
   off: boolean;
 }
+export interface LegendSectionView { title: string; rows: LegendRowView[]; /** the id of the layer of the list it is shown under */ layer: string }
 export interface UiState {
   mode: Mode;
   palette: PaletteName;
@@ -85,7 +86,13 @@ export interface UiState {
   notice: string;
   /** a logged-in user whose organisation has no map: nothing to show but that, and the way out */
   noMapsets: boolean;
-  legend: { title: string; total: string; note: string; sections: { title: string; rows: LegendRowView[] }[]; message: string; anyOff: boolean; /** the row under the pointer, by its key */ focus: number | null };
+  /**
+   * The classes of what is on, with their counts. Each section is shown under a layer of the list (`layer`, its id): the
+   * layer whose own legend it is, when that layer is in the list, else the chosen one. So the classes of a combined
+   * layer stand under its parts, and no name is in the panel twice. The closing rows ("Niet in deze laag", "Buiten het
+   * filter") are a section with a blank title, under the last layer with classes.
+   */
+  legend: { title: string; total: string; note: string; sections: LegendSectionView[]; message: string; anyOff: boolean; /** the row under the pointer, by its key */ focus: number | null };
   /** `quiet`: nothing is loading and the line only counts what is drawn: shown with ?debug, otherwise left out */
   status: { text: string; busy: boolean; quiet: boolean };
   /** the camera is circling ("Rondkijken") */
@@ -2341,7 +2348,7 @@ export class MapController {
       legendUi.total = '';
       legendUi.message = '';
       legendUi.note = this.theme.note ?? `${legendTitle(this.theme.area)}, zichtbaar tot zoomniveau 14.`;
-      legendUi.sections = [{ title: '', rows: legendRows(this.theme.area).map((r) => ({ color: toHex(r.color), name: r.name, count: '', width: 0, empty: false, key: null, off: false })) }];
+      legendUi.sections = [{ title: '', layer: this.chosen.id, rows: legendRows(this.theme.area).map((r) => ({ color: toHex(r.color), name: r.name, count: '', width: 0, empty: false, key: null, off: false })) }];
       legendUi.anyOff = false;
       return;
     }
@@ -2368,16 +2375,23 @@ export class MapController {
     // where they are, in plain words: the size of the area that is loaded around the view (its outline can be drawn)
     legendUi.total = `${nf.format(n)} panden in ± ${nf.format(countAreaKm2(this.data.readyTiles(), this.data.zoom))} km² rond het beeld`;
     legendUi.message = '';
-    legendUi.sections = legend.sections.map((s, si) => ({
-      title: legend.sections.length > 1 ? s.title : '',
-      rows: [...s.rows.map((r, k) => row(r.color, r.name, r.count, si * 256 + k)), ...(s.other ? [row(0x71decc, 'Overig', s.other)] : [])],
-    }));
+    // each section under the layer of the list whose own legend it is (a part of a combined layer), else the chosen one;
+    // its title only where that layer's name does not already say it
+    const listed = new Map(this.catalog.themes.filter((t) => t.group === this.ui.group).map((t) => [t.id, t.name]));
+    const defs = this.theme.sections ?? this.theme.layers.map((id) => ({ legend: id }));
+    legendUi.sections = legend.sections.map((s, si) => {
+      const layer = listed.has(defs[si]?.legend) ? defs[si].legend : this.chosen.id;
+      return {
+        title: s.title === listed.get(layer) || legend.sections.length === 1 ? '' : s.title, layer,
+        rows: [...s.rows.map((r, k) => row(r.color, r.name, r.count, si * 256 + k)), ...(s.other ? [row(0x71decc, 'Overig', s.other)] : [])],
+      };
+    });
     legendUi.anyOff = this.offRows.size > 0;
     const rest = [
       ...(none ? [row(NEUTRAL[this.ui.mode].noData, this.theme.stacked ? 'Niet in deze lagen' : 'Niet in deze laag', none)] : []),
       ...(out ? [row(NEUTRAL[this.ui.mode].noData, 'Buiten het filter', out)] : []),
     ];
-    if (rest.length) legendUi.sections.push({ title: ' ', rows: rest });
+    if (rest.length) legendUi.sections.push({ title: ' ', rows: rest, layer: legendUi.sections.at(-1)?.layer ?? this.chosen.id });
   }
 
   private renderStatus() {
