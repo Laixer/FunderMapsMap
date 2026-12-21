@@ -14,14 +14,16 @@
 //                                             gets the answer of a wrong password
 //       GET /api/map/statistics[/organizations|/areas]  "Gebiedscijfers": one organisation with a map of one made-up
 //                                             municipality, its districts and a neighbourhood, and made-up figures; it
-//                                             owns buildings (portfolio) unless POST /__stats {portfolio: false}
+//                                             owns buildings (portfolio) unless POST /__stats {portfolio: false}; the
+//                                             terugmeldingen per source unless {feedback: false} (an API before them)
 //       GET|POST /api/map/actions…          the organisation's follow-up actions on hotspots: kept in memory (a page is 3
 //                                             rows, not 25), a few made-up ones on two buildings to begin with, the hotspots
 //                                             are the first 8 buildings of the grid
 //       GET /api/geocoder/building-info/<id>  a building of the grid; or ELSEWHERE, a made-up building in another
 //                                             municipality, outside the public map's fence (GM0344)
 // Control (for the checks): POST /__now {now} sets the stub's clock (ms); POST /__refuse {all} refuses every token;
-//                           POST /__stats {portfolio} says whether the organisation owns buildings (default true);
+//                           POST /__stats {portfolio, feedback} says whether the organisation owns buildings and
+//                           whether the figures carry the terugmeldingen (both default true);
 //                           POST /__actions {write, fail, off, organizations} says whether the user may add actions
 //                           (default true), makes the next write answer this status, takes the routes away (an API
 //                           without them), and names how many organisations of the user hold the building (default 1);
@@ -46,6 +48,7 @@ let ssoFail = null
 let ssoBusy = 0
 /** "Gebiedscijfers": whether the organisation owns buildings (its portfolio exists) */
 let statsPortfolio = true
+let statsFeedback = true
 /** the follow-up actions: may the user write, the status the next write answers (null: it goes through), are the routes there */
 let follow = { write: true, fail: null, off: false, organizations: 1 }
 
@@ -185,6 +188,7 @@ function areaStats(a, own) {
     hotspots: { buildings: r(1600), addresses: r(3900), d: r(1000), e: r(600) },
     research: { vfo_reports: r(42), vfo_buildings: r(39) },
     incidents: r(17),
+    ...(statsFeedback ? { feedback: { incident_portal: r(17), archive: r(30), melden: r(12), risk_recalculated: r(9) } } : {}),
   }
 }
 // ---- the follow-up actions on hotspots: the shape of the API's answers ----
@@ -272,12 +276,12 @@ http.createServer(async (req, res) => {
   if (p === '/__now') { now = Number(body.now); return send(res, 200, { now }) }
   if (p === '/__refuse') { refuseAll = !!body.all; return send(res, 200, { refuseAll }) }
   if (p === '/__src') { namedSrc = typeof body?.src === 'string' ? body.src : null; return send(res, 200, { namedSrc }) }
-  if (p === '/__stats') { statsPortfolio = body?.portfolio !== false; return send(res, 200, { statsPortfolio }) }
+  if (p === '/__stats') { statsPortfolio = body?.portfolio !== false; statsFeedback = body?.feedback !== false; return send(res, 200, { statsPortfolio, statsFeedback }) }
   if (p === '/__actions') { follow = { write: body?.write !== false, fail: body?.fail ?? null, off: !!body?.off, organizations: body?.organizations ?? 1 }; return send(res, 200, follow) }
   if (p === '/__sso') { ssoFail = typeof body?.error === 'string' ? body.error : null; ssoBusy = Number(body?.busy ?? 0); return send(res, 200, { ssoFail, ssoBusy }) }
   if (p === '/__reset') {
     log.mapsetCalls = 0; for (const k of ['issued', 'tiles', 'api', 'ask', 'ssoLookup', 'ssoStart', 'stats', 'actions']) log[k].length = 0
-    refuseAll = false; namedSrc = null; ssoFail = null; ssoBusy = 0; statsPortfolio = true; follow = { write: true, fail: null, off: false, organizations: 1 }; now = Date.now(); resetFollowUps(); return send(res, 200, {})
+    refuseAll = false; namedSrc = null; ssoFail = null; ssoBusy = 0; statsPortfolio = true; statsFeedback = true; follow = { write: true, fail: null, off: false, organizations: 1 }; now = Date.now(); resetFollowUps(); return send(res, 200, {})
   }
   if (p === '/__log') return send(res, 200, log)
   if (p.startsWith('/api/')) {

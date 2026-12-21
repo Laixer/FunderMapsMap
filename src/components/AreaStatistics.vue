@@ -5,6 +5,8 @@
 // panden" or the organisation's own, as the map's "Filter op eigendom"). The country and the provinces are the public page
 // itself (a link), for everyone. A guest gets the explanation and the ways in, and nothing is asked of the API.
 // Under the hotspots "Opvolging": what the organisation does about them (AreaActions.vue).
+// Opened from a building (`at`: its neighbourhood, district and municipality) it starts at the building's neighbourhood,
+// for the first of the user's organisations whose map holds it; one that holds none of it gets the usual choice and a note.
 // The figures are drawn as plain HTML bars and tables, the way the public page draws them.
 import { computed, onMounted, reactive, ref } from 'vue';
 import type { MapController } from '@/map/controller';
@@ -14,9 +16,10 @@ import { CONTACT_EMAIL, LOGIN_HOST } from '@/config';
 import { resolveId } from '@/search/search';
 import { toast } from '@/ui/toast';
 import AreaActions from './AreaActions.vue';
+import type { AreaCodes } from '@/map/mapsets';
 import { STAND_VAN_HET_LAND, areaStatistics, statsAreas, statsOrganizations, type Area, type AreaStatistics, type Family, type RiskClass, type StatsOrganization } from '@/api/statistics';
 
-const props = defineProps<{ ctl: MapController }>();
+const props = defineProps<{ ctl: MapController; at?: AreaCodes | null }>();
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement>();
 
@@ -61,6 +64,8 @@ const stats = ref<AreaStatistics | null>(null);
 const busy = ref(false);
 const problem = ref('');
 const KEY = 'fm-area-statistics';
+/** opened from a building whose areas no map of the user's organisations holds */
+const outside = ref(false);
 
 function why(e: unknown): string {
   if (e instanceof ApiError) {
@@ -122,20 +127,36 @@ async function chooseOrg(id: string, saved?: Saved) {
   }
   await load();
 }
+/** a choice of the user's own: the note about the building no longer applies */
+function pickOrg(id: string) { outside.value = false; void chooseOrg(id); }
 async function chooseMunicipality(code: string) {
+  outside.value = false;
   sel.municipality = code; sel.district = ''; sel.neighborhood = '';
   lists.district = []; lists.neighborhood = [];
   if (code) await children('district', code);
   await load();
 }
 async function chooseDistrict(code: string) {
+  outside.value = false;
   sel.district = code; sel.neighborhood = '';
   lists.neighborhood = [];
   if (code) await children('neighborhood', code);
   await load();
 }
-async function chooseNeighborhood(code: string) { sel.neighborhood = code; await load(); }
+async function chooseNeighborhood(code: string) { outside.value = false; sel.neighborhood = code; await load(); }
 function choosePortfolio(on: boolean) { portfolio.value = on; void load(); }
+
+/**
+ * The first of these organisations whose map holds the municipality, or null. The one chosen before is asked first;
+ * the lists are the API's own, so the fence rule is the API's.
+ */
+async function holderOf(candidates: StatsOrganization[], municipality: string): Promise<StatsOrganization | null> {
+  for (const o of candidates) {
+    const list = await statsAreas(o.id, null).catch(() => null);
+    if (list?.areas.some((a) => a.code === municipality)) return o;
+  }
+  return null;
+}
 
 onMounted(async () => {
   dialog.value?.showModal();
@@ -146,6 +167,16 @@ onMounted(async () => {
   let saved: Saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}; } catch { saved = {}; }
   const first = orgs.value.find((o) => o.id === saved.org) ?? orgs.value[0]!;
+  // from a building: its neighbourhood (as far as the map holds it), with the ownership chosen before
+  const at = props.at;
+  if (at?.municipality) {
+    const holder = await holderOf([first, ...orgs.value.filter((o) => o !== first)], at.municipality);
+    if (holder) {
+      await chooseOrg(holder.id, { org: holder.id, municipality: at.municipality, district: at.district ?? '', neighborhood: at.neighborhood ?? '', portfolio: saved.portfolio === true });
+      return;
+    }
+    outside.value = true;
+  }
   await chooseOrg(first.id, first.id === saved.org ? saved : undefined);
 });
 
@@ -256,7 +287,7 @@ const heat = (share: number, c: RiskClass) => ({ background: `color-mix(in srgb,
       <template v-else>
         <div class="controls">
           <div v-if="orgs.length > 1" class="field"><label for="as-org" class="cap">Organisatie</label>
-            <select id="as-org" class="select" :value="orgId" @change="chooseOrg(($event.target as HTMLSelectElement).value)">
+            <select id="as-org" class="select" :value="orgId" @change="pickOrg(($event.target as HTMLSelectElement).value)">
               <option v-for="o in orgs" :key="o.id" :value="o.id">{{ o.name }}</option>
             </select>
           </div>
@@ -287,6 +318,7 @@ const heat = (share: number, c: RiskClass) => ({ background: `color-mix(in srgb,
           </div>
         </div>
 
+        <p v-if="outside" class="notice" role="status">Dit pand ligt buiten het gebied van de kaart van uw organisatie. Hieronder de cijfers van uw eigen gebied.</p>
         <p v-if="problem" class="alert" role="alert">{{ problem }}</p>
         <section v-else-if="noOwn" class="explain">
           <p>Eigen bezit zijn de panden die in FunderMaps op naam van {{ org!.name }} staan. Op die naam staan nu geen panden.</p>
@@ -430,8 +462,14 @@ const heat = (share: number, c: RiskClass) => ({ background: `color-mix(in srgb,
 
             <!-- 8. research and meldingen: counts only -->
             <section aria-labelledby="as-research">
-              <h3 id="as-research">Onderzoek en meldingen</h3>
-              <dl class="kpis small-kpis">
+              <h3 id="as-research">{{ view.s.feedback ? 'Terugmeldingen en onderzoek' : 'Onderzoek en meldingen' }}</h3>
+              <!-- the Stand van het Land's "Terugmeldingen", for these buildings: every source, and where the risk changed -->
+              <dl v-if="view.s.feedback" class="kpis small-kpis">
+                <div><dt>Terugmeldingen</dt><dd>{{ num(view.s.feedback.total) }}</dd><dd class="note">{{ num(view.s.feedback.incident_portal) }} via het meldportaal · {{ num(view.s.feedback.archive) }} uit archiefonderzoek · {{ num(view.s.feedback.melden) }} via melden.fundermaps.com</dd></div>
+                <div><dt>Risico herberekend</dt><dd>{{ num(view.s.feedback.risk_recalculated) }}</dd><dd class="note">meldingen waarna het risico van het pand is aangepast en de melder bericht kreeg</dd></div>
+                <div><dt>Verkennend Funderingsonderzoek</dt><dd>{{ num(view.s.research.vfo_reports) }}</dd><dd class="note">onderzoeken op {{ num(view.s.research.vfo_buildings) }} panden</dd></div>
+              </dl>
+              <dl v-else class="kpis small-kpis">
                 <div><dt>Verkennend Funderingsonderzoek</dt><dd>{{ num(view.s.research.vfo_reports) }}</dd><dd class="note">onderzoeken op {{ num(view.s.research.vfo_buildings) }} panden</dd></div>
                 <div><dt>Meldingen</dt><dd>{{ num(view.s.incidents) }}</dd><dd class="note">incidenten bij deze panden</dd></div>
               </dl>
@@ -469,7 +507,7 @@ a { color: var(--accent-text); }
 .meta strong { color: var(--ink); font-size: 15px; }
 .notice { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--raise); font-size: 12.5px; color: var(--ink-2); }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin: 0; }
-.kpis > div { display: grid; gap: 2px; padding: 12px; border-radius: var(--radius-m); background: var(--raise); }
+.kpis > div { display: grid; align-content: start; gap: 2px; padding: 12px; border-radius: var(--radius-m); background: var(--raise); }
 .kpis dt { font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .kpis dd { margin: 0; font-size: 22px; font-weight: 680; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .kpis dd.note { font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--muted); }

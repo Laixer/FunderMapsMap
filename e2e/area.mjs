@@ -1,7 +1,9 @@
 // "Gebiedscijfers": a guest learns where the figures are and asks the API nothing; a user gets the figures of their
 // organisation's area, can narrow them to a municipality, district and neighbourhood and, with "Eigendom", to their own
 // buildings (never another organisation's), and can put the hotspots on the map: with "Eigen bezit" only their own,
-// through the map's "Filter op eigendom". Made-up figures from the stand-in.
+// through the map's "Filter op eigendom". The terugmeldingen as the Stand van het Land counts them. From a building's
+// panel the figures open on its neighbourhood; a building outside the organisation's map gets the own area and a note.
+// Made-up figures from the stand-in.
 //   node e2e/area.mjs (map + stub running)
 import { MAP, accept, browser, done, login, ok, page, post, stubLog } from './lib.mjs'
 
@@ -14,7 +16,7 @@ const statsCalls = async () => (await stubLog()).stats
   const p = await page(b)
   await p.goto(`${MAP}/map/voorbeeld-publiek?view=flat`)
   await accept(p, 15000)
-  await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
+  await p.getByRole('button', { name: /^Gebiedscijfers Funderingen/ }).click()
   const d = p.getByRole('dialog', { name: 'Gebiedscijfers' })
   await d.waitFor({ timeout: 10000 })
   const text = (await d.innerText()).replace(/\s+/g, ' ')
@@ -31,7 +33,7 @@ const statsCalls = async () => (await stubLog()).stats
 const p = await page(b)
 await login(p, '/map/eigen-kaart?view=flat&debug')
 await accept(p, 3000)
-await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
+await p.getByRole('button', { name: /^Gebiedscijfers Funderingen/ }).click()
 const d = p.getByRole('dialog', { name: 'Gebiedscijfers' })
 await d.waitFor({ timeout: 10000 })
 await d.getByText('Panden met een adres', { exact: true }).waitFor({ timeout: 15000 }).catch(() => {})
@@ -40,6 +42,8 @@ ok(text.includes('Gemeente Voorbeeld') && text.includes('12.000') && text.includ
 ok(text.includes('model 2026.3') && text.includes('20 december 2026'), 'the model and the day it was calculated', text.slice(0, 300))
 ok(text.includes('Klasse E') && text.includes('Risicoklassen per bouwdecennium') && text.includes('Funderingstypen door de tijd') && text.includes('Bandbreedtes'), 'the blocks of the Stand van het Land', text.slice(0, 200))
 ok(/1\.600\s*panden/.test(text) && text.includes('600 in E'), 'the hotspots, with E and D', text.match(/Hotspots.{0,200}/)?.[0])
+ok(text.includes('Terugmeldingen 59') && text.includes('17 via het meldportaal · 30 uit archiefonderzoek · 12 via melden.fundermaps.com') && text.includes('Risico herberekend 9'),
+  'the terugmeldingen as the Stand van het Land counts them: every source, and where the risk was recalculated', text.match(/Terugmeldingen.{0,300}/)?.[0])
 ok((await statsCalls()).some((c) => c.includes('area=fence')), 'asked for the organisation\'s whole area', await statsCalls())
 
 // narrow down: a municipality, then a district
@@ -75,7 +79,7 @@ await p.evaluate(() => window.__ctl.setOwnerOnly(true, 'Een Andere Corporatie'))
 ok((await p.evaluate(() => window.__ctl.ui.owner)) === 'Gemeente Voorbeeld', 'the map\'s ownership filter ignores a name that is not the user\'s organisation', await p.evaluate(() => window.__ctl.ui.owner))
 
 // opened again: the choice is remembered, ownership too
-await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
+await p.getByRole('button', { name: /^Gebiedscijfers Funderingen/ }).click()
 await d.waitFor({ timeout: 10000 })
 await p.waitForFunction(() => document.querySelector('dialog .meta strong')?.textContent === 'Centrum', null, { timeout: 10000 }).catch(() => {})
 ok((await d.locator('.meta').innerText()).includes('Centrum') && (await own.inputValue()) === 'own', 'opened again: the same choice', await d.locator('.meta').innerText().catch(() => ''))
@@ -97,7 +101,7 @@ await p.context().close()
   const q = await page(b)
   await login(q, '/map/eigen-kaart?view=flat')
   await accept(q, 3000)
-  await q.getByRole('button', { name: /Gebiedscijfers/ }).click()
+  await q.getByRole('button', { name: /^Gebiedscijfers Funderingen/ }).click()
   const e = q.getByRole('dialog', { name: 'Gebiedscijfers' })
   await e.waitFor({ timeout: 10000 })
   await e.getByText('Panden met een adres', { exact: true }).waitFor({ timeout: 15000 }).catch(() => {})
@@ -111,6 +115,70 @@ await p.context().close()
   ok(q.errors.length === 0, 'no script errors (no own buildings)', q.errors)
   await q.context().close()
   await post('/__stats', { portfolio: true })
+}
+// an API from before the terugmeldingen: the meldingen it does send, as before
+{
+  await post('/__stats', { feedback: false })
+  const q = await page(b)
+  await login(q, '/map/eigen-kaart?view=flat')
+  await accept(q, 3000)
+  await q.getByRole('button', { name: /^Gebiedscijfers Funderingen/ }).click()
+  const e = q.getByRole('dialog', { name: 'Gebiedscijfers' })
+  await e.getByText('Panden met een adres', { exact: true }).waitFor({ timeout: 15000 }).catch(() => {})
+  const t = (await e.innerText()).replace(/\s+/g, ' ')
+  ok(t.includes('Onderzoek en meldingen') && t.includes('Meldingen 17') && !t.includes('Risico herberekend'), 'an API without the terugmeldingen: the meldingen as before', t.match(/Onderzoek en meldingen.{0,200}/)?.[0])
+  ok(q.errors.length === 0, 'no script errors (older API)', q.errors)
+  await q.context().close()
+  await post('/__stats', {})
+}
+
+// from a building: "Gebiedscijfers" in its panel opens on the building's neighbourhood; the district one choice away
+{
+  const q = await page(b)
+  await login(q, '/map/eigen-kaart/building/0344100000000210?view=flat')
+  await accept(q, 3000)
+  const way = q.locator('aside.bp').getByRole('button', { name: /^Gebiedscijfers/ })
+  await way.waitFor({ timeout: 15000 }).catch(() => {})
+  ok((await way.count()) === 1 && (await way.innerText()).includes('Voorbeeldbuurt'), 'the building panel: "Gebiedscijfers", with the building\'s neighbourhood', await way.innerText().catch(() => ''))
+  const n = (await statsCalls()).length
+  await way.click()
+  const e = q.getByRole('dialog', { name: 'Gebiedscijfers' })
+  await e.waitFor({ timeout: 10000 })
+  await q.waitForFunction(() => document.querySelector('dialog .meta strong')?.textContent === 'Voorbeeldbuurt', null, { timeout: 10000 }).catch(() => {})
+  const chosen = await Promise.all(['Gemeente', 'Wijk', 'Buurt'].map((l) => e.getByLabel(l, { exact: true }).inputValue().catch(() => null)))
+  ok(chosen.join('|') === 'GM0344|WK034401|BU03440101' && (await e.locator('.meta strong').innerText()) === 'Voorbeeldbuurt', 'opened on the building\'s neighbourhood, its district and municipality chosen above it', chosen)
+  const calls = (await statsCalls()).slice(n)
+  ok(calls.some((c) => c.includes('area=BU03440101')) && !calls.some((c) => c.includes('area=fence')), '…asked for that neighbourhood only', calls)
+  ok((await e.locator('.notice').filter({ hasText: 'buiten het gebied' }).count()) === 0, '…and no note: the map holds it')
+  await e.getByLabel('Buurt', { exact: true }).selectOption('')
+  await q.waitForFunction(() => document.querySelector('dialog .meta strong')?.textContent === 'Centrum', null, { timeout: 10000 }).catch(() => {})
+  ok((await e.locator('.meta strong').innerText()) === 'Centrum', 'the whole district, one choice away', await e.locator('.meta strong').innerText())
+  await q.keyboard.press('Escape')
+  await q.waitForTimeout(300)
+  ok(!(await e.isVisible()) && (await q.locator('aside.bp').count()) === 1, 'Escape closes the figures, the building panel stays')
+  ok(q.errors.length === 0, 'no script errors (from a building)', q.errors)
+  await q.context().close()
+}
+
+// a building outside the organisation's map: the figures of the own area, and a note that says why
+{
+  const q = await page(b)
+  await login(q, '/map/eigen-kaart/building/0599100000000001?view=flat')
+  await accept(q, 3000)
+  const way = q.locator('aside.bp').getByRole('button', { name: /^Gebiedscijfers/ })
+  await way.waitFor({ timeout: 15000 }).catch(() => {})
+  if (await way.count()) {
+    await way.click()
+    const e = q.getByRole('dialog', { name: 'Gebiedscijfers' })
+    await e.getByText('Panden met een adres', { exact: true }).waitFor({ timeout: 15000 }).catch(() => {})
+    const t = (await e.innerText()).replace(/\s+/g, ' ')
+    ok(t.includes('Dit pand ligt buiten het gebied van de kaart van uw organisatie') && (await e.locator('.meta strong').innerText()) === 'Gemeente Voorbeeld', 'outside the map: the note, and the figures of the own area', t.slice(0, 400))
+    await e.getByLabel('Gemeente', { exact: true }).selectOption('GM0344')
+    await q.waitForTimeout(300)
+    ok((await e.locator('.notice').filter({ hasText: 'buiten het gebied' }).count()) === 0, '…the note goes with the user\'s own choice')
+  } else ok(false, 'a building outside the map: its panel has "Gebiedscijfers"')
+  ok(q.errors.length === 0, 'no script errors (outside)', q.errors)
+  await q.context().close()
 }
 await b.close()
 done('area')

@@ -56,7 +56,7 @@ for (const mode of ['light', 'dark']) {
   await p.locator('.away').waitFor({ timeout: 8000 }).catch(() => {})
   await p.waitForTimeout(800)
   await audit(p, `guest · outside the map's area, the way back · ${mode}`)
-  await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
+  await p.getByRole('button', { name: /^Gebiedscijfers Funderingen/ }).click()
   await p.getByRole('dialog', { name: 'Gebiedscijfers' }).waitFor({ timeout: 10000 }).catch(() => {})
   await audit(p, `guest · Gebiedscijfers · ${mode}`)
   await p.keyboard.press('Escape')
@@ -86,7 +86,7 @@ for (const mode of ['light', 'dark']) {
   await p.waitForTimeout(500)
   await audit(p, `user · Vraag de kaart with a filter · ${mode}`)
   // "Gebiedscijfers" with its figures
-  await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
+  await p.getByRole('button', { name: /^Gebiedscijfers Funderingen/ }).click()
   await p.getByRole('dialog', { name: 'Gebiedscijfers' }).getByText('Panden met een adres', { exact: true }).waitFor({ timeout: 15000 }).catch(() => {})
   await audit(p, `user · Gebiedscijfers · ${mode}`)
   // …with the follow-up actions: a status being changed, then the hotspots without an action and the form for a new one
@@ -100,13 +100,19 @@ for (const mode of ['light', 'dark']) {
   // …and "Eigen bezit" for an organisation that owns no buildings: the explanation and the way to have them linked
   await p.keyboard.press('Escape')
   await post('/__stats', { portfolio: false })
-  await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
+  await p.getByRole('button', { name: /^Gebiedscijfers Funderingen/ }).click()
   const d = p.getByRole('dialog', { name: 'Gebiedscijfers' })
   await d.getByText('Panden met een adres', { exact: true }).waitFor({ timeout: 15000 }).catch(() => {})
   await d.getByLabel('Eigendom', { exact: true }).selectOption('own')
   await d.getByText(/Op die naam staan nu geen panden/).waitFor({ timeout: 5000 }).catch(() => {})
   await audit(p, `user · Gebiedscijfers, no own buildings · ${mode}`)
   await post('/__stats', { portfolio: true })
+  // "Gebiedscijfers" from the panel of a building outside the organisation's map: the note above the own area's figures
+  await p.goto(`${MAP}/map/eigen-kaart/building/0599100000000001?view=flat`)
+  await p.locator('aside.bp').getByRole('button', { name: /^Gebiedscijfers/ }).click({ timeout: 30000 }).catch(() => {})
+  await p.getByRole('dialog', { name: 'Gebiedscijfers' }).getByText('Panden met een adres', { exact: true }).waitFor({ timeout: 15000 }).catch(() => {})
+  await audit(p, `user · Gebiedscijfers from a building outside the map · ${mode}`)
+  await p.keyboard.press('Escape')
   // "Opvolging" in the building panel: the history of the actions, and the form with an error
   await p.goto(`${MAP}/map/eigen-kaart/building/0344100000000000/actions?view=flat`)
   await p.locator('aside.bp .follow .list > li').first().waitFor({ timeout: 30000 }).catch(() => {})

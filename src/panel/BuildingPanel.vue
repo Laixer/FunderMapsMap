@@ -16,6 +16,7 @@ import { shownOn } from './actions';
 import type { Kind, NewStatus } from '@/api/actions';
 import { reloadAssessments, saveAction, saveAssessment, saveStatus } from './data';
 import StatisticsDialog from './StatisticsDialog.vue';
+import { openFigures } from '@/ui/figures';
 
 /** `model`: the model the map shows when that is another one than the one in use (which this panel always shows) */
 const props = defineProps<{ pand: string; info: NonNullable<UiState['info']>; orbiting?: boolean; model?: string }>();
@@ -90,6 +91,14 @@ const postal = computed(() => {
 watch(title, (t) => { document.title = `${t} — FunderMaps`; }, { immediate: true });
 onBeforeUnmount(() => { document.title = 'FunderMaps'; });
 
+// "Gebiedscijfers" for the building's own neighbourhood (FunderMapsMap #41): the Stand van het Land's figures there, its
+// district and municipality one choice away; only for the user's organisations whose map holds it (the dialog says so)
+const area = computed(() => {
+  const p = place.value;
+  return p?.municipality_external_id
+    ? { codes: { municipality: p.municipality_external_id, district: p.district_external_id, neighborhood: p.neighborhood_external_id }, name: p.neighborhood_name ?? p.district_name ?? p.municipality_name ?? '' }
+    : null;
+});
 const named = (name?: string | null, code?: string | null) => (name ? `${name}${code ? ` (${code})` : ''}` : NO_DATA);
 const locationRows = computed(() => {
   const p = place.value;
@@ -238,6 +247,7 @@ const ICON = {
   foundation: 'M4 11l8-6 8 6M6 10v5h12v-5M8 15v5M12 15v5M16 15v5',
   risk: 'M12 4l9 15.5H3L12 4zM12 10v4M12 17h.01',
   statistics: 'M5 20V10M12 20V4M19 20v-7',
+  figures: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   inquiry: 'M11 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v3M14 3v5h5M16.5 19a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18.3 18.8L20.5 21',
   recovery: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5',
   incidents: 'M5 21V4M5 4h12l-2.5 4 2.5 4H5',
@@ -308,6 +318,7 @@ const ICON = {
           <p class="section">In de buurt</p>
           <div class="ways">
             <button class="way" :disabled="!data.statistics" @click="statistics = true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.statistics" /></svg>Bekijk statistieken<small v-if="data.statistics === null">niet beschikbaar</small></button>
+            <button v-if="area" class="way" aria-haspopup="dialog" @click="openFigures(area.codes)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.figures" /></svg>Gebiedscijfers<small>{{ area.name }}</small></button>
           </div>
           <p class="section">Rapportages</p>
           <div class="ways">

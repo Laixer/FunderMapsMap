@@ -35,7 +35,8 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
 - `token.mjs`: the tile token after a sleep, with a fake clock: a fresh one on waking, one renewal for refused tiles,
   no stream of renewals from a server that refuses every token;
 - `area.mjs`: "Gebiedscijfers": a guest asks the API nothing and gets the way in; a user gets the figures of the
-  organisation's area, a district, the own buildings, and the hotspots as the filter on the map;
+  organisation's area, a district, the own buildings, the terugmeldingen per source, and the hotspots as the filter on
+  the map; from a building's panel the figures of its neighbourhood, and the own area with a note for one outside;
 - `actions.mjs`: the follow-up actions on hotspots ("Opvolging"): the history on a building, a new action and a new status
   by mouse and keyboard, the lists in Gebiedscijfers, a user who may only read, a refused write, an API without the
   routes, and a guest, who sees nothing of it and causes no call.
@@ -130,7 +131,8 @@ Never point these checks at the live tile server: it limits every caller.
   the buildings whose owner in our tiles is the user's organisation.
 - **Gebiedscijfers:** the blocks of the Stand van het Land (fundermaps.com/stand-van-het-land.html: key figures,
   foundation types, the risk table, risk per foundation type and per decade, foundation types over time, repair costs,
-  research and meldingen as counts) for an area of the user's own organisation (`src/components/AreaStatistics.vue`,
+  Verkennend Funderingsonderzoek and the terugmeldingen as counts: the meldportaal, archiefonderzoek and
+  melden.fundermaps.com, and how many led to a recalculated risk) for an area of the user's own organisation (`src/components/AreaStatistics.vue`,
   `src/api/statistics.ts`). The API counts them (`/api/map/statistics`, a logged-in session only) with the same rules
   as that page, only for the organisations of the user that have a map and only inside the area that map covers: its
   whole area, a municipality, district or neighbourhood in it, and with "Alleen eigen bezit" only the buildings whose
@@ -138,7 +140,9 @@ Never point these checks at the live tile server: it limits every caller.
   stand with the figures. "Toon op de kaart" puts the hotspots (class D or E on droogstand or ontwateringsdiepte) on the
   map: the hotspot layer when the map has one, else a filter. The country and the provinces are the public page itself,
   for everyone; a guest gets that link and the way in, and nothing is asked of the API. The choice is remembered in the
-  browser.
+  browser. The building panel opens the same dialog on the building's own neighbourhood ("Gebiedscijfers" under "In de
+  buurt", `src/ui/figures.ts`), for the first of the user's organisations whose map holds it; for a building outside
+  every such map it opens on the own area and says so.
 - **Follow-up actions on hotspots** (FunderMapsStudio #230), "Opvolging": what an organisation does about a building in
   class D or E: one of seven kinds (a Verkennend Funderingsonderzoek, monitoring, a repeat, small or full repair,
   demolition, the remaining exploitation) with a status (planned, in progress, completed, cancelled), a day and a note.

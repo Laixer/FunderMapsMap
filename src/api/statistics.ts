@@ -40,7 +40,13 @@ export interface AreaStatistics {
   cost_bands: { family: Family; band: number; buildings: number }[];
   hotspots: { buildings: number; addresses: number; d: number; e: number };
   research: { vfo_reports: number; vfo_buildings: number };
+  /** the old meldportaal only; `feedback` has every source */
   incidents: number;
+  /**
+   * Terugmeldingen as the Stand van het Land counts them: the meldportaal, archiefonderzoek and melden.fundermaps.com,
+   * and the meldingen after which the building's risk was recalculated. null: an API that does not send them yet.
+   */
+  feedback: { incident_portal: number; archive: number; melden: number; total: number; risk_recalculated: number } | null;
 }
 
 const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || 0);
@@ -90,5 +96,11 @@ export async function areaStatistics(org: string, area: string, portfolio: boole
     hotspots: { buildings: n(r.hotspots?.buildings), addresses: n(r.hotspots?.addresses), d: n(r.hotspots?.d), e: n(r.hotspots?.e) },
     research: { vfo_reports: n(r.research?.vfo_reports), vfo_buildings: n(r.research?.vfo_buildings) },
     incidents: n(r.incidents),
+    feedback: r.feedback && typeof r.feedback === 'object'
+      ? (() => {
+          const f = { incident_portal: n(r.feedback.incident_portal), archive: n(r.feedback.archive), melden: n(r.feedback.melden) };
+          return { ...f, total: f.incident_portal + f.archive + f.melden, risk_recalculated: n(r.feedback.risk_recalculated) };
+        })()
+      : null,
   };
 }
