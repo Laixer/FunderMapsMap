@@ -15,10 +15,16 @@
 //       GET /api/map/statistics[/organizations|/areas]  "Gebiedscijfers": one organisation with a map of one made-up
 //                                             municipality, its districts and a neighbourhood, and made-up figures; it
 //                                             owns buildings (portfolio) unless POST /__stats {portfolio: false}
+//       GET|POST /api/map/actions…          the organisation's follow-up actions on hotspots: kept in memory (a page is 3
+//                                             rows, not 25), a few made-up ones on two buildings to begin with, the hotspots
+//                                             are the first 8 buildings of the grid
 //       GET /api/geocoder/building-info/<id>  a building of the grid; or ELSEWHERE, a made-up building in another
 //                                             municipality, outside the public map's fence (GM0344)
 // Control (for the checks): POST /__now {now} sets the stub's clock (ms); POST /__refuse {all} refuses every token;
 //                           POST /__stats {portfolio} says whether the organisation owns buildings (default true);
+//                           POST /__actions {write, fail, off, organizations} says whether the user may add actions
+//                           (default true), makes the next write answer this status, takes the routes away (an API
+//                           without them), and names how many organisations of the user hold the building (default 1);
 //                           POST /__src {src} makes the tokens name these sources (null: none); POST /__sso {error,
 //                           busy} makes the next SSO start come back with ?sso_error=<error> and the next <busy>
 //                           lookups answer 429; GET /__log; POST /__reset.
@@ -34,12 +40,14 @@ let now = Date.now()
 let refuseAll = false
 /** the sources the tokens name (claim "src"), for a check; null: none, as for every mapset here */
 let namedSrc = null
-const log = { mapsetCalls: 0, issued: [], tiles: [], api: [], ask: [], ssoLookup: [], ssoStart: [], stats: [] }
+const log = { mapsetCalls: 0, issued: [], tiles: [], api: [], ask: [], ssoLookup: [], ssoStart: [], stats: [], actions: [] }
 /** the sso_error the next SSO start comes back with (null: it logs in); how many lookups are still refused (429) */
 let ssoFail = null
 let ssoBusy = 0
 /** "Gebiedscijfers": whether the organisation owns buildings (its portfolio exists) */
 let statsPortfolio = true
+/** the follow-up actions: may the user write, the status the next write answers (null: it goes through), are the routes there */
+let follow = { write: true, fail: null, off: false, organizations: 1 }
 
 // ---- made-up data ----
 const CENTER = [5.1214, 52.0907]
@@ -179,6 +187,68 @@ function areaStats(a, own) {
     incidents: r(17),
   }
 }
+// ---- the follow-up actions on hotspots: the shape of the API's answers ----
+const FOLLOW_PAGE = 3
+const FOLLOW_ORGS = [{ id: 'o1', name: 'Gemeente Voorbeeld' }, { id: 'o2', name: 'Adviesbureau Voorbeeld' }]
+const pandOf = (n) => `NL.IMBAG.PAND.0344100000${String(n).padStart(6, '0')}`
+const FOLLOW_HOTSPOTS = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => ({ building_id: pandOf(n), class: n < 3 ? 'E' : 'D' }))
+const followAddress = (id) => ({ street: 'Voorbeeldstraat', building_number: String(Number(id.slice(-6)) + 1), postal_code: '3511AB', city: 'Voorbeeldstad' })
+/** every action, oldest first: { org, building_id, kind, by, created_at, events: newest first } */
+let followUps = []
+let followClock = 0
+function resetFollowUps() {
+  const by = 'Tessa Tester'
+  const event = (status, date, note, created_at) => ({ status, date, note, created_at, by, order: ++followClock })
+  followUps = [
+    { org: 'o1', building_id: pandOf(0), kind: 'vfo', by, created_at: '2026-09-01T09:00:00.000Z', events: [
+      event('completed', '2026-11-20', 'Rapport binnen, herstel geadviseerd binnen 5 jaar.', '2026-11-21T09:00:00.000Z'),
+      event('in_progress', '2026-10-12', null, '2026-10-12T09:00:00.000Z'), event('planned', '2026-10-12', 'Bureau gevraagd om een offerte.', '2026-09-01T09:00:00.000Z')] },
+    { org: 'o1', building_id: pandOf(0), kind: 'satellite_monitoring', by, created_at: '2026-11-25T09:00:00.000Z', events: [event('planned', '2027-02-01', null, '2026-11-25T09:00:00.000Z')] },
+    { org: 'o1', building_id: pandOf(3), kind: 'small_repair', by, created_at: '2026-12-01T09:00:00.000Z', events: [event('in_progress', '2026-12-01', null, '2026-12-01T09:00:00.000Z')] },
+    // an organisation of nobody here: must never show
+    { org: 'o9', building_id: pandOf(0), kind: 'demolition_rebuild', by: 'Iemand Anders', created_at: '2026-12-02T09:00:00.000Z', events: [event('planned', null, 'geheim', '2026-12-02T09:00:00.000Z')] },
+  ]
+}
+resetFollowUps()
+const followOn = (org, id) => followUps.filter((a) => a.org === org && a.building_id === id)
+  .map((a, i) => ({ number: i + 1, kind: a.kind, status: a.events[0].status, created_at: a.created_at, by: a.by, events: a.events.map(({ order, ...e }) => e) })).reverse()
+const followEntry = (o, id) => ({ organization: o, may_write: follow.write && o.id === 'o1', actions: followOn(o.id, id) })
+function followRoute(req, url, body, answer) {
+  const p = url.pathname, q = url.searchParams
+  const mine = FOLLOW_ORGS.slice(0, follow.organizations)
+  const one = /^\/api\/map\/actions\/building\/(NL\.IMBAG\.PAND\.\d{16})(?:\/(\d+)\/status)?$/.exec(p)
+  if (one && req.method === 'GET' && !one[2]) return answer(200, mine.map((o) => followEntry(o, one[1])))
+  if (one && req.method === 'POST') {
+    const org = mine.find((o) => o.id === body?.organization_id)
+    if (!org || !follow.write || org.id !== 'o1') return answer(403, { message: 'Forbidden' })
+    if (follow.fail) { const status = follow.fail; follow.fail = null; return answer(status, { message: 'Refused' }) }
+    const event = { status: body.status, date: body.date ?? null, note: body.note ?? null, created_at: new Date(now).toISOString(), by: 'Tessa Tester', order: ++followClock }
+    if (one[2]) {
+      const a = followUps.filter((x) => x.org === org.id && x.building_id === one[1])[Number(one[2]) - 1]
+      if (!a) return answer(404, { message: 'Not Found' })
+      a.events.unshift(event)
+    } else followUps.push({ org: org.id, building_id: one[1], kind: body.kind, by: 'Tessa Tester', created_at: event.created_at, events: [event] })
+    return answer(201, followEntry(org, one[1]))
+  }
+  if (q.get('org') !== 'o1') return answer(403, { message: 'Forbidden' })
+  const offset = Number(q.get('offset') ?? 0)
+  const busy = new Set(followUps.filter((a) => a.org === 'o1' && a.events[0].status !== 'cancelled').map((a) => a.building_id))
+  const base = { organization: FOLLOW_ORGS[0], limit: FOLLOW_PAGE, offset }
+  if (p === '/api/map/actions/hotspots') {
+    const left = FOLLOW_HOTSPOTS.filter((h) => !busy.has(h.building_id))
+    return answer(200, { ...base, total: left.length, hotspots: left.slice(offset, offset + FOLLOW_PAGE).map((h) => ({ ...h, address: followAddress(h.building_id) })) })
+  }
+  if (p === '/api/map/actions') {
+    const all = followUps.filter((a) => a.org === 'o1')
+    const of = (s) => all.filter((a) => a.events[0].status === s).length
+    const shown = all.filter((a) => !q.get('status') || a.events[0].status === q.get('status')).sort((a, b) => b.events[0].order - a.events[0].order)
+    return answer(200, { ...base, may_write: follow.write,
+      counts: { planned: of('planned'), in_progress: of('in_progress'), completed: of('completed'), cancelled: of('cancelled'), hotspots_with_action: FOLLOW_HOTSPOTS.filter((h) => busy.has(h.building_id)).length },
+      actions: shown.slice(offset, offset + FOLLOW_PAGE).map((a) => ({ building_id: a.building_id, address: followAddress(a.building_id),
+        ...followOn('o1', a.building_id).find((x) => x.created_at === a.created_at && x.kind === a.kind) })) })
+  }
+  return answer(404, { message: 'Not Found' })
+}
 const STYLE = { version: 8, name: 'stub', sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#e8e4dc' } }] }
 
 // ---- the stub server ----
@@ -203,10 +273,11 @@ http.createServer(async (req, res) => {
   if (p === '/__refuse') { refuseAll = !!body.all; return send(res, 200, { refuseAll }) }
   if (p === '/__src') { namedSrc = typeof body?.src === 'string' ? body.src : null; return send(res, 200, { namedSrc }) }
   if (p === '/__stats') { statsPortfolio = body?.portfolio !== false; return send(res, 200, { statsPortfolio }) }
+  if (p === '/__actions') { follow = { write: body?.write !== false, fail: body?.fail ?? null, off: !!body?.off, organizations: body?.organizations ?? 1 }; return send(res, 200, follow) }
   if (p === '/__sso') { ssoFail = typeof body?.error === 'string' ? body.error : null; ssoBusy = Number(body?.busy ?? 0); return send(res, 200, { ssoFail, ssoBusy }) }
   if (p === '/__reset') {
-    log.mapsetCalls = 0; for (const k of ['issued', 'tiles', 'api', 'ask', 'ssoLookup', 'ssoStart', 'stats']) log[k].length = 0
-    refuseAll = false; namedSrc = null; ssoFail = null; ssoBusy = 0; statsPortfolio = true; now = Date.now(); return send(res, 200, {})
+    log.mapsetCalls = 0; for (const k of ['issued', 'tiles', 'api', 'ask', 'ssoLookup', 'ssoStart', 'stats', 'actions']) log[k].length = 0
+    refuseAll = false; namedSrc = null; ssoFail = null; ssoBusy = 0; statsPortfolio = true; follow = { write: true, fail: null, off: false, organizations: 1 }; now = Date.now(); resetFollowUps(); return send(res, 200, {})
   }
   if (p === '/__log') return send(res, 200, log)
   if (p.startsWith('/api/')) {
@@ -330,6 +401,12 @@ http.createServer(async (req, res) => {
         return send(res, 200, areaStats(a, url.searchParams.get('portfolio') === '1'))
       }
       return send(res, 404, { message: 'Not Found' })
+    }
+    if (p.startsWith('/api/map/actions')) {
+      log.actions.push({ call: `${req.method} ${p}${url.search}`, body })
+      if (!user) return send(res, 401, { message: 'Unauthorized' })
+      if (follow.off) return send(res, 404, { message: 'Not Found' })
+      return followRoute(req, url, body, (status, answer) => send(res, status, answer))
     }
     if (p === '/api/mapset') return user ? send(res, 200, [mapset(MAPSETS.public), mapset(MAPSETS.own)]) : send(res, 401, { message: 'Unauthorized' })
     const m = /^\/api\/mapset\/([^/]+)$/.exec(p)

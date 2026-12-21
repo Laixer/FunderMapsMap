@@ -3,6 +3,7 @@
 // billed ones, exactly as in the current map app.
 import { reactive } from 'vue';
 import { loadAssessments, writeAssessment, type Letter, type OwnAssessment } from '@/api/assessment';
+import { addAction, addStatus, loadFollowUps, type FollowUps, type Kind, type NewStatus } from '@/api/actions';
 import { api } from '@/api/client';
 import { API, MELDEN } from '@/config';
 import type { Row } from './fields';
@@ -38,6 +39,8 @@ export interface PanelData {
   incidents: Row[];
   /** the own assessments of the user's organisations for this building (FunderMapsStudio #169); [] for most users */
   assessments: OwnAssessment[];
+  /** what the user's organisations do about this building (FunderMapsStudio #230); [] when their map does not hold it */
+  followUps: FollowUps[];
 }
 
 /** id = the 16-digit pand number */
@@ -45,7 +48,7 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   const id = `NL.IMBAG.PAND.${pand}`;
   const d = reactive<PanelData>({
     pand, ready: false, failed: false, place: null, analysis: null, statistics: undefined, subsidence: [], reportsReady: false,
-    inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], incidents: [], assessments: [],
+    inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], incidents: [], assessments: [], followUps: [],
   });
   const alive = () => !signal.aborted;
   const first = Promise.allSettled([
@@ -57,6 +60,7 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   api<Subsidence[]>(`product/${id}/subsidence/historic`, { signal }).then((s) => { d.subsidence = Array.isArray(s) ? s : []; }, () => undefined);
   // not a billed call, and [] for most users (and for an API that does not have it yet)
   void loadAssessments(pand, signal).then((list) => { if (alive()) d.assessments = list; });
+  void loadFollowUps(pand, signal).then((list) => { if (alive()) d.followUps = list; });
   const byDate = (a: Row, b: Row) => String(b.create_date ?? '').localeCompare(String(a.create_date ?? ''));
   Promise.allSettled([
     api<{ incidents: Row[]; inquiries: Row[]; inquiry_samples: Row[]; recoveries: Row[]; recovery_samples: Row[] }>(`report/${id}`, { signal }),
@@ -129,4 +133,15 @@ export async function saveAssessment(d: PanelData, organizationId: string, risk:
 export async function reloadAssessments(d: PanelData): Promise<void> {
   const list = await loadAssessments(d.pand);
   if (list.length) d.assessments = list;
+}
+
+/** An organisation's new action on this building, and the next status of one: the answer goes into the building's own data, as above. */
+export async function saveAction(d: PanelData, organizationId: string, kind: Kind, first: NewStatus): Promise<void> {
+  putFollowUps(d, await addAction(d.pand, organizationId, kind, first));
+}
+export async function saveStatus(d: PanelData, organizationId: string, number: number, next: NewStatus): Promise<void> {
+  putFollowUps(d, await addStatus(d.pand, organizationId, number, next));
+}
+function putFollowUps(d: PanelData, e: FollowUps) {
+  d.followUps = d.followUps.map((x) => (x.organization.id === e.organization.id ? e : x));
 }

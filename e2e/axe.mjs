@@ -89,6 +89,14 @@ for (const mode of ['light', 'dark']) {
   await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
   await p.getByRole('dialog', { name: 'Gebiedscijfers' }).getByText('Panden met een adres', { exact: true }).waitFor({ timeout: 15000 }).catch(() => {})
   await audit(p, `user · Gebiedscijfers · ${mode}`)
+  // …with the follow-up actions: a status being changed, then the hotspots without an action and the form for a new one
+  const follow = p.locator('section.follow')
+  await follow.getByRole('button', { name: /^Status wijzigen/ }).first().click()
+  await audit(p, `user · Gebiedscijfers, the status of an action · ${mode}`)
+  await follow.getByRole('button', { name: /^Hotspots zonder actie/ }).click()
+  await follow.getByRole('button', { name: /^Actie vastleggen/ }).first().click({ timeout: 8000 }).catch(() => {})
+  await audit(p, `user · Gebiedscijfers, a hotspot's new action · ${mode}`)
+  await p.keyboard.press('Escape')
   // …and "Eigen bezit" for an organisation that owns no buildings: the explanation and the way to have them linked
   await p.keyboard.press('Escape')
   await post('/__stats', { portfolio: false })
@@ -99,6 +107,16 @@ for (const mode of ['light', 'dark']) {
   await d.getByText(/Op die naam staan nu geen panden/).waitFor({ timeout: 5000 }).catch(() => {})
   await audit(p, `user · Gebiedscijfers, no own buildings · ${mode}`)
   await post('/__stats', { portfolio: true })
+  // "Opvolging" in the building panel: the history of the actions, and the form with an error
+  await p.goto(`${MAP}/map/eigen-kaart/building/0344100000000000/actions?view=flat`)
+  await p.locator('aside.bp .follow .list > li').first().waitFor({ timeout: 30000 }).catch(() => {})
+  await audit(p, `user · building panel, Opvolging · ${mode}`)
+  await p.locator('aside.bp').getByRole('button', { name: 'Actie vastleggen' }).click()
+  await post('/__actions', { fail: 500 })
+  await p.locator('aside.bp').getByLabel('Actie', { exact: true }).selectOption('vfo')
+  await p.locator('aside.bp').getByRole('button', { name: 'Opslaan' }).click()
+  await p.locator('aside.bp').getByRole('alert').waitFor({ timeout: 8000 }).catch(() => {})
+  await audit(p, `user · building panel, a new action that was not saved · ${mode}`)
   await p.context().close()
 }
 await b.close()

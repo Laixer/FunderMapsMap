@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The building panel of a logged-in user: everything the current map app shows for a building. A main view with the
 // key facts and the ways on, and one view per subject (Pand, Locatie, Fundering, Funderingsrisico, Onderzoek, Herstel,
-// Incidenten); the subject is in the address (/map/<mapset>/building/<pand>/<panel>).
+// Incidenten, and Opvolging: what the user's organisation does about it); the subject is in the address
+// (/map/<mapset>/building/<pand>/<panel>).
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { copyText } from '@/ui/toast';
 import type { UiState } from '@/map/controller';
@@ -10,7 +11,10 @@ import { addressLabel, documentLink, loadPanel, meldenLink, pdfReport, save, typ
 import { explanationOf } from './explanation';
 import { NO_DATA, RECOVERY_SAMPLE_FIELDS, SAMPLE_GROUPS, enumLabel, raw, rows, show, type Row } from './fields';
 import OwnAssessment from './OwnAssessment.vue';
-import { reloadAssessments, saveAssessment } from './data';
+import BuildingActions from './BuildingActions.vue';
+import { shownOn } from './actions';
+import type { Kind, NewStatus } from '@/api/actions';
+import { reloadAssessments, saveAction, saveAssessment, saveStatus } from './data';
 import StatisticsDialog from './StatisticsDialog.vue';
 
 /** `model`: the model the map shows when that is another one than the one in use (which this panel always shows) */
@@ -19,7 +23,7 @@ const emit = defineEmits<{ close: []; orbit: [] }>();
 // the address of this page as it stands (the building and where the map looks), for "Link kopiëren"
 const pageUrl = () => location.href;
 
-const VIEWS = ['building', 'location', 'foundation', 'foundation-risk', 'inquiry', 'recovery', 'incidents'] as const;
+const VIEWS = ['building', 'location', 'foundation', 'foundation-risk', 'inquiry', 'recovery', 'incidents', 'actions'] as const;
 type View = 'main' | (typeof VIEWS)[number];
 const asView = (p: string | null): View => ((VIEWS as readonly string[]).includes(p ?? '') ? (p as View) : 'main');
 const view = ref<View>(asView(parseRoute().panel));
@@ -135,6 +139,15 @@ const own = computed(() => {
 });
 const ownLetters = computed(() => (data.value?.assessments ?? []).flatMap((e) => (e.current ? [e.current.risk.toUpperCase()] : [])).join(', '));
 
+// what the user's organisations do about the building (FunderMapsStudio #230); as above, a write goes to the data of
+// the building it was for
+const followUps = computed(() => shownOn(data.value?.followUps ?? [], a.value));
+const followUpCount = computed(() => followUps.value.reduce((n, e) => n + e.actions.length, 0));
+const follow = computed(() => {
+  const d = data.value;
+  return d && { add: (org: string, kind: Kind, first: NewStatus) => saveAction(d, org, kind, first), change: (org: string, number: number, next: NewStatus) => saveStatus(d, org, number, next) };
+});
+
 // ---- onderzoek / herstel / incidenten ----
 const inquiry = computed(() => data.value?.inquiries[page.inquiry] ?? null);
 const recovery = computed(() => data.value?.recoveries[page.recovery] ?? null);
@@ -228,6 +241,7 @@ const ICON = {
   inquiry: 'M11 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v3M14 3v5h5M16.5 19a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18.3 18.8L20.5 21',
   recovery: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5',
   incidents: 'M5 21V4M5 4h12l-2.5 4 2.5 4H5',
+  actions: 'M9 5h11M9 12h11M9 19h11M3.5 5l1 1 2-2M3.5 12l1 1 2-2M3.5 19l1 1 2-2',
   report: 'M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4',
   download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
   back: 'M15 6l-6 6 6 6',
@@ -289,6 +303,7 @@ const ICON = {
             <button class="way" @click="go('location')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.location" /></svg>Locatie</button>
             <button class="way" @click="go('foundation')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.foundation" /></svg>Fundering</button>
             <button class="way" @click="go('foundation-risk')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.risk" /></svg>Funderingsrisico<small v-if="ownLetters" class="some">eigen oordeel: {{ ownLetters }}</small></button>
+            <button v-if="followUps.length" class="way" @click="go('actions')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.actions" /></svg>Opvolging<small :class="{ some: followUpCount }">{{ followUpCount ? count(followUpCount, 'actie', 'acties') : 'geen acties' }}</small></button>
           </div>
           <p class="section">In de buurt</p>
           <div class="ways">
@@ -335,6 +350,12 @@ const ICON = {
           <p v-if="g.why" class="why"><b>Waarom deze risico-indicatie?</b> {{ g.why }}</p>
           <p v-if="g.behind" class="behind"><button class="text" @click="g.behind.open()">{{ g.behind.label }}</button><span v-if="g.behind.what">{{ g.behind.what }}</span></p>
         </section>
+      </template>
+
+      <template v-else-if="view === 'actions'">
+        <h3 tabindex="-1">Opvolging</h3>
+        <BuildingActions v-if="follow && followUps.length" :pand="pand" :entries="followUps" :add="follow.add" :change="follow.change" />
+        <p v-else class="muted">Voor dit pand zijn er geen acties.</p>
       </template>
 
       <template v-else-if="view === 'inquiry' && inquiry">
