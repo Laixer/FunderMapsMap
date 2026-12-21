@@ -36,7 +36,14 @@ export interface Theme {
 
 const FOUNDATION_TYPES = ['foundation-type-established', 'foundation-type-cluster', 'foundation-type-indicative'];
 
-export const GROUPS = ['Fundering', 'Pand', 'Risico', 'Rapportage', 'Gevelscan', 'Meldingen'];
+/**
+ * The subjects the layers are shown under: the tabs above the layer list, in this order. The same names as the shared
+ * kaartbundels of the same subjects. A mapset's layers go under the subject of each layer (subjectOf), so its tabs are
+ * the subjects its own layers have, and a tab never leaves the mapset.
+ */
+export const GROUPS = ['Fundering', 'Risico', 'VFO', 'Pand', 'Rapportage', 'Incidenten'];
+/** a layer this list does not place (none today): after the others */
+const OTHER = 'Overig';
 
 export const THEMES: Theme[] = [
   {
@@ -67,23 +74,23 @@ export const THEMES: Theme[] = [
   { id: 'enforcement-term', group: 'Rapportage', name: 'Handhavingstermijn', layers: ['enforcement-term'] },
   { id: 'monitoring', group: 'Rapportage', name: 'Monitoring', layers: ['monitoring'] },
   { id: 'contractor', group: 'Rapportage', name: 'Uitvoerder', layers: ['contractor'] },
-  // Gevelscan (Verkennend Funderingsonderzoek, facade_scan tiles). The two skew layers carry ids that are crossed
+  // VFO, the facade scan (Verkennend Funderingsonderzoek, facade_scan tiles). The two skew layers carry ids that are crossed
   // against the columns they draw, as in the earlier map app and in the database's layer list:
   //   'skewed-parallel'       draws skewed_perpendicular_facade, the loodmeting      -> named "Loodmeting"
   //   'skewed-perpendicular'  draws skewed_parallel_facade, the lintvoegmeting       -> named "Lintvoegmeting"
   // So each name says what its layer draws, the same way the building panel, the Studio's form and the PDF report
   // name the two measurements (skewed_parallel = lintvoegmeting, skewed_perpendicular = loodmeting). Only the ids are
   // the wrong way round, and they stay: mapsets list their layers by id.
-  { id: 'facade-risk-established', group: 'Gevelscan', name: 'Risico', layers: ['facade-risk-established'] },
-  { id: 'facade-risk', group: 'Gevelscan', name: 'Risico pand (model)', layers: ['facade-risk'] },
-  { id: 'facade-type', group: 'Gevelscan', name: 'Scheuren', layers: ['facade-type'] },
-  { id: 'skewed-parallel', group: 'Gevelscan', name: 'Loodmeting', layers: ['skewed-parallel'] },
-  { id: 'skewed-perpendicular', group: 'Gevelscan', name: 'Lintvoegmeting', layers: ['skewed-perpendicular'] },
-  // Meldingen: the buildings with a melding, and the counts per buurt, wijk and gemeente as areas on the ground
-  { id: 'incident', group: 'Meldingen', name: 'Panden met een melding', layers: ['incident'] },
-  { id: 'incident-neighborhood', group: 'Meldingen', name: 'Per buurt', layers: [], area: 'incident-neighborhood' },
-  { id: 'incident-district', group: 'Meldingen', name: 'Per wijk', layers: [], area: 'incident-district' },
-  { id: 'incident-municipality', group: 'Meldingen', name: 'Per gemeente', layers: [], area: 'incident-municipality' },
+  { id: 'facade-risk-established', group: 'VFO', name: 'Risico', layers: ['facade-risk-established'] },
+  { id: 'facade-risk', group: 'VFO', name: 'Risico pand (model)', layers: ['facade-risk'] },
+  { id: 'facade-type', group: 'VFO', name: 'Scheuren', layers: ['facade-type'] },
+  { id: 'skewed-parallel', group: 'VFO', name: 'Loodmeting', layers: ['skewed-parallel'] },
+  { id: 'skewed-perpendicular', group: 'VFO', name: 'Lintvoegmeting', layers: ['skewed-perpendicular'] },
+  // Incidenten: the buildings with a melding, and the counts per buurt, wijk and gemeente as areas on the ground
+  { id: 'incident', group: 'Incidenten', name: 'Panden met een melding', layers: ['incident'] },
+  { id: 'incident-neighborhood', group: 'Incidenten', name: 'Per buurt', layers: [], area: 'incident-neighborhood' },
+  { id: 'incident-district', group: 'Incidenten', name: 'Per wijk', layers: [], area: 'incident-district' },
+  { id: 'incident-municipality', group: 'Incidenten', name: 'Per gemeente', layers: [], area: 'incident-municipality' },
 ];
 
 /** packed 0xRRGGBB, or -1 when no layer of the theme draws the building */
@@ -270,29 +277,35 @@ export function updateOwners(buildings: Props[]): boolean {
 // the layer exists before any building is loaded: a mapset's layer set and the layer list ask for it
 updateOwners([]);
 
+/** the subject a layer is shown under (GROUPS): the one the full list gives it; the candidate type is a foundation layer */
+export function subjectOf(id: string): string {
+  if (id === CANDIDATE) return 'Fundering';
+  return THEMES.find((t) => t.id === id)?.group ?? OTHER;
+}
+
 /**
- * The themes of a mapset: one per layer of its layer set, in its order and under its names. Building layers colour the
- * buildings, area layers draw on the ground; the building blocks have their own switch and a layer this map does not
- * know (a retired one) is left out. With the foundation types and the recovery layer together, a first theme shows
- * them at once, as switching them all on does in the current map app. A layer on a tile source for some readers only
- * is in the list when the mapset's tile token names that source (`named`), and left out otherwise: the tile server
- * would give nothing for it.
+ * The themes of a mapset: one per layer of its layer set, in its order and under its names, each under its subject
+ * (subjectOf). Building layers colour the buildings, area layers draw on the ground; the building blocks have their own
+ * switch and a layer this map does not know (a retired one) is left out. With the foundation types and the recovery
+ * layer together, a first theme shows them at once, as switching them all on does in the current map app. A layer on a
+ * tile source for some readers only is in the list when the mapset's tile token names that source (`named`), and left
+ * out otherwise: the tile server would give nothing for it.
  */
-export function mapsetThemes(group: string, layers: { id: string; name: string }[], named: string[] = []): Theme[] {
+export function mapsetThemes(layers: { id: string; name: string }[], named: string[] = []): Theme[] {
   const areas = AREA_LAYERS as Record<string, unknown>;
   const themes: Theme[] = [];
   for (const l of layers) {
     if (l.id === 'building-cluster') continue;
     if (NAMED_SOURCE[l.id] && !named.includes(NAMED_SOURCE[l.id])) continue;
-    if (ruleOf(l.id)) themes.push({ id: l.id, group, name: l.name, layers: [l.id] });
-    else if (areas[l.id]) themes.push({ id: l.id, group, name: l.name, layers: [], area: l.id });
+    if (ruleOf(l.id)) themes.push({ id: l.id, group: subjectOf(l.id), name: l.name, layers: [l.id] });
+    else if (areas[l.id]) themes.push({ id: l.id, group: subjectOf(l.id), name: l.name, layers: [], area: l.id });
   }
   const types = FOUNDATION_TYPES.filter((id) => layers.some((l) => l.id === id));
   const recovery = layers.find((l) => l.id === 'foundation-recovery');
   if (types.length && recovery) {
     const typeName = layers.find((l) => l.id === types[0])!.name;
     themes.unshift({
-      id: 'foundation', group, name: `${typeName} en ${recovery.name.toLowerCase()}`,
+      id: 'foundation', group: 'Fundering', name: `${typeName} en ${recovery.name.toLowerCase()}`,
       layers: ['foundation-recovery', ...types],
       sections: [
         { title: typeName, legend: types[0], layers: types },
@@ -301,6 +314,12 @@ export function mapsetThemes(group: string, layers: { id: string; name: string }
     });
   }
   return themes;
+}
+
+/** the subjects of these themes, in the order of GROUPS (a subject none of them has gets no tab) */
+export function subjectsOf(themes: Theme[]): string[] {
+  const present = new Set(themes.map((t) => t.group));
+  return [...GROUPS, OTHER].filter((g) => present.has(g));
 }
 
 function compile(id: string, palette: PaletteName): Compiled {

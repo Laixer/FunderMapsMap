@@ -58,6 +58,8 @@ ok((await historyAsked()) && (await p.locator('section.history').count()) === 1,
 const tilesAsked = (await stubLog()).tiles.filter((t) => t.source === 'building_history')
 ok(tilesAsked.length > 0 && tilesAsked.every((t) => t.token && t.status === 200), 'the history is asked with the mapset\'s tile token', tilesAsked.slice(0, 3))
 
+// the own mapset's drystand layer is under its subject "Risico" (a tab of the mapset)
+await p.getByRole('tab', { name: 'Risico', exact: true }).click()
 await p.getByRole('radio', { name: 'Droogstand', exact: true }).click()
 await p.waitForTimeout(1500)
 const legend = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.legend-card button.row')].map((r) => [r.querySelector('.name')?.textContent.trim() ?? '', Number((r.querySelector('.count')?.textContent ?? '').replace(/\D/g, '')) || 0])))
@@ -101,11 +103,13 @@ ok(JSON.stringify(await legend()) === JSON.stringify(drystandLegend('2025-08')) 
 await setMonth(5)
 ok((await line()) === 'Geen panden veranderden van klasse sinds november 2026' && !(await p.evaluate(() => window.__ctl.flatLayers.some((l) => l.endsWith('-history')))),
   'the last month: nothing changed since, nothing painted over', await line())
+await p.getByRole('tab', { name: 'Fundering', exact: true }).click()
 await p.getByRole('radio', { name: 'Funderingstype', exact: true }).click()
 await setMonth(0)
 ok((await line()).startsWith(`${changedType} panden veranderden van klasse sinds augustus 2024`), 'another layer with a history follows the same month (Funderingstype: "indicative" then)', await line())
 
 // off: now again
+await p.getByRole('tab', { name: 'Risico', exact: true }).click()
 await p.getByRole('radio', { name: 'Droogstand', exact: true }).click()
 await p.locator('section.history .switch').click()
 await p.waitForTimeout(1500)
