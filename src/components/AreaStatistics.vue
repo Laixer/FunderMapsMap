@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // "Gebiedscijfers": the blocks of the Stand van het Land (fundermaps.com/stand-van-het-land.html), counted by the API for
 // an area of the user's own organisation: its whole area, a municipality, district or neighbourhood in it, and with
-// "Alleen eigen bezit" only the buildings the organisation owns. The country and the provinces are the public page
+// "Eigendom: Eigen bezit" only the buildings the organisation owns (never another organisation's: the choice is "Alle
+// panden" or the organisation's own, as the map's "Filter op eigendom"). The country and the provinces are the public page
 // itself (a link), for everyone. A guest gets the explanation and the ways in, and nothing is asked of the API.
 // The figures are drawn as plain HTML bars and tables, the way the public page draws them.
 import { computed, onMounted, reactive, ref } from 'vue';
@@ -46,7 +47,10 @@ const orgId = ref('');
 const org = computed(() => orgs.value?.find((o) => o.id === orgId.value) ?? null);
 const lists = reactive<{ municipality: Area[]; district: Area[]; neighborhood: Area[] }>({ municipality: [], district: [], neighborhood: [] });
 const sel = reactive({ municipality: '', district: '', neighborhood: '' });
+/** "Eigendom": every building (false) or only the organisation's own (true), as the map's "Filter op eigendom" */
 const portfolio = ref(false);
+/** "Eigen bezit" chosen, but no building in our data carries the organisation's name: nothing to count, and that is said */
+const noOwn = computed(() => portfolio.value && !!org.value && !org.value.portfolio);
 /** the area asked: the most precise choice, else the organisation's whole area (only when its map has one) */
 const area = computed(() => sel.neighborhood || sel.district || sel.municipality || (org.value?.fenced ? 'fence' : ''));
 const stats = ref<AreaStatistics | null>(null);
@@ -67,15 +71,17 @@ function why(e: unknown): string {
 let asked = 0;
 async function load() {
   const o = org.value, a = area.value;
+  const mine = ++asked;
   stats.value = null;
   problem.value = '';
-  if (!o || !a) return;
-  const mine = ++asked;
+  busy.value = false;
+  if (!o) return;
+  try { localStorage.setItem(KEY, JSON.stringify({ org: o.id, ...sel, portfolio: portfolio.value })); } catch { /* private mode */ }
+  if (!a || noOwn.value) return;
   busy.value = true;
   try {
-    const s = await areaStatistics(o.id, a, portfolio.value && o.portfolio);
+    const s = await areaStatistics(o.id, a, portfolio.value);
     if (mine === asked) stats.value = s;
-    try { localStorage.setItem(KEY, JSON.stringify({ org: o.id, ...sel, portfolio: portfolio.value })); } catch { /* private mode */ }
   } catch (e) {
     if (mine === asked) problem.value = why(e);
   } finally {
@@ -97,7 +103,8 @@ async function chooseOrg(id: string, saved?: Saved) {
   orgId.value = id;
   sel.municipality = sel.district = sel.neighborhood = '';
   lists.district = []; lists.neighborhood = [];
-  portfolio.value = !!saved?.portfolio && !!org.value?.portfolio;
+  // the ownership choice stays when another of the user's organisations is chosen: then it is that one's own buildings
+  if (saved) portfolio.value = saved.portfolio === true;
   await children('municipality', null);
   // a choice from before, as far as it still holds
   if (saved?.municipality && lists.municipality.some((a) => a.code === saved.municipality)) {
@@ -144,9 +151,17 @@ function login() {
   else location.assign(`${LOGIN_HOST}/login?redirect=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
 }
 const subscribe = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Gebiedscijfers in FunderMaps')}`;
+/** an organisation whose buildings are not on its name in our data: ask for them to be linked */
+const ownMail = computed(() => `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`Eigen bezit in FunderMaps: ${org.value?.name ?? ''}`)}`);
 
-/** the hotspots (class D or E on droogstand or ontwateringsdiepte) on the map: the hotspot layer when the map has it, else a filter */
+/**
+ * the hotspots (class D or E on droogstand or ontwateringsdiepte) on the map: the hotspot layer when the map has it, else
+ * a filter. Of the same buildings the figures counted: with "Eigen bezit" the map's "Filter op eigendom" goes on for this
+ * organisation, with "Alle panden" it goes off.
+ */
 function showHotspots() {
+  const own = !!stats.value?.portfolio;
+  props.ctl.setOwnerOnly(own, own ? org.value?.name : undefined);
   if (!props.ctl.showLayer('hotspot')) {
     props.ctl.setFilter([{ field: 'risk_drystand', op: 'in', value: ['D', 'E'] }, { field: 'risk_dewatering', op: 'in', value: ['D', 'E'] }], 'any');
   }
@@ -250,10 +265,19 @@ const heat = (share: number, c: RiskClass) => ({ background: `color-mix(in srgb,
               <option v-for="a in lists.neighborhood" :key="a.code" :value="a.code">{{ a.name }}</option>
             </select>
           </div>
-          <label v-if="org?.portfolio" class="switch">Alleen eigen bezit<input type="checkbox" :checked="portfolio" @change="choosePortfolio(($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
+          <div class="field"><label for="as-ownership" class="cap">Eigendom</label>
+            <select id="as-ownership" class="select" :value="portfolio ? 'own' : 'all'" @change="choosePortfolio(($event.target as HTMLSelectElement).value === 'own')">
+              <option value="all">Alle panden</option>
+              <option value="own">Eigen bezit</option>
+            </select>
+          </div>
         </div>
 
         <p v-if="problem" class="alert" role="alert">{{ problem }}</p>
+        <section v-else-if="noOwn" class="explain">
+          <p>Eigen bezit zijn de panden die in FunderMaps op naam van {{ org!.name }} staan. Op die naam staan nu geen panden.</p>
+          <div class="actions"><a class="btn secondary" :href="ownMail">Neem contact op</a></div>
+        </section>
         <p v-else-if="!area" class="muted">Kies een gemeente om de cijfers te zien.</p>
         <p v-else-if="busy && !view" class="muted" role="status">De cijfers worden geteld…</p>
 
@@ -264,7 +288,7 @@ const heat = (share: number, c: RiskClass) => ({ background: `color-mix(in srgb,
             <template v-if="view.s.model.refreshed_at"> · berekend op {{ dateText(view.s.model.refreshed_at) }}</template>
           </p>
           <p v-if="view.s.area.partial" class="notice">Alleen het deel van dit gebied dat de kaart van uw organisatie beslaat.</p>
-          <p v-if="!view.total" class="muted">Geen panden met een adres in deze keuze.</p>
+          <p v-if="!view.total" class="muted">{{ view.s.portfolio ? 'Geen panden van het eigen bezit in dit gebied.' : 'Geen panden met een adres in deze keuze.' }}</p>
 
           <template v-else>
             <!-- 1. key figures -->
@@ -415,13 +439,6 @@ a { color: var(--accent-text); }
   appearance: none; -webkit-appearance: none; width: 100%; min-height: 36px; padding: 0 32px 0 10px; border-radius: 10px; border: 1px solid var(--line-2);
   background: var(--solid) var(--chevron) no-repeat right 10px center / 14px; color: var(--ink); font-size: 13.5px; cursor: pointer;
 }
-.switch { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; font-size: 13.5px; font-weight: 500; user-select: none; }
-.switch input { position: absolute; opacity: 0; pointer-events: none; }
-.switch .knob { width: 32px; height: 20px; border-radius: 99px; background: var(--control); position: relative; flex: none; transition: background var(--slow) ease-out; }
-.switch .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); transition: transform var(--slow) var(--ease); }
-.switch input:checked + .knob { background: var(--accent); }
-.switch input:checked + .knob::after { transform: translateX(12px); }
-.switch input:focus-visible + .knob { outline: 2px solid var(--accent); outline-offset: 2px; }
 .result { display: grid; gap: 20px; transition: opacity var(--fast) ease-out; }
 .result.busy { opacity: 0.55; }
 .meta { margin: 0; font-size: 13.5px; color: var(--ink-2); }

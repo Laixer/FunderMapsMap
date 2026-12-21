@@ -89,6 +89,16 @@ for (const mode of ['light', 'dark']) {
   await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
   await p.getByRole('dialog', { name: 'Gebiedscijfers' }).getByText('Panden met een adres', { exact: true }).waitFor({ timeout: 15000 }).catch(() => {})
   await audit(p, `user · Gebiedscijfers · ${mode}`)
+  // …and "Eigen bezit" for an organisation that owns no buildings: the explanation and the way to have them linked
+  await p.keyboard.press('Escape')
+  await post('/__stats', { portfolio: false })
+  await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
+  const d = p.getByRole('dialog', { name: 'Gebiedscijfers' })
+  await d.getByText('Panden met een adres', { exact: true }).waitFor({ timeout: 15000 }).catch(() => {})
+  await d.getByLabel('Eigendom', { exact: true }).selectOption('own')
+  await d.getByText(/Op die naam staan nu geen panden/).waitFor({ timeout: 5000 }).catch(() => {})
+  await audit(p, `user · Gebiedscijfers, no own buildings · ${mode}`)
+  await post('/__stats', { portfolio: true })
   await p.context().close()
 }
 await b.close()

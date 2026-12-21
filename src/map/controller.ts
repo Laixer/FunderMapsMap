@@ -22,7 +22,7 @@ import { PublicSpaceData, bgtWaterTest, cellBox, markWater, neighbourKeys, water
 import { bagId, buildingInfo, type BuildingInfo } from '@/search/search';
 import { fenceExpression, fenceHolds, fenceTest, findMapset, listMapsets, loadMapset, namesMapset, renewMapset, type AreaCodes, type Mapset } from '@/map/mapsets';
 import { loadPosition, savePosition, type Position } from '@/map/position';
-import { loadSession, toLogin } from '@/api/session';
+import { loadSession, session, toLogin } from '@/api/session';
 import { parseRoute, writeRoute, type Route } from '@/map/route';
 import { SIM_SLIDER, parseLink, simLabel, writeLink, type LinkSim } from '@/map/link';
 import { startOrbit, type Orbit } from '@/map/orbit';
@@ -1802,7 +1802,13 @@ export class MapController {
     if (this.flat || this.blockIds.size) this.renderFlat();
   }
 
-  setOwnerOnly(on: boolean) {
+  /**
+   * "Filter op eigendom" on or off. `owner` (Gebiedscijfers, for the organisation chosen there) names which of the
+   * user's own organisations it keeps; a name that is not one of the user's organisations is ignored: the filter is
+   * only ever for the user's own buildings.
+   */
+  setOwnerOnly(on: boolean, owner?: string) {
+    if (owner && session.user?.organizations.some((o) => o.name === owner)) this.ui.owner = owner;
     this.ui.ownerOnly = on && !!this.ui.owner;
     this.applyFence();
   }
