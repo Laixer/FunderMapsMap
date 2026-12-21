@@ -12,8 +12,21 @@ const MODEL_INPUTS: Partial<Record<RiskKey, string>> = {
   bioInfectionRisk: 'het funderingstype, de paallengte en de zakking',
 };
 
+/**
+ * Two sources only model-2027.1 records: `research_bound`, a letter expired research on the building moved (a
+ * calculated letter between its bounds, or the floor it puts on the letter on the basis of research), and
+ * `skew_signal`, a calculated letter a skew measured on the building raised.
+ */
 function sourceLine(key: RiskKey, source: string | null): string {
   switch (source) {
+    case 'research_bound':
+      return MODEL_INPUTS[key]
+        ? `Geschat door het model uit ${MODEL_INPUTS[key]}, begrensd door verlopen onderzoek aan dit pand.`
+        : 'Een ondergrens uit verlopen onderzoek aan dit pand.';
+    case 'skew_signal':
+      return MODEL_INPUTS[key]
+        ? `Geschat door het model uit ${MODEL_INPUTS[key]}, verhoogd door de gemeten scheefstand van dit pand.`
+        : 'Verhoogd door de gemeten scheefstand van dit pand.';
     case 'quickscan': return 'Overgenomen uit het Verkennend Funderingsonderzoek van dit pand.';
     case 'research': return 'Uit onderzoek aan dit pand zelf.';
     case 'herstel': return 'Dit pand heeft funderingsherstel.';
@@ -25,10 +38,13 @@ function sourceLine(key: RiskKey, source: string | null): string {
   }
 }
 
+/** `qs_replaced` and `herstel` only model-2027.1 records: a newer foundation research replaced the VFO, or herstel goes first */
 const GATE_LINE: Record<string, string> = {
   qs_valid: 'Er is een geldig Verkennend Funderingsonderzoek: dat gaat voor op de schatting van het model.',
   qs_expired: 'Het Verkennend Funderingsonderzoek van dit pand is verlopen en telt niet meer mee.',
   fo_leading: 'Een recent funderingsonderzoek gaat voor op het Verkennend Funderingsonderzoek.',
+  qs_replaced: 'Een nieuwer funderingsonderzoek vervangt het Verkennend Funderingsonderzoek van dit pand.',
+  herstel: 'Dit pand heeft funderingsherstel: dat gaat voor op het Verkennend Funderingsonderzoek.',
 };
 
 /** the record of the building a letter rests on: the report the model read it from, or the building's herstel */
@@ -41,7 +57,8 @@ export interface Explanation {
   why: Partial<Record<RiskKey, string>>;
   /**
    * per risk, the record behind the letter, where the model names one (FunderMapsStudio #168): the report it took as
-   * leading for a letter read from the building's own report, the herstel for a letter that rests on herstel. None
+   * leading for a letter read from the building's own report or bounded by it (model-2027.1 then names the report or
+   * VFO that bounds), the herstel for a letter that rests on herstel. None
    * for a QuickScan (the model does not record which one), the bouwblok, the model's estimate or the build year.
    */
   behind: Partial<Record<RiskKey, Behind>>;
@@ -57,7 +74,7 @@ export function explanationOf(analysis: Row | null): Explanation | null {
   for (const r of e.risks) {
     if (r.key === 'drystandRisk' || r.key === 'dewateringDepthRisk' || r.key === 'bioInfectionRisk' || r.key === 'unclassifiedRisk') {
       why[r.key] = sourceLine(r.key, r.source ?? null);
-      if (r.source === 'research' && leading !== null) behind[r.key] = { kind: 'inquiry', id: leading };
+      if ((r.source === 'research' || r.source === 'research_bound') && leading !== null) behind[r.key] = { kind: 'inquiry', id: leading };
       else if (r.source === 'herstel') behind[r.key] = { kind: 'recovery' };
     }
   }
