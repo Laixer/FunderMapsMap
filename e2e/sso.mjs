@@ -113,6 +113,7 @@ await close(p)
 
 // ---- no account enumeration: every address of a domain gets the same page ----
 const seen = []
+let help = ''
 for (const address of ['bestaat@sso.test', 'niemand-onbekend@sso.test']) {
   p = await fresh()
   await p.goto(`${MAP}/login`)
@@ -121,9 +122,11 @@ for (const address of ['bestaat@sso.test', 'niemand-onbekend@sso.test']) {
   await ssoButton(p, 'Microsoft').waitFor({ timeout: 5000 }).catch(() => {})
   await settle(p)
   seen.push(await form(p).innerText())
+  help = await p.locator('.help').innerText()
   await close(p)
 }
-ok(seen[0] === seen[1] && !/account|bestaat|onbekend/i.test(seen[0]), 'two addresses of one domain: the same page, no word about an account', seen)
+// the fixed lines under the form (.help) are there for everybody and do say "account"; the rest may not
+ok(seen[0] === seen[1] && seen[0].includes(help) && !/account|bestaat|onbekend/i.test(seen[0].replace(help, '')), 'two addresses of one domain: the same page, no word about an account', seen)
 
 // ---- only SSO ----
 for (const how of ['Enter', 'click on the password']) {

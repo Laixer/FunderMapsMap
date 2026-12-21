@@ -30,4 +30,11 @@ export const ALL_LAYERS = env.DEV || env.VITE_ALL_LAYERS === '1';
 export const MELDEN = (env.VITE_MELDEN_URL ?? 'https://melden.fundermaps.com').replace(/\/$/, '');
 /** where a user's questions go when their organisation has no account holder */
 export const CONTACT_EMAIL = env.VITE_CONTACT_EMAIL ?? 'info@fundermaps.com';
+/** the maps anybody can look at without an account, one per municipality: the login page links to them */
+export const PUBLIC_MAPS = [
+  { slug: 'dordrecht-publiek', name: 'Dordrecht' },
+  { slug: 'oudewater-publiek', name: 'Oudewater' },
+  { slug: 'schiedam-publiek', name: 'Schiedam' },
+  { slug: 'woerden-publiek', name: 'Woerden' },
+];
 export const COMMIT = env.VITE_GIT_COMMIT_HASH ?? 'dev';
