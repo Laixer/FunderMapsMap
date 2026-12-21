@@ -22,13 +22,25 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Type check and build
         run: pnpm build
+      - name: Every browser check is in one e2e shard
+        run: |
+          want=$(grep -oP 'checks=\(\K[a-z ]+(?=\))' e2e/run.sh | tr ' ' '\n' | sort)
+          have=$(grep -v '^#' e2e/shards.txt | tr ' ' '\n' | grep . | sort)
+          diff <(echo "$want") <(echo "$have") || { echo "e2e/shards.txt does not match run.sh's list of checks (above)"; exit 1; }
 
   # The regression gate before a merge deploys the public map: the map built against a stand-in API and tile server
   # (e2e/stub.mjs, made-up data; nothing live is asked) and driven in Chrome: a guest, a login, the building panel, the
   # legend switches, an axe pass and the tile token after a sleep (fake clock). Run the same locally with `pnpm e2e`.
+  # Split over four parallel jobs (e2e/shards.txt, each with its own build and stand-in): one after the other the checks
+  # took ~8-10 minutes, split ~3. A public repository: the extra jobs cost no Actions minutes.
   e2e:
+    name: e2e (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -38,6 +50,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Checks in a browser
-        run: bash e2e/run.sh
+        run: bash e2e/run.sh $(grep -v '^#' e2e/shards.txt | sed -n '${{ matrix.shard }}p')
         env:
           E2E_CHANNEL: chrome
