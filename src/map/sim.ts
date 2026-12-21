@@ -54,7 +54,7 @@ export const KIND_LABEL: Record<Kind, string> = {
 export const HEAD_DEPTH: Record<Kind, number> = { wood: 1.5, charger: 2.5, concrete: 0.8, shallow: 0.6, other: 1.0 };
 /** schematic pile length to the bearing sand, metres under the street (the data tiles carry no pile length) */
 export const TIP_DEPTH: Record<Kind, number> = { wood: 13, charger: 14, concrete: 16, shallow: 0.95, other: 12 };
-/** "Ondergrond" draws depth this many times deeper, or a few decimetres of dry wood would not show */
+/** "Grondwater" draws depth this many times deeper, or a few decimetres of dry wood would not show */
 export const UNDER_EXAGGERATION = 2.5;
 /** …and the piles only down to this depth (metres, real): the rest would only fill the picture */
 export const DRAWN_DEPTH = 6;

@@ -105,7 +105,7 @@ async function place(query: string, near: { lon: number; lat: number }, select: 
   return t ? { target: { ...t, buildingId: select ? t.buildingId : undefined }, label: hits[0].label } : null;
 }
 
-const SIM_NAME: Record<SimMode, string> = { off: 'uit', under: 'Ondergrond', sink: 'Bodemdaling', flood: 'Hoosbui' };
+const SIM_NAME: Record<SimMode, string> = { off: 'uit', under: 'Grondwater', sink: 'Bodemdaling', flood: 'Hoosbui' };
 const SIM_RANGE = { under: { key: 'water', min: -100, max: 50, step: 5 }, sink: { key: 'year', min: NOW_YEAR, max: LAST_YEAR, step: 1 }, flood: { key: 'flood', min: 0, max: 80, step: 5 } } as const;
 const VIEW_DONE: Record<string, string> = { zoom_in: 'Ingezoomd', zoom_out: 'Uitgezoomd', '3d': '3D-weergave', '2d': '2D-weergave', look_around: 'Rondkijken' };
 
@@ -206,7 +206,7 @@ async function run(ctl: MapController, ui: UiState, actions: AskAction[], answer
           const r = SIM_RANGE[mode];
           const v = Math.min(r.max, Math.max(r.min, Math.round(args.value / r.step) * r.step));
           ctl.setSimValue(r.key, v);
-          detail = mode === 'sink' ? `, ${v}` : mode === 'under' ? `, grondwater ${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} cm` : `, ${v} cm water`;
+          detail = mode === 'sink' ? `, ${v}` : mode === 'under' ? `, ${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} cm` : `, ${v} cm water`;
         }
         done.push(mode === 'off' ? '“Wat als” uit' : `Wat als: ${SIM_NAME[mode]}${detail}`);
         break;

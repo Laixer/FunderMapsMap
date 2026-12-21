@@ -83,7 +83,7 @@ for (const mode of ['light', 'dark']) {
   await audit(p, `the "Wat als" hint open · ${mode}`)
   if (mode === 'light') {
     // a click on a mode: found it, the hint is done
-    await p.getByRole('radio', { name: 'Ondergrond', exact: true }).click()
+    await p.getByRole('radio', { name: 'Grondwater', exact: true }).click()
     ok((await gone(p, 'sim')) && (await stored(p, 'sim')) !== null, 'a click on a "Wat als" mode retires its hint')
   } else {
     await p.keyboard.press('Escape')
@@ -173,7 +173,7 @@ for (const mode of ['light', 'dark']) {
   ok((await gone(p, 'sim')) && (await stored(p, 'sim')) !== null, 'a "Wat als" mode chosen retires its hint')
   // the modes are one stop for Tab: the chosen one
   const stops = await p.locator('aside.panel section.sim [role="radio"]').evaluateAll((els) => els.filter((e) => e.tabIndex === 0).map((e) => e.textContent.trim()))
-  ok(stops.length === 1 && stops[0] === 'Ondergrond', '"Wat als": one Tab stop in its modes, the chosen one', stops)
+  ok(stops.length === 1 && stops[0] === 'Grondwater', '"Wat als": one Tab stop in its modes, the chosen one', stops)
   // a mode on, as the 3D models would fill it (the stand-in has none): its part in the panel passes axe
   await p.evaluate(() => { const s = window.__ctl.ui.sim; s.mode = 'sink'; s.stats = [{ value: '12', label: 'panden ≥ 10 cm gezakt in 2051', worse: true }, { value: '4,1 cm', label: 'gemiddeld gezakt', worse: false }]; s.legend = [{ color: '#EEF1F8', label: '< 2 cm' }, { color: '#2A2F7F', label: '> 30 cm' }]; s.note = 'Gemeten zakking rechtdoor doorgetrokken. Geen voorspelling.' })
   ok(await p.locator('aside.panel section.sim').getByRole('slider', { name: 'Jaar' }).isVisible() && (await p.locator('aside.panel section.sim .stats > div').count()) === 2,

@@ -2202,7 +2202,7 @@ export class MapController {
     return out.sort((a, b) => a.d - b.d);
   }
 
-  /** piles and the groundwater table ("Ondergrond"), or the street water and the rain ("Hoosbui"), around the view */
+  /** piles and the groundwater table ("Grondwater"), or the street water and the rain ("Hoosbui"), around the view */
   private simGeometry() {
     const layer = this.layer;
     const sim = this.ui.sim;

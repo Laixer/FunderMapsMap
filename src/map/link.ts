@@ -27,11 +27,11 @@ export const SIM_SLIDER: Record<LinkSim['mode'], { key: SimKey; min: number; max
   flood: { key: 'flood', min: 0, max: 80, step: 5 },
 };
 
-/** a mode with its slider in a few Dutch words: "Bodemdaling, 2051", "Ondergrond, grondwater −40 cm" */
+/** a mode with its slider in a few Dutch words: "Bodemdaling, 2051", "Grondwater, −40 cm" */
 export function simLabel(mode: LinkSim['mode'], value: number): string {
   if (mode === 'sink') return `Bodemdaling, ${value}`;
   if (mode === 'flood') return `Hoosbui, ${value} cm water`;
-  return `Ondergrond, grondwater ${value === 0 ? 'zoals nu' : `${value > 0 ? '+' : '−'}${Math.abs(value)} cm`}`;
+  return `Grondwater, ${value === 0 ? 'zoals nu' : `${value > 0 ? '+' : '−'}${Math.abs(value)} cm`}`;
 }
 
 const MAX_CONDITIONS = 20;

@@ -13,7 +13,7 @@ const sim = computed(() => props.ui.sim);
 
 const MODES: { id: SimMode; label: string; icon: string }[] = [
   { id: 'off', label: 'Nu', icon: 'M4 20V10l5-4 5 4v10M14 20v-7l3-2 3 2v7M3 20h18' },
-  { id: 'under', label: 'Ondergrond', icon: 'M3 9h18M6 9v11M10 9v11M14 9v11M18 9v11M3 15c3-1.5 6 1.5 9 0s6-1.5 9 0' },
+  { id: 'under', label: 'Grondwater', icon: 'M3 9h18M6 9v11M10 9v11M14 9v11M18 9v11M3 15c3-1.5 6 1.5 9 0s6-1.5 9 0' },
   { id: 'sink', label: 'Bodemdaling', icon: 'M5 4v9l3 3M12 4v12M19 4v9l-3 3M4 20h16' },
   { id: 'flood', label: 'Hoosbui', icon: 'M7 3l-1 3M12 3l-1 3M17 3l-1 3M3 13c2-1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0M3 18c2-1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0' },
 ];
