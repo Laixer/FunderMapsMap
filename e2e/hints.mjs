@@ -166,7 +166,13 @@ for (const mode of ['light', 'dark']) {
   ok((await p.locator('[data-for]').count()) === 1, '…one hint at a time')
   await hint(p, 'ask').getByRole('button', { name: 'Tip sluiten' }).click()
   ok((await gone(p, 'ask')) && (await stored(p, 'ask')) !== null, 'the × closes it for good')
-  ok(await shows(p, 'sim'), 'then, a moment later, the "Wat als" hint')
+  // "Wat als" comes after the layers and their classes: with a mapset of several layers it is below the panel's fold in
+  // this window, and a hint only points at what is in sight
+  const below = await p.evaluate(() => { const r = document.querySelector('[data-hint="sim"]').getBoundingClientRect(); const b = document.querySelector('aside.panel .body').getBoundingClientRect(); return r.top + r.height / 2 > b.bottom })
+  ok(below ? !(await shows(p, 'sim', 3000)) : true, '"Wat als" out of sight in the panel: no hint pointing at it yet', { below })
+  // brought into the panel's view (again while the classes above it fill in: they push it down)
+  const inView = await p.waitForFunction(() => { document.querySelector('[data-hint="sim"]').scrollIntoView({ block: 'nearest' }); return !!document.querySelector('[data-for="sim"]') }, null, { timeout: 20000, polling: 500 }).then(() => true, () => false)
+  ok(inView && (await shows(p, 'sim')), 'then, a moment later (and in sight), the "Wat als" hint')
   ok((await p.locator('[data-for]').count()) === 1, '…alone')
   // "Wat als" in use (a mode chosen another way than a click on its modes): the hint is done
   await p.evaluate(() => { window.__ctl.ui.sim.mode = 'under' })

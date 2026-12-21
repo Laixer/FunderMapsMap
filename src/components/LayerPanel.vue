@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// Left panel: brand, address search, the mapset, its subject tabs, layer list, "Tijdlijn" and "Wat als", legend with counts, and the
-// display switches.
+// Left panel: brand, address search, the mapset, its subject tabs, the layers with their classes and counts, "Tijdlijn",
+// "Wat als", "Gebiedscijfers", and the display switches.
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { MapController, UiState } from '@/map/controller';
+import type { LegendRowView, MapController, UiState } from '@/map/controller';
 import { session } from '@/api/session';
 import SearchBox from './SearchBox.vue';
 import UserMenu from './UserMenu.vue';
@@ -35,8 +35,8 @@ onBeforeUnmount(() => seeEnd?.disconnect());
 
 // A legend row under the pointer shows only its buildings on the map; not on a touch screen, where a tap is the switch.
 // Only when the pointer itself moved onto the row: a row that slides under a pointer standing still (a part of the
-// panel above it opens, "Wat als" comes with the 3D view, the list scrolls) shows nothing, and any such change of the
-// panel's layout takes the focus away. The browser does tell such a row the pointer "entered" it.
+// panel above it opens, a filter comes over the layers, another layer opens, the list scrolls) shows nothing, and any
+// such change of the panel's layout takes the focus away. The browser does tell such a row the pointer "entered" it.
 const canHover = matchMedia('(hover: hover)').matches;
 /** where the pointer was at its last move anywhere in the page, and the row asked for last */
 let lastAt: [number, number] | null = null;
@@ -80,8 +80,24 @@ const boxTitle = (l: UiState['layers'][number]) => (!l.stackable ? undefined
   : l.fixed === 'part' ? 'Hoort bij een laag die aan staat' : l.fixed === 'last' ? 'Er staat altijd één laag aan'
   : l.on ? 'Niet meer samen tonen' : 'Samen met de andere lagen tonen');
 const canStack = computed(() => props.ui.layers.filter((l) => l.stackable).length > 1);
-// the names and the boxes are two columns that share their rows, so a name on two lines keeps its box beside it
-const rows = computed(() => ({ gridRow: `1 / span ${Math.max(1, props.ui.layers.length)}` }));
+// Classes without a building around the view fold into one line per part of the legend ("5 klassen zonder panden"),
+// when there are two or more; one that is switched off stays in sight, so it can be switched on again.
+const showEmpty = ref(false);
+/** the legend's parts under the layer of the list each belongs to (controller: LegendSectionView.layer) */
+const classes = computed(() => {
+  const by = new Map<string, { key: number; title: string; rows: LegendRowView[]; empties: number }[]>();
+  props.ui.legend.sections.forEach((s, i) => {
+    const quiet = s.rows.filter((r) => r.empty && !r.off && r.key !== null);
+    const fold = quiet.length >= 2;
+    const rows = fold && !showEmpty.value ? s.rows.filter((r) => !quiet.includes(r)) : s.rows;
+    by.set(s.layer, [...(by.get(s.layer) ?? []), { key: i, title: s.title, rows, empties: fold ? quiet.length : 0 }]);
+  });
+  return by;
+});
+/** a layer opens when classes stand under it, or it is the chosen one and the map has something to say (loading) */
+const opens = (id: string) => classes.value.has(id) || (id === props.ui.themeId && !!props.ui.legend.message);
+/** the layer whose classes come last: "Alles tonen" and the legend's note close the classes there */
+const lastOpen = computed(() => props.ui.legend.sections.at(-1)?.layer ?? props.ui.themeId);
 // on a phone the building's panel (a guest's login card) needs the room, and a place searched for wants to be seen: the
 // layer panel folds when a building opens and after a choice in the search
 watch(() => !!props.ui.info || !!props.ui.loginCard, (open) => { if (open && phone()) collapsed.value = true; });
@@ -136,20 +152,46 @@ const hint = computed(() => [
       <div v-if="ui.groups.length > 1" class="tabs" role="tablist" aria-label="Onderwerp" :style="subjectColumns">
         <button v-for="g in ui.groups" :key="g" role="tab" :aria-selected="g === ui.group" @click="ctl.setGroup(g)">{{ g }}</button>
       </div>
-      <!-- A layer's name shows that layer by itself. The box beside it shows it together with the others that are on:
-           where they overlap, the layer highest in the list colours the building. Two columns over the same rows. -->
-      <section class="part">
-        <span class="cap">Kaartlagen</span>
-        <div class="layers">
-          <div class="names" role="radiogroup" aria-label="Kaartlaag" :style="rows">
-            <button v-for="l in ui.layers" :key="l.id" class="layer" :class="{ on: l.on }" role="radio" :aria-checked="l.id === ui.themeId" @click="ctl.setTheme(l.id)">
+      <!-- One block for the layers and their classes (Laixer/FunderMapsMap#99). A layer's name shows that layer by itself;
+           the box beside it shows it together with the others that are on: where they overlap, the layer highest in the
+           list colours the building. A layer that is on opens and shows its classes under its name (the parts of a
+           combined layer each under their own name), with their counts; a class is a switch. The count, its area and
+           the filter are said once, at the head of the block. -->
+      <section class="legend-card" aria-labelledby="layers-cap">
+        <div class="legend-head"><span id="layers-cap" class="cap">Kaartlagen</span><span class="muted" aria-live="polite">{{ ui.legend.total }}</span></div>
+        <!-- the counts are of the buildings loaded around the view: this draws where that is -->
+        <button v-if="ui.legend.total" type="button" class="area" :aria-pressed="ui.countArea" @click="ctl.setCountArea(!ui.countArea)">{{ ui.countArea ? 'Telgebied verbergen' : 'Telgebied tonen op de kaart' }}</button>
+        <!-- the filter "Vraag de kaart" set: its buildings are the ones counted in the classes below -->
+        <FilterChips v-if="ui.filter.chips.length" class="filtered" :ui="ui" :ctl="ctl" />
+        <div class="layers" role="radiogroup" aria-label="Kaartlaag">
+          <div v-for="l in ui.layers" :key="l.id" class="item" :class="{ open: opens(l.id) }">
+            <button class="layer" :class="{ on: l.on }" role="radio" :aria-checked="l.id === ui.themeId" @click="ctl.setTheme(l.id)">
               <span>{{ l.name }}</span><span class="ramp" :style="{ background: l.ramp }"></span>
             </button>
-          </div>
-          <div v-if="canStack" class="alsos" role="group" aria-label="Lagen samen tonen" :style="rows">
-            <label v-for="l in ui.layers" :key="l.id" class="also" :class="{ none: !l.stackable, part: l.fixed === 'part', fixed: !!l.fixed }" :title="boxTitle(l)">
+            <label v-if="canStack" class="also" :class="{ none: !l.stackable, part: l.fixed === 'part', fixed: !!l.fixed }" :title="boxTitle(l)">
               <input v-if="l.stackable" type="checkbox" :checked="l.on" :disabled="!!l.fixed" :aria-label="`${l.name} samen met andere lagen tonen`" @change="ctl.toggleLayer(l.id)">
             </label>
+            <div v-if="opens(l.id)" class="classes">
+              <p v-if="l.id === ui.themeId && ui.legend.message" class="muted message" aria-live="polite">{{ ui.legend.message }}</p>
+              <template v-for="s in classes.get(l.id) ?? []" :key="s.key">
+                <div v-if="s.title" class="section" :class="{ rule: !s.title.trim() }">{{ s.title }}</div>
+                <!-- a class is a switch: off, its buildings are no longer coloured, so the classes left on stand out -->
+                <component :is="r.key === null ? 'div' : 'button'" v-for="r in s.rows" :key="r.name" class="row" :class="{ empty: r.empty, off: r.off, focus: r.key !== null && ui.legend.focus === r.key }"
+                  v-bind="r.key === null ? {} : { type: 'button', 'aria-pressed': !r.off, title: r.off ? 'Weer tonen op de kaart' : 'Verbergen op de kaart' }"
+                  @click="r.key !== null && ctl.toggleRow(r.key)" @pointermove="rowMove($event, r.key)" @pointerleave="rowLeave">
+                  <span class="sw" :style="{ background: r.color }"></span><span class="name">{{ r.name }}</span><span class="count">{{ r.count }}</span>
+                  <span class="bar"><i :style="{ width: r.width + '%', background: r.color }"></i></span>
+                </component>
+                <!-- classes without a building around the view: folded into one line, which opens them -->
+                <button v-if="s.empties" type="button" class="empties" :aria-expanded="showEmpty" @click="showEmpty = !showEmpty">
+                  {{ showEmpty ? 'Klassen zonder panden verbergen' : `${s.empties} klassen zonder panden` }}
+                </button>
+              </template>
+              <template v-if="l.id === lastOpen">
+                <button v-if="ui.legend.anyOff" type="button" class="all" @click="ctl.showAllRows()">Alles tonen</button>
+                <p v-if="ui.legend.note" class="note">{{ ui.legend.note }}</p>
+              </template>
+            </div>
           </div>
         </div>
       </section>
@@ -165,26 +207,6 @@ const hint = computed(() => [
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
         <span><strong>Gebiedscijfers</strong><small>Funderingen, risico en hotspots van uw gebied</small></span>
       </button>
-      <section class="legend-card" aria-live="polite">
-        <div class="legend-head"><strong>{{ ui.legend.title }}</strong><span class="muted">{{ ui.legend.total }}</span></div>
-        <!-- the counts are of the buildings loaded around the view: this draws where that is -->
-        <button v-if="ui.legend.total" type="button" class="area" :aria-pressed="ui.countArea" @click="ctl.setCountArea(!ui.countArea)">{{ ui.countArea ? 'Telgebied verbergen' : 'Telgebied tonen op de kaart' }}</button>
-        <!-- the filter "Vraag de kaart" set: its buildings are the ones counted in the rows below -->
-        <FilterChips v-if="ui.filter.chips.length" class="filtered" :ui="ui" :ctl="ctl" />
-        <p v-if="ui.legend.message" class="muted">{{ ui.legend.message }}</p>
-        <template v-for="(s, i) in ui.legend.sections" :key="i">
-          <div v-if="s.title" class="section" :class="{ rule: !s.title.trim() }">{{ s.title }}</div>
-          <!-- a row of the layer is a switch: off, its buildings are no longer coloured, so the rows left on stand out -->
-          <component :is="r.key === null ? 'div' : 'button'" v-for="r in s.rows" :key="r.name" class="row" :class="{ empty: r.empty, off: r.off, focus: r.key !== null && ui.legend.focus === r.key }"
-            v-bind="r.key === null ? {} : { type: 'button', 'aria-pressed': !r.off, title: r.off ? 'Weer tonen op de kaart' : 'Verbergen op de kaart' }"
-            @click="r.key !== null && ctl.toggleRow(r.key)" @pointermove="rowMove($event, r.key)" @pointerleave="rowLeave">
-            <span class="sw" :style="{ background: r.color }"></span><span class="name">{{ r.name }}</span><span class="count">{{ r.count }}</span>
-            <span class="bar"><i :style="{ width: r.width + '%', background: r.color }"></i></span>
-          </component>
-        </template>
-        <button v-if="ui.legend.anyOff" type="button" class="all" @click="ctl.showAllRows()">Alles tonen</button>
-        <p v-if="ui.legend.note" class="note">{{ ui.legend.note }}</p>
-      </section>
       <section class="settings">
         <span class="cap">Weergave</span>
         <div class="switches">
@@ -266,11 +288,17 @@ h1 { margin: 0; font-size: 16px; font-weight: 680; letter-spacing: -0.015em; lin
 .about .md { padding: 0 12px 10px; color: var(--ink-2); line-height: 1.5; max-height: 40vh; overflow: auto; }
 .about .md :deep(p) { margin: 0 0 8px; }
 .about .md :deep(a) { color: var(--accent-text); }
-/* ---- the layers ---- */
-.layers { display: grid; grid-template-columns: 1fr auto; row-gap: 2px; column-gap: 4px; margin: 0 -4px; }
-.names, .alsos { display: grid; grid-template-rows: subgrid; }
-.names { grid-column: 1; }
-.alsos { grid-column: 2; }
+/* ---- the layers, each with its classes under it when it is on ---- */
+.legend-card { display: grid; gap: 8px; }
+.legend-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.legend-head .muted { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.layers { display: grid; row-gap: 2px; margin: 0 -4px; }
+/* a layer: its name, the box beside it, and under both its classes */
+.item { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 4px; }
+/* the classes hang under the name, a line along their left side ties them to it */
+.classes { grid-column: 1 / -1; margin: 4px 12px 10px 16px; padding-left: 12px; border-left: 2px solid var(--line); }
+.classes > :first-child { margin-top: 0; }
+.message { margin: 2px 0; font-size: 13px; }
 .layer {
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 36px;
   text-align: left; border: 0; padding: 6px 12px; border-radius: 10px; background: transparent; color: var(--ink-2); font-size: 13.5px; font-weight: 500;
@@ -299,15 +327,10 @@ h1 { margin: 0; font-size: 16px; font-weight: 680; letter-spacing: -0.015em; lin
 /* on, and not to be switched off here: grey, so it does not ask to be clicked */
 .also input:disabled:checked { opacity: 1; background: var(--control); border-color: transparent; }
 .also input:disabled:checked::after { background: var(--solid); }
-/* ---- the legend ---- */
-.legend-card { border-top: 1px solid var(--line); padding-top: 16px; }
-.legend-card > p.muted { margin: 4px 0; font-size: 13px; }
-.legend-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-bottom: 8px; }
-.legend-head strong { font-size: 14px; font-weight: 650; letter-spacing: -0.005em; }
-.area { display: block; margin: -4px 0 8px; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--accent-text, var(--accent)); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+/* ---- the classes ---- */
+.area { display: block; justify-self: start; margin: -4px 0 0; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--accent-text, var(--accent)); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .area:hover { text-decoration-thickness: 2px; }
-.filtered { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--raise); }
-.legend-head span { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.filtered { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--raise); }
 .section { font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 12px 0 4px; }
 /* a part without a name ("Niet in deze laag"): a line apart from the rows above */
 .section.rule { height: 1px; margin: 8px 0; background: var(--line); }
@@ -326,6 +349,9 @@ button.row.focus { background: var(--accent-soft); }
 .row.off .name { text-decoration: line-through; color: var(--muted); }
 .row.off .sw { background: transparent !important; box-shadow: inset 0 0 0 1.5px var(--muted); opacity: 1; }
 .row.off .bar i { opacity: 0.25; }
+/* the line that opens the classes without buildings: quiet, as those classes are */
+.empties { display: block; margin: 2px -8px 0; padding: 4px 8px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 12.5px; color: var(--muted); text-align: left; cursor: pointer; transition: background var(--fast) ease-out, color var(--fast) ease-out; }
+.empties:hover { background: var(--raise); color: var(--ink-2); }
 .all { margin-top: 8px; border: 1px solid var(--line-2); background: transparent; color: var(--ink-2); font-size: 12.5px; font-weight: 550; padding: 0 12px; border-radius: 99px; cursor: pointer; min-height: 28px; transition: background var(--fast) ease-out, color var(--fast) ease-out; }
 .all:hover { background: var(--raise); color: var(--ink); }
 .note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
@@ -359,7 +385,7 @@ button.row.focus { background: var(--accent-soft); }
 }
 /* under a finger every target is 44 px at least (WCAG 2.5.5); a small one keeps its look and gets the room around it */
 @media (pointer: coarse) {
-  .layer, .tabs button, .mapset, .about summary, .switch, button.row { min-height: 44px; }
+  .layer, .tabs button, .mapset, .about summary, .switch, button.row, .empties { min-height: 44px; }
   button.row { align-content: center; }
   .also { min-width: 44px; }
   .area { display: flex; align-items: center; min-height: 44px; margin: -6px 0 2px; }

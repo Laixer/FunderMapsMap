@@ -30,6 +30,10 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
 - `stats.mjs`: the building panel's statistics, drawn by our own code (`src/panel/StatChart.vue`, no chart library):
   the axis and pie arithmetic, then the six charts with made-up numbers, their tooltips, the legend switches, dark;
 - `legend.mjs`: legend rows as switches: one off takes its buildings' colour away, "Alles tonen" brings it back;
+- `layers.mjs`: "Kaartlagen" and the legend as one block: a layer that is on shows its classes under its own name (the
+  parts of a combined layer under theirs), no layer name twice, the count and the filter once at its head, the closing
+  rows under the classes, classes without buildings folded into one line, "Tijdlijn", "Wat als" and "Gebiedscijfers"
+  after it, a computer and a phone;
 - `bundles.mjs`: "Kaartbundel" as one choice with every mapset, and under it the subjects of the open mapset's own
   layers as tabs that stay inside it (none for a mapset of one subject, none of it for a guest), a computer and a phone;
 - `axe.mjs`: axe-core (WCAG 2.x A and AA) over the main states, light and dark; a broken rule fails the check unless
@@ -69,6 +73,12 @@ Never point these checks at the live tile server: it limits every caller.
   layer highest in the list colours it, and each layer keeps its own legend. A layer that is a part of one that is on
   (the combined foundation layer brings its own) shows as on already. Layers drawn on the ground are not stacked. The
   choice is remembered per mapset.
+- **Layers and legend, one block:** under "Kaartlagen" a layer that is on opens and shows its classes (colour, count,
+  a switch each) under its own name; the classes of the combined foundation layer stand under its parts' names, so no
+  name is in the panel twice (`LegendSectionView.layer` in `src/map/controller.ts`). The count of the buildings around
+  the view, "Telgebied tonen op de kaart" and the filter are at the head of the block, "Niet in deze laag" and "Buiten
+  het filter" close the classes, and two or more classes without a building fold into one line. "Tijdlijn", "Wat
+  als" and "Gebiedscijfers" come after the block.
 - **Ownership (layer `owner`, "Eigendom"):** hundreds of owners do not fit a legend, so this layer's rule and legend
   are made from the buildings loaded around the view (`updateOwners` in `src/engine/themes.ts`): the 12 owners with
   the most buildings get a colour and a legend row each, every other owner shares the row "Overig corporatiebezit", a
