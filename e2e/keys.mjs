@@ -117,5 +117,33 @@ const small = (p, selectors) => p.evaluate(async (selectors) => {
   ok(p.errors.length === 0, 'no script errors', p.errors)
   await p.context().close()
 }
+
+// a phone, a user: the follow-up actions, in "Gebiedscijfers" and in the building panel, with their form open
+{
+  const p = await page(b, PHONE)
+  await login(p, '/map/eigen-kaart?view=flat&debug')
+  await accept(p, 3000)
+  await started(p)
+  await p.getByRole('button', { name: 'Paneel in- of uitklappen' }).click()
+  await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
+  const s = p.locator('section.follow')
+  await s.locator('.rows li').first().waitFor({ timeout: 15000 }).catch(() => {})
+  await s.getByRole('button', { name: /^Status wijzigen/ }).first().click()
+  await p.waitForTimeout(400)
+  const area = await small(p, ['section.follow .tabs button', 'section.follow .bar .select', 'section.follow .place', 'section.follow .do .text', 'section.follow form .select', 'section.follow form .input', 'section.follow form .btn'])
+  ok(area.out.length === 0 && area.seen >= 14, `the actions in Gebiedscijfers on a phone: 44 px (${area.seen} measured)`, area.out)
+  ok(await p.evaluate(() => { const d = document.querySelector('dialog[open]'); return d.scrollWidth <= d.clientWidth }), '…and nothing runs off the side')
+  await p.context().close()
+  const q = await page(b, PHONE)
+  await login(q, '/map/eigen-kaart/building/0344100000000000/actions?view=flat&debug')
+  await accept(q, 3000)
+  await q.locator('.follow .list > li').first().waitFor({ timeout: 30000 }).catch(() => {})
+  await q.getByRole('button', { name: 'Actie vastleggen' }).click()
+  await q.waitForTimeout(400)
+  const panel = await small(q, ['.follow .text', '.follow form .select', '.follow form .input', '.follow form .btn'])
+  ok(panel.out.length === 0 && panel.seen >= 7, `…and in the building panel (${panel.seen} measured)`, panel.out)
+  ok(p.errors.length === 0 && q.errors.length === 0, 'no script errors', [...p.errors, ...q.errors])
+  await q.context().close()
+}
 await b.close()
 done('keys')

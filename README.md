@@ -35,7 +35,10 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
 - `token.mjs`: the tile token after a sleep, with a fake clock: a fresh one on waking, one renewal for refused tiles,
   no stream of renewals from a server that refuses every token;
 - `area.mjs`: "Gebiedscijfers": a guest asks the API nothing and gets the way in; a user gets the figures of the
-  organisation's area, a district, the own buildings, and the hotspots as the filter on the map.
+  organisation's area, a district, the own buildings, and the hotspots as the filter on the map;
+- `actions.mjs`: the follow-up actions on hotspots ("Opvolging"): the history on a building, a new action and a new status
+  by mouse and keyboard, the lists in Gebiedscijfers, a user who may only read, a refused write, an API without the
+  routes, and a guest, who sees nothing of it and causes no call.
 
 Locally: `pnpm e2e` (or `bash e2e/run.sh guest`), ports 4981 and 4997; Playwright's own headless Chromium
 (`pnpm exec playwright-core install chromium-headless-shell` once), or the installed Chrome with `E2E_CHANNEL=chrome`.
@@ -136,6 +139,16 @@ Never point these checks at the live tile server: it limits every caller.
   map: the hotspot layer when the map has one, else a filter. The country and the provinces are the public page itself,
   for everyone; a guest gets that link and the way in, and nothing is asked of the API. The choice is remembered in the
   browser.
+- **Follow-up actions on hotspots** (FunderMapsStudio #230), "Opvolging": what an organisation does about a building in
+  class D or E: one of seven kinds (a Verkennend Funderingsonderzoek, monitoring, a repeat, small or full repair,
+  demolition, the remaining exploitation) with a status (planned, in progress, completed, cancelled), a day and a note.
+  In the building panel (`src/panel/BuildingActions.vue`, `…/building/<pand>/actions`) with the history of each action,
+  and in Gebiedscijfers (`src/components/AreaActions.vue`) as two lists for the area on the screen: the actions there,
+  and the hotspots that have none yet. One form for both (`src/components/ActionForm.vue`), the calls in
+  `src/api/actions.ts` (`/api/map/actions…`, a logged-in session only). Users see the actions of their own organisation
+  only, on buildings inside its own map; a member who may write rapportages adds an action and changes its status, and a
+  status is one more line in the history, never a change to one. A building that is not in class D or E shows the part only
+  when it has actions. A guest, and an API without the routes: nothing.
 - **An organisation's own assessment** (FunderMapsStudio #169): a municipality can know more about a building than the
   model. In the Funderingsrisico view, users of an organisation whose area holds the building get "Eigen oordeel":
   the organisation's own letter (A to E) and its reason, who wrote it and when; a member who may write rapportages

@@ -4,12 +4,16 @@
 // "Eigendom: Eigen bezit" only the buildings the organisation owns (never another organisation's: the choice is "Alle
 // panden" or the organisation's own, as the map's "Filter op eigendom"). The country and the provinces are the public page
 // itself (a link), for everyone. A guest gets the explanation and the ways in, and nothing is asked of the API.
+// Under the hotspots "Opvolging": what the organisation does about them (AreaActions.vue).
 // The figures are drawn as plain HTML bars and tables, the way the public page draws them.
 import { computed, onMounted, reactive, ref } from 'vue';
 import type { MapController } from '@/map/controller';
 import { session, toLogin, onLoginHost } from '@/api/session';
 import { ApiError } from '@/api/client';
 import { CONTACT_EMAIL, LOGIN_HOST } from '@/config';
+import { resolveId } from '@/search/search';
+import { toast } from '@/ui/toast';
+import AreaActions from './AreaActions.vue';
 import { STAND_VAN_HET_LAND, areaStatistics, statsAreas, statsOrganizations, type Area, type AreaStatistics, type Family, type RiskClass, type StatsOrganization } from '@/api/statistics';
 
 const props = defineProps<{ ctl: MapController }>();
@@ -168,6 +172,16 @@ function showHotspots() {
   dialog.value?.close();
 }
 
+/** the choice the figures on the screen are for: the follow-up actions are asked for the same buildings */
+const choice = computed(() => stats.value && { org: stats.value.organization.id, area: stats.value.area.code ?? 'fence', portfolio: stats.value.portfolio });
+/** a building of the follow-up lists on the map: the dialog closes, the map goes there and its panel opens */
+async function openBuilding(pand: string) {
+  dialog.value?.close();
+  const place = await resolveId(`NL.IMBAG.PAND.${pand}`).catch(() => null);
+  if (place) props.ctl.goTo(place);
+  else toast('Dit pand kon niet worden gevonden');
+}
+
 // ---- the blocks, from the answer ----
 const sum = <T extends { buildings: number }>(rows: T[], where: Partial<T> = {}) =>
   rows.filter((r) => Object.entries(where).every(([k, v]) => (r as Record<string, unknown>)[k] === v)).reduce((s, r) => s + r.buildings, 0);
@@ -308,34 +322,40 @@ const heat = (share: number, c: RiskClass) => ({ background: `color-mix(in srgb,
               <button v-if="view.s.hotspots.buildings" type="button" class="btn secondary" @click="showHotspots">Toon op de kaart</button>
             </section>
 
+            <AreaActions v-if="choice" :key="`${choice.org} ${choice.area} ${choice.portfolio}`" :choice="choice" :organization="view.s.organization.name || org!.name" :hotspots="view.s.hotspots.buildings" @open="openBuilding" />
+
             <!-- 2. foundation types -->
             <section aria-labelledby="as-types">
               <h3 id="as-types">Funderingstypen</h3>
               <div class="share" role="img" :aria-label="view.families.map((x) => `${FAMILY_LABEL[x.f]} ${pct(x.buildings, view!.total)}`).join(', ')">
                 <span v-for="x in view.families" :key="x.f" :style="{ width: `${(100 * x.buildings) / view.total}%`, background: FAMILY_COLOR[x.f] }" :title="`${FAMILY_LABEL[x.f]}: ${pct(x.buildings, view.total)}`"></span>
               </div>
-              <table>
-                <thead><tr><th scope="col">Funderingsgroep</th><th scope="col">Panden</th><th scope="col">Adressen</th><th scope="col">Aandeel</th></tr></thead>
-                <tbody>
-                  <tr v-for="x in view.families" :key="x.f"><th scope="row"><i class="sw" :style="{ background: FAMILY_COLOR[x.f] }"></i>{{ FAMILY_LABEL[x.f] }}</th><td>{{ num(x.buildings) }}</td><td>{{ num(x.addresses) }}</td><td>{{ pct(x.buildings, view.total) }}</td></tr>
-                </tbody>
-              </table>
+              <div class="scroll">
+                <table>
+                  <thead><tr><th scope="col">Funderingsgroep</th><th scope="col">Panden</th><th scope="col">Adressen</th><th scope="col">Aandeel</th></tr></thead>
+                  <tbody>
+                    <tr v-for="x in view.families" :key="x.f"><th scope="row"><i class="sw" :style="{ background: FAMILY_COLOR[x.f] }"></i>{{ FAMILY_LABEL[x.f] }}</th><td>{{ num(x.buildings) }}</td><td>{{ num(x.addresses) }}</td><td>{{ pct(x.buildings, view.total) }}</td></tr>
+                  </tbody>
+                </table>
+              </div>
             </section>
 
             <!-- 3. risk table -->
             <section aria-labelledby="as-risk">
               <h3 id="as-risk">Risicotabel</h3>
               <p class="lead">Panden op houten palen en ondiepe funderingen. De klasse van een pand is de zwaarste van zijn vier funderingsrisico's: droogstand, bacteriële aantasting, ontwateringsdiepte en overig.</p>
-              <table>
-                <thead><tr><th scope="col">Klasse</th><th scope="col">Panden</th><th scope="col">Adressen</th><th scope="col">Aandeel panden</th></tr></thead>
-                <tbody>
-                  <tr v-for="r in view.risk" :key="r.c">
-                    <th scope="row"><i class="sw" :style="{ background: RISK_COLOR[r.c] }"></i>Klasse {{ r.c }} <span class="muted">{{ CLASS_TEXT[r.c] }}</span></th>
-                    <td>{{ num(r.buildings) }}</td><td>{{ num(r.addresses) }}</td>
-                    <td class="bar-cell"><span class="inline-bar"><i :style="{ width: `${100 * r.share}%`, background: RISK_COLOR[r.c] }"></i></span>{{ pct(r.buildings, view.riskTotal) }}</td>
-                  </tr>
-                </tbody>
-              </table>
+              <div class="scroll">
+                <table>
+                  <thead><tr><th scope="col">Klasse</th><th scope="col">Panden</th><th scope="col">Adressen</th><th scope="col">Aandeel panden</th></tr></thead>
+                  <tbody>
+                    <tr v-for="r in view.risk" :key="r.c">
+                      <th scope="row"><i class="sw" :style="{ background: RISK_COLOR[r.c] }"></i>Klasse {{ r.c }} <span class="muted">{{ CLASS_TEXT[r.c] }}</span></th>
+                      <td>{{ num(r.buildings) }}</td><td>{{ num(r.addresses) }}</td>
+                      <td class="bar-cell"><span class="inline-bar"><i :style="{ width: `${100 * r.share}%`, background: RISK_COLOR[r.c] }"></i></span>{{ pct(r.buildings, view.riskTotal) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </section>
 
             <!-- 4. risk per foundation type -->
@@ -384,18 +404,20 @@ const heat = (share: number, c: RiskClass) => ({ background: `color-mix(in srgb,
             <section aria-labelledby="as-costs">
               <h3 id="as-costs">Herstelkosten</h3>
               <p class="lead">Panden met klasse D of E op droogstand of ontwateringsdiepte. Het gemiddelde laat de duurste 10% per funderingsgroep weg; het totaal telt alle panden.</p>
-              <table>
-                <thead><tr><th scope="col">Funderingsgroep</th><th scope="col">Panden D en E</th><th scope="col">Met indicatie</th><th scope="col">Gemiddeld per pand</th><th scope="col">Totaal</th></tr></thead>
-                <tbody>
-                  <tr v-for="c in view.costs" :key="c.f">
-                    <th scope="row">{{ FAMILY_LABEL[c.f] }}</th>
-                    <td>{{ num(c.de_buildings) }} <span class="muted">({{ pct(c.de_buildings, c.buildings || c.familyBuildings) }})</span></td>
-                    <td>{{ num(c.de_with_cost) }}</td>
-                    <td>{{ c.de_buildings ? euro(c.de_avg) : euro(0) }}</td>
-                    <td>{{ c.de_buildings ? money(c.de_total) : euro(0) }}</td>
-                  </tr>
-                </tbody>
-              </table>
+              <div class="scroll">
+                <table>
+                  <thead><tr><th scope="col">Funderingsgroep</th><th scope="col">Panden D en E</th><th scope="col">Met indicatie</th><th scope="col">Gemiddeld per pand</th><th scope="col">Totaal</th></tr></thead>
+                  <tbody>
+                    <tr v-for="c in view.costs" :key="c.f">
+                      <th scope="row">{{ FAMILY_LABEL[c.f] }}</th>
+                      <td>{{ num(c.de_buildings) }} <span class="muted">({{ pct(c.de_buildings, c.buildings || c.familyBuildings) }})</span></td>
+                      <td>{{ num(c.de_with_cost) }}</td>
+                      <td>{{ c.de_buildings ? euro(c.de_avg) : euro(0) }}</td>
+                      <td>{{ c.de_buildings ? money(c.de_total) : euro(0) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
               <div v-for="b in view.bands" :key="b.f" class="bands">
                 <h4>Bandbreedtes · {{ FAMILY_LABEL[b.f] }}</h4>
                 <div v-for="r in b.rows" :key="r.label" class="band">
@@ -428,6 +450,8 @@ header { position: sticky; top: 0; z-index: 1; display: flex; align-items: flex-
 h2 { margin: 0; font-size: 18px; font-weight: 680; letter-spacing: -0.015em; }
 .sub { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
 .content { display: grid; gap: 16px; padding: 16px 24px 24px; }
+/* no wider than the dialog: a wide table scrolls in its own box (on a phone it pushed the whole dialog off the side) */
+.content, .result, section { grid-template-columns: minmax(0, 1fr); }
 .national { margin: 0; font-size: 13px; color: var(--ink-2); }
 a { color: var(--accent-text); }
 .explain { display: grid; gap: 12px; }
