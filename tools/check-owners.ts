@@ -32,8 +32,8 @@ const colorOf = (rows: { name: string; color: number }[], name: string) => rows.
 check('THEMES has the layer in the group Pand', theme?.group === 'Pand' && theme.name === 'Eigendom');
 check('legend title', legendTitle('owner') === 'Eigendom');
 check('the colour strip is the palette', legendColors(theme, '2026').length === N + 1 && legendColors(theme, 'current').length === N + 1);
-const fromMapset = mapsetThemes('Kaart', [{ id: 'owner', name: 'Eigendom' }, { id: 'retired-layer', name: 'Weg' }]);
-check('mapsetThemes keeps the layer and drops an unknown one', fromMapset.length === 1 && fromMapset[0].id === 'owner' && fromMapset[0].name === 'Eigendom' && fromMapset[0].group === 'Kaart');
+const fromMapset = mapsetThemes([{ id: 'owner', name: 'Eigendom' }, { id: 'retired-layer', name: 'Weg' }]);
+check('mapsetThemes keeps the layer and drops an unknown one', fromMapset.length === 1 && fromMapset[0].id === 'owner' && fromMapset[0].name === 'Eigendom' && fromMapset[0].group === 'Pand');
 // a mapset's own legend for the layer does not replace the runtime one
 setLegends([{ id: 'owner', name: 'Uit de database', fields: [{ name: 'Rij uit de database', color: '112233' }] }]);
 check('the runtime legend goes before a mapset legend', legendTitle('owner') === 'Eigendom' && !legendRows('owner').some((r) => r.name === 'Rij uit de database'));

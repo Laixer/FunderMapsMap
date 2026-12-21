@@ -30,6 +30,8 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
 - `stats.mjs`: the building panel's statistics, drawn by our own code (`src/panel/StatChart.vue`, no chart library):
   the axis and pie arithmetic, then the six charts with made-up numbers, their tooltips, the legend switches, dark;
 - `legend.mjs`: legend rows as switches: one off takes its buildings' colour away, "Alles tonen" brings it back;
+- `bundles.mjs`: "Kaartbundel" as one choice with every mapset, and under it the subjects of the open mapset's own
+  layers as tabs that stay inside it (none for a mapset of one subject, none of it for a guest), a computer and a phone;
 - `axe.mjs`: axe-core (WCAG 2.x A and AA) over the main states, light and dark; a broken rule fails the check unless
   it is on the short `KNOWN` list at the top of the file (each with the reason it is still open);
 - `token.mjs`: the tile token after a sleep, with a fake clock: a fresh one on waking, one renewal for refused tiles,
@@ -88,6 +90,12 @@ Never point these checks at the live tile server: it limits every caller.
   set, note, disclaimer, centre and fence. `/map/<mapset>/building/<pand id>(/<panel>)` opens a building on it; the
   earlier map app's old forms (`/kaart/…`, `…/gebouw/…`) and `?lat=…&lng=…` work too. The camera is in the hash
   (`src/map/route.ts`).
+- **Mapset and subjects:** a user with more than one mapset chooses it under "Kaartbundel", one choice with all of
+  them; another mapset opens in place. Under it, the tabs are the subjects of the open mapset's own layers (Fundering,
+  Risico, VFO, Pand, Rapportage, Incidenten: `GROUPS` and `subjectOf` in `src/engine/themes.ts`, each layer under the
+  subject of the shared mapset it belongs to). A subject without layers in the mapset has no tab, a mapset of one
+  subject has no tabs, and a tab only changes the layer list: the mapset, its fence and the address stay. Layers are
+  shown together within one subject.
 - **Who sees what:** every view is a mapset's view, as on the earlier map; without a mapset there is no data on the
   map. A guest gets public mapsets only: the one in the address, else the public one looked at last, else the login
   page. A user gets the mapset in the address, else the one looked at last, else their first; an unknown or foreign

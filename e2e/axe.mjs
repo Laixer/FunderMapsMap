@@ -123,6 +123,15 @@ for (const mode of ['light', 'dark']) {
   await p.locator('aside.bp').getByRole('button', { name: 'Opslaan' }).click()
   await p.locator('aside.bp').getByRole('alert').waitFor({ timeout: 8000 }).catch(() => {})
   await audit(p, `user · building panel, a new action that was not saved · ${mode}`)
+  await post('/__actions', {})
+  // a mapset with a layer of every subject: the mapset choice and six subject tabs over the layer list
+  await post('/__mapsets', { wide: true })
+  await p.goto(`${MAP}/map/alle-onderwerpen?view=flat`)
+  await p.locator('[role="tablist"][aria-label="Onderwerp"] [role="tab"]').nth(5).waitFor({ timeout: 30000 }).catch(() => {})
+  await p.getByRole('tab', { name: 'VFO', exact: true }).click().catch(() => {})
+  await p.waitForTimeout(800)
+  await audit(p, `user · a mapset with six subjects, VFO open · ${mode}`)
+  await post('/__mapsets', { wide: false })
   await p.context().close()
 }
 await b.close()

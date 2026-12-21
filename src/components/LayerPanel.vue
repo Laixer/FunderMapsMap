@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Left panel: brand, address search, subject tabs, layer list, "Tijdlijn" and "Wat als", legend with counts, and the
+// Left panel: brand, address search, the mapset, its subject tabs, layer list, "Tijdlijn" and "Wat als", legend with counts, and the
 // display switches.
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { MapController, UiState } from '@/map/controller';
@@ -70,13 +70,11 @@ onMounted(() => {
 });
 onBeforeUnmount(() => { removeEventListener('pointermove', onPointerMove); layout?.disconnect(); parts?.disconnect(); });
 const dialog = ref<'profile' | 'password' | null>(null);
-// The mapsets under "Kaartbundel": one with a short name is a tab, three to a row; one whose name does not fit a tab (a
-// candidate model, "Kandidaat funderingstype 2026.2") is in a select under them. A long name as a tab took most of a
-// row and left the others ragged.
-const TAB_NAME = 14;
-const tabs = computed(() => props.ui.mapsets.filter((m) => m.name.length <= TAB_NAME));
-const more = computed(() => props.ui.mapsets.filter((m) => m.name.length > TAB_NAME));
-const openInMore = computed(() => more.value.find((m) => m.id === props.ui.mapset?.id)?.slug ?? '');
+// "Kaartbundel": every mapset in one choice; under it the tabs are the subjects of the open mapset's own layers
+// (Laixer/FunderMapsMap#98). The mapsets used to be the tabs themselves, so a tab under a mapset such as a municipality's
+// public one read as a subject of it but left it.
+const openSlug = computed(() => props.ui.mapsets.find((m) => m.id === props.ui.mapset?.id)?.slug ?? '');
+const subjectColumns = computed(() => ({ gridTemplateColumns: `repeat(${Math.min(3, props.ui.groups.length)}, 1fr)` }));
 // several layers at once: the boxes beside the names show when there is more than one layer that can be stacked
 const boxTitle = (l: UiState['layers'][number]) => (!l.stackable ? undefined
   : l.fixed === 'part' ? 'Hoort bij een laag die aan staat' : l.fixed === 'last' ? 'Er staat altijd één laag aan'
@@ -120,16 +118,12 @@ const hint = computed(() => [
     <div class="fold-wrap" :inert="collapsed || undefined">
     <div ref="bodyEl" class="body" :class="{ below: below && !collapsed }">
       <p v-if="ui.notice" class="notice" role="status">{{ ui.notice }}</p>
-      <!-- the mapsets as tabs, always in sight: one click goes from one to the other and back, without a new page -->
+      <!-- the mapset first: every one in one choice, switched in place, without a new page -->
       <div v-if="ui.mapsets.length > 1" class="picker">
-        <span id="maps-label" class="cap">Kaartbundel</span>
-        <div v-if="tabs.length" class="maps" role="tablist" aria-labelledby="maps-label" :style="{ gridTemplateColumns: `repeat(${Math.min(3, tabs.length)}, 1fr)` }">
-          <button v-for="m in tabs" :key="m.id" role="tab" :aria-selected="m.id === ui.mapset?.id" @click="ctl.openMapset(m.slug)">{{ m.name }}</button>
-        </div>
-        <select v-if="more.length" class="more" :class="{ on: !!openInMore }" :aria-label="tabs.length ? 'Meer kaartbundels' : 'Kaartbundel'" :value="openInMore"
-          @change="ctl.openMapset(($event.target as HTMLSelectElement).value)">
-          <option v-if="!openInMore" value="" disabled>{{ tabs.length ? 'Meer kaartbundels…' : 'Kies een kaartbundel' }}</option>
-          <option v-for="m in more" :key="m.id" :value="m.slug">{{ m.name }}</option>
+        <label for="mapset-choice" class="cap">Kaartbundel</label>
+        <select id="mapset-choice" class="mapset" :value="openSlug" @change="ctl.openMapset(($event.target as HTMLSelectElement).value)">
+          <option v-if="!openSlug" value="" disabled>Kies een kaartbundel</option>
+          <option v-for="m in ui.mapsets" :key="m.id" :value="m.slug">{{ m.name }}</option>
         </select>
       </div>
       <!-- a mapset that shows another model than the one in use says so: the building panel keeps the one in use -->
@@ -138,7 +132,8 @@ const hint = computed(() => [
         <summary>Over deze kaartbundel</summary>
         <div class="md" v-html="ui.mapset.note"></div>
       </details>
-      <div v-if="ui.groups.length > 1" class="tabs" role="tablist" aria-label="Onderwerp">
+      <!-- the subjects of the open mapset's layers; one subject: no tabs -->
+      <div v-if="ui.groups.length > 1" class="tabs" role="tablist" aria-label="Onderwerp" :style="subjectColumns">
         <button v-for="g in ui.groups" :key="g" role="tab" :aria-selected="g === ui.group" @click="ctl.setGroup(g)">{{ g }}</button>
       </div>
       <!-- A layer's name shows that layer by itself. The box beside it shows it together with the others that are on:
@@ -244,25 +239,22 @@ h1 { margin: 0; font-size: 16px; font-weight: 680; letter-spacing: -0.015em; lin
 .figures strong { font-size: 13.5px; font-weight: 650; }
 .figures small { font-size: 12px; color: var(--muted); }
 /* a row of tabs: one filled track, the open one in the accent */
-.tabs, .maps { display: grid; gap: 2px; padding: 3px; border-radius: 12px; background: var(--raise); }
-.tabs { grid-template-columns: repeat(3, 1fr); }
-.tabs button, .maps button {
+.tabs { display: grid; gap: 2px; padding: 3px; border-radius: 12px; background: var(--raise); }
+.tabs button {
   min-width: 0; min-height: 30px; border: 0; padding: 0 6px; border-radius: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   background: transparent; color: var(--ink-2); font-size: 12.5px; font-weight: 550; cursor: pointer;
   transition: background var(--fast) ease-out, color var(--fast) ease-out, box-shadow var(--fast) ease-out;
 }
-.tabs button:not([aria-selected="true"]):hover, .maps button:not([aria-selected="true"]):hover { background: var(--raise-2); color: var(--ink); }
-.tabs button[aria-selected="true"], .maps button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 650; box-shadow: inset 0 0 0 1px var(--accent-line); }
+.tabs button:not([aria-selected="true"]):hover { background: var(--raise-2); color: var(--ink); }
+.tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 650; box-shadow: inset 0 0 0 1px var(--accent-line); }
 .picker { display: grid; gap: 8px; }
-/* the mapsets whose names do not fit a tab: a select in the same shape */
-.more {
-  appearance: none; -webkit-appearance: none; width: 100%; min-height: 36px; padding: 0 36px 0 12px; border-radius: 12px; border: 1px solid var(--line);
-  background: var(--raise) var(--chevron) no-repeat right 12px center / 14px; color: var(--ink-2); font-size: 12.5px; font-weight: 550; cursor: pointer;
+/* the mapset: a select that reads as the name of what is open */
+.mapset {
+  appearance: none; -webkit-appearance: none; width: 100%; min-height: 40px; padding: 0 36px 0 12px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--raise) var(--chevron) no-repeat right 12px center / 14px; color: var(--ink); font-size: 13.5px; font-weight: 600; cursor: pointer;
   transition: background-color var(--fast) ease-out, border-color var(--fast) ease-out;
 }
-.more:hover { background-color: var(--raise-2); }
-/* the open mapset is the one in the select: marked as an open tab is */
-.more.on { color: var(--accent-text); font-weight: 650; border-color: var(--accent-line); background-color: var(--accent-soft); }
+.mapset:hover { background-color: var(--raise-2); }
 .notice { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--raise); font-size: 12.5px; color: var(--ink-2); }
 .notice.model strong { color: var(--ink); font-weight: 600; }
 .about { border-radius: 12px; background: var(--raise); font-size: 13px; }
@@ -362,12 +354,12 @@ button.row.focus { background: var(--accent-soft); }
   .body { padding: 4px 12px 12px; }
   .collapsed .body { padding-top: 0; padding-bottom: 0; }
   .layer { min-height: 44px; }
-  .tabs button, .maps button, .more { min-height: 40px; }
+  .tabs button, .mapset { min-height: 40px; }
   .switch { min-height: 40px; }
 }
 /* under a finger every target is 44 px at least (WCAG 2.5.5); a small one keeps its look and gets the room around it */
 @media (pointer: coarse) {
-  .layer, .tabs button, .maps button, .more, .about summary, .switch, button.row { min-height: 44px; }
+  .layer, .tabs button, .mapset, .about summary, .switch, button.row { min-height: 44px; }
   button.row { align-content: center; }
   .also { min-width: 44px; }
   .area { display: flex; align-items: center; min-height: 44px; margin: -6px 0 2px; }

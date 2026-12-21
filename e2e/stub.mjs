@@ -27,6 +27,7 @@
 //                           POST /__actions {write, fail, off, organizations} says whether the user may add actions
 //                           (default true), makes the next write answer this status, takes the routes away (an API
 //                           without them), and names how many organisations of the user hold the building (default 1);
+//                           POST /__mapsets {wide} gives the user a third mapset whose layers cover all six subjects;
 //                           POST /__src {src} makes the tokens name these sources (null: none); POST /__sso {error,
 //                           busy} makes the next SSO start come back with ?sso_error=<error> and the next <busy>
 //                           lookups answer 429; GET /__log; POST /__reset.
@@ -66,6 +67,16 @@ const MAPSETS = {
   own: { id: 'eigen-1', name: 'Gemeente Voorbeeld', slug: 'eigen-kaart', public: false, consent: null, layerset: [...LAYERSET,
     { id: 'drystand-risk', name: 'Droogstand', order: 3, fields: [{ name: 'A', color: '42FF33' }, { name: 'B', color: 'D1FF33' }, { name: 'C', color: 'FFEC33' }, { name: 'D', color: 'FFAC33' }, { name: 'E', color: 'FF5533' }] }] },
 }
+/** a mapset of the user with a layer of each subject (POST /__mapsets {wide: true}): six tabs over its layers */
+const WIDE = { id: 'breed-1', name: 'Alle onderwerpen', slug: 'alle-onderwerpen', public: false, consent: null, layerset: [
+  { id: 'foundation-type-established', name: 'Funderingstype', order: 1, fields: [] },
+  { id: 'drystand-risk', name: 'Droogstand', order: 2, fields: [] },
+  { id: 'facade-type', name: 'Scheuren', order: 3, fields: [] },
+  { id: 'construction-year', name: 'Bouwjaar', order: 4, fields: [] },
+  { id: 'inquiry-type', name: 'Rapportagetype', order: 5, fields: [] },
+  { id: 'incident-neighborhood', name: 'Per buurt', order: 6, fields: [] },
+] }
+let wide = false
 /** a building in another municipality, 3 km east of the grid: outside the public map's fence, no data tiles there */
 const ELSEWHERE = { id: '0599100000000001', lon: CENTER[0] + 0.044, lat: CENTER[1] + 0.002 }
 const RECOVERY = ['table', 'pile_in_wall', 'pile_lowering', 'injection', 'unknown', null, null, null]
@@ -275,13 +286,14 @@ http.createServer(async (req, res) => {
   const user = /(^|;\s*)stub=1/.test(req.headers.cookie ?? '')
   if (p === '/__now') { now = Number(body.now); return send(res, 200, { now }) }
   if (p === '/__refuse') { refuseAll = !!body.all; return send(res, 200, { refuseAll }) }
+  if (p === '/__mapsets') { wide = !!body?.wide; return send(res, 200, { wide }) }
   if (p === '/__src') { namedSrc = typeof body?.src === 'string' ? body.src : null; return send(res, 200, { namedSrc }) }
   if (p === '/__stats') { statsPortfolio = body?.portfolio !== false; statsFeedback = body?.feedback !== false; return send(res, 200, { statsPortfolio, statsFeedback }) }
   if (p === '/__actions') { follow = { write: body?.write !== false, fail: body?.fail ?? null, off: !!body?.off, organizations: body?.organizations ?? 1 }; return send(res, 200, follow) }
   if (p === '/__sso') { ssoFail = typeof body?.error === 'string' ? body.error : null; ssoBusy = Number(body?.busy ?? 0); return send(res, 200, { ssoFail, ssoBusy }) }
   if (p === '/__reset') {
     log.mapsetCalls = 0; for (const k of ['issued', 'tiles', 'api', 'ask', 'ssoLookup', 'ssoStart', 'stats', 'actions']) log[k].length = 0
-    refuseAll = false; namedSrc = null; ssoFail = null; ssoBusy = 0; statsPortfolio = true; statsFeedback = true; follow = { write: true, fail: null, off: false, organizations: 1 }; now = Date.now(); resetFollowUps(); return send(res, 200, {})
+    refuseAll = false; namedSrc = null; wide = false; ssoFail = null; ssoBusy = 0; statsPortfolio = true; statsFeedback = true; follow = { write: true, fail: null, off: false, organizations: 1 }; now = Date.now(); resetFollowUps(); return send(res, 200, {})
   }
   if (p === '/__log') return send(res, 200, log)
   if (p.startsWith('/api/')) {
@@ -412,10 +424,10 @@ http.createServer(async (req, res) => {
       if (follow.off) return send(res, 404, { message: 'Not Found' })
       return followRoute(req, url, body, (status, answer) => send(res, status, answer))
     }
-    if (p === '/api/mapset') return user ? send(res, 200, [mapset(MAPSETS.public), mapset(MAPSETS.own)]) : send(res, 401, { message: 'Unauthorized' })
+    if (p === '/api/mapset') return user ? send(res, 200, [mapset(MAPSETS.public), mapset(MAPSETS.own), ...(wide ? [mapset(WIDE)] : [])]) : send(res, 401, { message: 'Unauthorized' })
     const m = /^\/api\/mapset\/([^/]+)$/.exec(p)
     if (m) {
-      const found = Object.values(MAPSETS).find((x) => x.slug === m[1] || x.id === m[1])
+      const found = [...Object.values(MAPSETS), ...(wide ? [WIDE] : [])].find((x) => x.slug === m[1] || x.id === m[1])
       if (!found || (!found.public && !user)) return send(res, found ? 401 : 404, { message: found ? 'Unauthorized' : 'Not Found' })
       return send(res, 200, mapset(found))
     }
