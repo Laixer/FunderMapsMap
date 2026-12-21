@@ -6,7 +6,7 @@
 //               as blocks from under the deck down to the water.
 // A wall goes down only on the side where the water is (data/public-space.ts, markWater: the BGT's water from the same
 // tiles, else the base map's): the ground of the map hides nothing under it, so a wall under the street would show
-// through it. A wall between two waters (a lock) goes down on both sides. In the underground view ("Ondergrond") the walls
+// through it. A wall between two waters (a lock) goes down on both sides. In the groundwater view ("Grondwater") the walls
 // go deeper, on both sides, as the piles do. Lit and hazed like the buildings (the same shared uniforms), in the layer's
 // local frame (x east, y south, z up, metres).
 import * as THREE from 'three';

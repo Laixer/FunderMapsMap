@@ -123,6 +123,7 @@ ok((await state()).sim.flood === 80 && (await param('sim')) === 'flood:80', 'a s
 await open('/map/eigen-kaart?view=flat&debug&sim=under:-42')
 await settle()
 ok((await state()).sim.water === -40 && (await param('sim')) === 'under:-40', '…and onto its steps', await search())
+ok((await state()).notice === '“Wat als” (Grondwater, −40 cm) werkt in de 3D-weergave: zet 3D-panden aan.', 'the groundwater mode is called "Grondwater" in the notice', (await state()).notice)
 
 // ---- old links keep working ----
 await open('/kaart/eigen-kaart/gebouw/0344100000000210?view=flat&debug')
