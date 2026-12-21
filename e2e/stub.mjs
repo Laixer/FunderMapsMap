@@ -13,10 +13,12 @@
 //                                             a reset of an "only SSO" user is refused (SSO_REQUIRED), a password login
 //                                             gets the answer of a wrong password
 //       GET /api/map/statistics[/organizations|/areas]  "Gebiedscijfers": one organisation with a map of one made-up
-//                                             municipality, its districts and a neighbourhood, and made-up figures
+//                                             municipality, its districts and a neighbourhood, and made-up figures; it
+//                                             owns buildings (portfolio) unless POST /__stats {portfolio: false}
 //       GET /api/geocoder/building-info/<id>  a building of the grid; or ELSEWHERE, a made-up building in another
 //                                             municipality, outside the public map's fence (GM0344)
 // Control (for the checks): POST /__now {now} sets the stub's clock (ms); POST /__refuse {all} refuses every token;
+//                           POST /__stats {portfolio} says whether the organisation owns buildings (default true);
 //                           POST /__src {src} makes the tokens name these sources (null: none); POST /__sso {error,
 //                           busy} makes the next SSO start come back with ?sso_error=<error> and the next <busy>
 //                           lookups answer 429; GET /__log; POST /__reset.
@@ -36,6 +38,8 @@ const log = { mapsetCalls: 0, issued: [], tiles: [], api: [], ask: [], ssoLookup
 /** the sso_error the next SSO start comes back with (null: it logs in); how many lookups are still refused (429) */
 let ssoFail = null
 let ssoBusy = 0
+/** "Gebiedscijfers": whether the organisation owns buildings (its portfolio exists) */
+let statsPortfolio = true
 
 // ---- made-up data ----
 const CENTER = [5.1214, 52.0907]
@@ -198,10 +202,11 @@ http.createServer(async (req, res) => {
   if (p === '/__now') { now = Number(body.now); return send(res, 200, { now }) }
   if (p === '/__refuse') { refuseAll = !!body.all; return send(res, 200, { refuseAll }) }
   if (p === '/__src') { namedSrc = typeof body?.src === 'string' ? body.src : null; return send(res, 200, { namedSrc }) }
+  if (p === '/__stats') { statsPortfolio = body?.portfolio !== false; return send(res, 200, { statsPortfolio }) }
   if (p === '/__sso') { ssoFail = typeof body?.error === 'string' ? body.error : null; ssoBusy = Number(body?.busy ?? 0); return send(res, 200, { ssoFail, ssoBusy }) }
   if (p === '/__reset') {
     log.mapsetCalls = 0; for (const k of ['issued', 'tiles', 'api', 'ask', 'ssoLookup', 'ssoStart', 'stats']) log[k].length = 0
-    refuseAll = false; namedSrc = null; ssoFail = null; ssoBusy = 0; now = Date.now(); return send(res, 200, {})
+    refuseAll = false; namedSrc = null; ssoFail = null; ssoBusy = 0; statsPortfolio = true; now = Date.now(); return send(res, 200, {})
   }
   if (p === '/__log') return send(res, 200, log)
   if (p.startsWith('/api/')) {
@@ -308,7 +313,7 @@ http.createServer(async (req, res) => {
     if (p.startsWith('/api/map/statistics')) {
       if (!user) return send(res, 401, { message: 'Unauthorized' })
       log.stats.push(`${p}${url.search}`)
-      if (p === '/api/map/statistics/organizations') return send(res, 200, [{ id: 'o1', name: 'Gemeente Voorbeeld', fenced: true, portfolio: true }])
+      if (p === '/api/map/statistics/organizations') return send(res, 200, [{ id: 'o1', name: 'Gemeente Voorbeeld', fenced: true, portfolio: statsPortfolio }])
       if (url.searchParams.get('org') !== 'o1') return send(res, 403, { message: 'Forbidden' })
       if (p === '/api/map/statistics/areas') {
         const parent = url.searchParams.get('parent')
