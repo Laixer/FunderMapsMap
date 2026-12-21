@@ -8,14 +8,14 @@ import SearchBox from './SearchBox.vue';
 import UserMenu from './UserMenu.vue';
 import FilterChips from './FilterChips.vue';
 import HistoryCard from './HistoryCard.vue';
+import { closeFigures, figures, openFigures } from '@/ui/figures';
 
 // a logged-in user's dialog: a file of its own, fetched when first opened (MapView fetches it ahead for a user)
 const AccountDialog = defineAsyncComponent(() => import('./AccountDialog.vue'));
 // "Wat als" belongs to the 3D view: a file of its own, fetched when the 3D view is first shown
 const SimCard = defineAsyncComponent(() => import('./SimCard.vue'));
-// "Gebiedscijfers": a file of its own, fetched when first opened
+// "Gebiedscijfers": a file of its own, fetched when first opened; the building panel opens it too (ui/figures.ts)
 const AreaStatistics = defineAsyncComponent(() => import('./AreaStatistics.vue'));
-const figures = ref(false);
 
 const props = defineProps<{ ui: UiState; ctl: MapController }>();
 const phone = () => matchMedia('(max-width: 640px)').matches;
@@ -166,7 +166,7 @@ const hint = computed(() => [
         <SimCard v-if="!ui.flat && !ui.noMapsets" :ui="ui" :ctl="ctl" />
       </div>
       <!-- The figures of the Stand van het Land for an area of the user's own organisation; a guest learns where they are -->
-      <button v-if="!ui.noMapsets" type="button" class="figures" aria-haspopup="dialog" @click="figures = true">
+      <button v-if="!ui.noMapsets" type="button" class="figures" aria-haspopup="dialog" @click="openFigures()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
         <span><strong>Gebiedscijfers</strong><small>Funderingen, risico en hotspots van uw gebied</small></span>
       </button>
@@ -206,7 +206,7 @@ const hint = computed(() => [
     </div>
   </aside>
   <AccountDialog v-if="dialog" :key="dialog" :kind="dialog" @close="dialog = null" />
-  <AreaStatistics v-if="figures" :ctl="ctl" @close="figures = false" />
+  <AreaStatistics v-if="figures.open" :ctl="ctl" :at="figures.at" @close="closeFigures" />
 </template>
 
 <style scoped>

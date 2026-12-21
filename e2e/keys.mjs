@@ -125,7 +125,7 @@ const small = (p, selectors) => p.evaluate(async (selectors) => {
   await accept(p, 3000)
   await started(p)
   await p.getByRole('button', { name: 'Paneel in- of uitklappen' }).click()
-  await p.getByRole('button', { name: /Gebiedscijfers/ }).click()
+  await p.getByRole('button', { name: /^Gebiedscijfers Funderingen/ }).click()
   const s = p.locator('section.follow')
   await s.locator('.rows li').first().waitFor({ timeout: 15000 }).catch(() => {})
   await s.getByRole('button', { name: /^Status wijzigen/ }).first().click()
