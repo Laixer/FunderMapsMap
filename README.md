@@ -30,6 +30,8 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
 - `summary.mjs`: "In het kort" in the building panel: its sentences for every kind of answer, that they never
   contradict what stands beside them (all combinations), then its place, no
   jump while the reports load, reports that fail, a computer and a phone, light and dark;
+- `report.mjs`: the summary of a research report in the panel's research view, with its pages and its AI mark; nothing
+  without an approved one.
 - `stats.mjs`: the building panel's statistics, drawn by our own code (`src/panel/StatChart.vue`, no chart library):
   the axis and pie arithmetic, then the six charts with made-up numbers, their tooltips, the legend switches, dark;
 - `legend.mjs`: legend rows as switches: one off takes its buildings' colour away, "Alles tonen" brings it back;
