@@ -99,6 +99,8 @@ export interface UiState {
   orbiting: boolean;
   /** the simulation ("Wat als"): its mode, sliders, counters and legend (map/sim.ts) */
   sim: SimUi;
+  /** the open mapset has "Wat als": every one but a public one */
+  simHere: boolean;
   /**
    * The filter on the map (map/filter.ts): its conditions, how they combine, a label per condition for the chips, and
    * how many of the buildings counted pass ("312 van 4.210 panden"; empty without a filter or without buildings).
@@ -135,7 +137,7 @@ export function initialUi(): UiState {
     // and hovered building keep theirs
     lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', quays: store.get('fm-quays') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
-    status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(),
+    status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(), simHere: false,
     filter: { conditions: [], match: 'all', chips: [], summary: '' },
     ask: { open: false, messages: [], busy: false, error: '', front: 'ask' },
     history: initialHistory(),
@@ -517,14 +519,15 @@ export class MapController {
     // a link's layers, filter and "Wat als" (map/link.ts); "Wat als" starts once the 3D view is there (applyLinkSim)
     const link = parseLink();
     this.linkLayers = link.layers;
-    if (link.sim) {
+    // a public mapset has no "Wat als": its link opens the map as it is now, and the address loses the simulation
+    if (link.sim && !mapset?.public) {
       if (link.sim.value !== null) ui.sim[SIM_SLIDER[link.sim.mode].key] = link.sim.value;
       this.linkSim = link.sim;
       // in 2D it waits, and says so as "Vraag de kaart" does
       if (flat) ui.notice = [ui.notice, (this.simNotice = `“Wat als” (${simLabel(link.sim.mode, ui.sim[SIM_SLIDER[link.sim.mode].key])}) werkt in de 3D-weergave: zet 3D-panden aan.`)].filter(Boolean).join(' ');
     }
     if (mapset) this.setMapset(mapset);
-    else { this.restoreTheme(); ui.group = this.chosen.group; ui.themeId = this.chosen.id; this.renderLayers(); this.renderLegend(); }
+    else { ui.simHere = true; this.restoreTheme(); ui.group = this.chosen.group; ui.themeId = this.chosen.id; this.renderLayers(); this.renderLegend(); }
     if (link.filter) this.setFilter(link.filter.conditions, link.filter.match);
     // the address follows the map from here: canonical form (old /kaart/… and …/gebouw/… links), Back and Forward. An
     // address naming a mapset that did not open is left as it was.
@@ -1621,6 +1624,9 @@ export class MapController {
   /** open a mapset: its layer set becomes the layer list (names and legends from the API), its fence limits the data */
   private setMapset(m: Mapset) {
     this.mapset = m;
+    // "Wat als" is not in a public mapset: one that was on (or waits for the 3D view) ends here
+    this.ui.simHere = !m.public;
+    if (m.public && (this.ui.sim.mode !== 'off' || this.linkSim)) this.setSim('off');
     setLegends(m.layers);
     // the tabs are the subjects of the mapset's own layers: a click on one stays inside the mapset and its fence
     const themes = mapsetThemes(m.layers, tokenSources(m.tileToken));
@@ -2078,6 +2084,7 @@ export class MapController {
   /** switch the simulation's mode; 'off' = the map as it is. `ease`: the camera leans in (not for a link's own view) */
   setSim(mode: SimMode, ease = true) {
     const sim = this.ui.sim;
+    if (mode !== 'off' && !this.ui.simHere) return;
     // a choice made here replaces the one a link brought
     if (this.linkSim) { this.linkSim = null; this.scheduleLink(); }
     if (this.simNotice) { this.ui.notice = this.ui.notice.replace(this.simNotice, '').trim(); this.simNotice = ''; }

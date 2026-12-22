@@ -196,11 +196,11 @@ const hint = computed(() => [
         </div>
       </section>
       <!-- The past and a possible future, together. "Tijdlijn", the classes of an earlier month: for a reader who gets the
-           history, once its months are known. "Wat als": in the 3D view, for everyone, guests on a public map too (Yorick
-           2026-12-18); it draws from the data the open map's tiles carry, inside its fence. -->
-      <div v-if="ui.history.available || (!ui.flat && !ui.noMapsets)" class="when">
+           history, once its months are known. "Wat als": in the 3D view, not in a public mapset (#97), so never for a guest;
+           it draws from the data the open map's tiles carry, inside its fence. -->
+      <div v-if="ui.history.available || (ui.simHere && !ui.flat && !ui.noMapsets)" class="when">
         <HistoryCard v-if="ui.history.available" :ui="ui" :ctl="ctl" />
-        <SimCard v-if="!ui.flat && !ui.noMapsets" :ui="ui" :ctl="ctl" />
+        <SimCard v-if="ui.simHere && !ui.flat && !ui.noMapsets" :ui="ui" :ctl="ctl" />
       </div>
       <!-- The figures of the Stand van het Land for an area of the user's own organisation; a guest learns where they are -->
       <button v-if="!ui.noMapsets" type="button" class="figures" aria-haspopup="dialog" @click="openFigures()">
