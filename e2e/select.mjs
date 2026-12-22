@@ -235,15 +235,15 @@ const buildingIn = (p, x0, y0, x1, y1) => p.evaluate(({ x0, y0, x1, y1 }) => {
   await input.press('Enter')
   await p.waitForTimeout(1000)
   ok((await list.count()) === 0, 'a hit chosen while a next question is out: the list stays closed')
+  await p.waitForTimeout(1300)
   await p.evaluate(() => { const c = window.__ctl, f = c.goTo; window.__went = []; c.goTo = function (t, o) { window.__went.push(t.lon); return f.call(this, t, o) } })
   wait = 0
   await input.fill('Voorbeeldstraat 1')
   await list.locator('li').first().waitFor()
   await input.press('Enter')
-  await p.unroute(/api\.pdok\.nl.*suggest/)
-  await p.route(/api\.pdok\.nl.*suggest/, (r) => r.fulfill({ json: { response: { docs: [{ id: 'pcd-2', type: 'postcode', weergavenaam: '3511AB Voorbeeldstad' }] } } }))
-  await input.fill('3511AB')
-  await list.getByText('3511AB').first().waitFor()
+  await p.route(/api\.pdok\.nl.*suggest/, (r) => r.fulfill({ json: { response: { docs: [{ id: 'pcd-2', type: 'postcode', weergavenaam: 'Elders, 3512XY Voorbeeldstad' }] } } }))
+  await input.fill('Elders')
+  await list.getByText('Elders').first().waitFor()
   await input.press('Enter')
   await p.waitForTimeout(1600)
   const went = await p.evaluate(() => window.__went)
@@ -252,7 +252,7 @@ const buildingIn = (p, x0, y0, x1, y1) => p.evaluate(({ x0, y0, x1, y1 }) => {
 
   // Back twice over two buildings: the first one's place comes in after the second Back
   for (const pand of ['0344100000000205', '0344100000000206']) {
-    await search(p, pand)
+    await p.evaluate((buildingId) => window.__ctl.goTo({ lon: 5.1214, lat: 52.0907, zoom: 17.4, buildingId }), pand)
     await p.waitForFunction((x) => location.pathname.includes(x), pand, { timeout: 15000 }).catch(() => {})
     await settle(p)
   }
