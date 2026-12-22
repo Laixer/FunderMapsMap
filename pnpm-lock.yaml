@@ -14,9 +14,6 @@ importers:
       '@mapbox/vector-tile':
         specifier: ^3.0.0
         version: 3.0.0
-      '@maplibre/maplibre-gl-style-spec':
-        specifier: ^27.6.0
-        version: 27.6.0
       maplibre-gl:
         specifier: ^6.22.0
         version: 6.22.0
@@ -30,6 +27,9 @@ importers:
         specifier: ^3.5.47
         version: 3.5.47(typescript@6.0.3)
     devDependencies:
+      '@maplibre/maplibre-gl-style-spec':
+        specifier: ^27.6.0
+        version: 27.6.0
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12

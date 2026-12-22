@@ -1,7 +1,5 @@
-// Colour palettes. 'current' = exactly what the live map draws (WebFront rules + DB legends).
-// '2026' = a refined palette with the same classes and order, mapped row by row onto each DB legend; the same
+// The map's colours: the classes and order of each database legend, with a colour of our own per row. The same
 // substitution is applied to the drawing rules, so legend, counts and drawing stay consistent.
-export type PaletteName = '2026' | 'current';
 
 const RISK = ['#30A46C', '#99D52A', '#FFC53D', '#F76B15', '#E5484D'];
 const FOUNDATION: Record<string, string> = {
@@ -54,7 +52,7 @@ const P2026: Record<string, Record<string, string> | string[]> = {
 
 /**
  * The ownership layer (themes.ts, updateOwners): a colour per owner with a legend row of its own, handed out in this
- * order, and one quiet colour for every other owner. One set for the light and the dark map and for both palettes.
+ * order, and one quiet colour for every other owner. One set for the light and the dark map.
  * Which owners are in view changes, so any two of these can end up next to each other. Every pair is therefore far
  * enough apart, not only neighbours in the list: an OKLab distance (x 100) of at least 8 as seen with protanopia and
  * with deuteranopia (Machado 2009) and at least 15 with normal vision. Each keeps those distances from the other
@@ -97,9 +95,8 @@ export const toHex = (c: number) => '#' + c.toString(16).padStart(6, '0');
 export const colorDistance = (a: number, b: number) =>
   Math.abs((a >> 16) - (b >> 16)) + Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.abs((a & 255) - (b & 255));
 
-/** old legend colour -> new colour for one layer, or null for the current palette */
-export function remap(layer: string, legend: { name: string; color: string }[], palette: PaletteName): Map<number, number> | null {
-  if (palette === 'current') return null;
+/** old legend colour -> new colour for one layer, or null when it keeps its legend's own */
+export function remap(layer: string, legend: { name: string; color: string }[]): Map<number, number> | null {
   const def = P2026[layer];
   if (!def) return null;
   const map = new Map<number, number>();

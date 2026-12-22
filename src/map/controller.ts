@@ -14,7 +14,7 @@ import type { BuildingLayer, Mode, TileView } from '@/engine/scene';
 import { prepareStyle, restyle, LOOKS } from '@/engine/basemap';
 import { GROUPS, THEMES, NONE, countLegend, evaluateTheme, layerStyle, legendColors, legendRows, legendTitle, mapsetThemes, offExpressions, setLegends, stackThemes, subjectsOf, updateOwners, type Theme, type ThemeResult } from '@/engine/themes';
 import AREA_LAYERS from '@/config/area-layers.json';
-import { toHex, type PaletteName } from '@/engine/palette';
+import { toHex } from '@/engine/palette';
 import * as L from '@/engine/labels';
 import { BuildingData, type Props } from '@/data/building-data';
 import { TreeData } from '@/data/trees';
@@ -53,7 +53,6 @@ export interface LegendRowView {
 export interface LegendSectionView { title: string; rows: LegendRowView[]; /** the id of the layer of the list it is shown under */ layer: string }
 export interface UiState {
   mode: Mode;
-  palette: PaletteName;
   groups: string[];
   group: string;
   themeId: string;
@@ -131,8 +130,7 @@ export interface UiState {
 export function initialUi(): UiState {
   return {
     mode: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
-    // shadows, the surroundings and the 2026 colours are simply on (Yorick 2026-11-12): no switches for them
-    palette: '2026',
+    // shadows, the surroundings and our own colours are simply on (Yorick 2026-11-12): no switches for them
     groups: GROUPS, group: THEMES[0].group, themeId: THEMES[0].id, layers: [],
     // building outlines: off (Yorick 2026-10-22: "remove the outline on the 3d buildings, its convoluted"); the selected
     // and hovered building keep theirs
@@ -970,7 +968,7 @@ export class MapController {
     // an area theme colours no buildings (they stay neutral) and draws its layer on the ground. With the Tijdlijn on, the
     // buildings as they were in its month.
     const then = this.historyView();
-    this.raw = this.data.buildings.length && !this.theme.area ? evaluateTheme(this.theme, then?.buildings ?? this.data.buildings, this.ui.palette) : null;
+    this.raw = this.data.buildings.length && !this.theme.area ? evaluateTheme(this.theme, then?.buildings ?? this.data.buildings) : null;
     this.result = this.filtered();
     this.renderHistory();
     this.renderLayers();
@@ -1212,11 +1210,11 @@ export class MapController {
     // drawn on their own tiles, so the grey cannot exclude their buildings: there the coloured blocks sit just above it.
     // A legend row that is switched off: its buildings are not drawn by the layer whose row it is, nor by the layers
     // under it (in 3D the first layer that draws a building decides, and there it turns grey).
-    const offs = offExpressions(this.theme, this.rowsOff(), this.ui.palette);
+    const offs = offExpressions(this.theme, this.rowsOff());
     const offAbove: unknown[] = [];
     const kept = this.flatFilter();
     const styles = this.theme.layers.map((rule) => {
-      const style = layerStyle(rule, this.ui.palette);
+      const style = layerStyle(rule);
       const hide = style.source === 'buildings' ? offs.get(rule) : undefined;
       const parts: unknown[] = [];
       if (style.filter) parts.push(style.filter);
@@ -1300,7 +1298,7 @@ export class MapController {
     this.historyNow = null;
     this.ui.history.line = '';
     if (!this.historyAt || !this.result) return;
-    const now = evaluateTheme(this.theme, this.data.buildings, this.ui.palette);
+    const now = evaluateTheme(this.theme, this.data.buildings);
     if (this.pass) for (let i = 0; i < this.pass.length; i++) if (!this.pass[i]) { now.rows[i] = -1; now.colors[i] = NONE; }
     this.historyNow = now;
     this.ui.history.line = changedLine(changedCount(now, this.result, this.historyAt.absent), this.historyAt.absentCount, this.historyAt.month);
@@ -2032,24 +2030,6 @@ export class MapController {
     this.applyTheme();
   }
 
-  setShadows(on: boolean) {
-    this.ui.shadows = on;
-    if (this.layer) this.layer.shadows = on;
-    this.map.triggerRepaint();
-  }
-
-  setContext(on: boolean) {
-    this.ui.context = on;
-    this.repaintAll(false);
-    this.renderFlat();
-  }
-
-  setPalette(p: PaletteName) {
-    this.ui.palette = p;
-    store.set('fm-palette', p);
-    this.applyTheme();
-  }
-
   toggleMode() {
     this.ui.mode = this.ui.mode === 'dark' ? 'light' : 'dark';
     store.set('fm-mode', this.ui.mode);
@@ -2369,7 +2349,7 @@ export class MapController {
     // on without being switched on itself: every layer it draws is drawn by a layer that is on
     const part = (t: Theme) => !own(t) && this.stackable(t) && t.layers.every((l) => this.theme.layers.includes(l));
     this.ui.layers = this.catalog.themes.filter((t) => t.group === this.ui.group).map((t) => ({
-      id: t.id, name: t.name, ramp: ramp(legendColors(t, this.ui.palette)),
+      id: t.id, name: t.name, ramp: ramp(legendColors(t)),
       on: own(t) || part(t), stackable: this.stackable(t), fixed: part(t) ? 'part' as const : own(t) && alone ? 'last' as const : null,
     }));
   }
@@ -2397,7 +2377,7 @@ export class MapController {
       return;
     }
     const n = this.data.buildings.length;
-    const legend = countLegend(this.result, 0, n);
+    const legend = countLegend(this.result);
     // the buildings the filter takes out are a row of their own, apart from those the layer does not draw
     let out = 0;
     if (this.pass) for (const v of this.pass) out += v ? 0 : 1;

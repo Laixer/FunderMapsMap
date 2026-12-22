@@ -1,14 +1,14 @@
 // Map themes: the live map app's drawing rules (WebFront src/config/layers/*.json, frozen in rules.json) evaluated
-// per building with MapLibre's own style-spec engine, so every building gets exactly the colour the 2D map draws.
-// Legends are the DB rows (application.mapset_layer.fields, frozen in legends.json). The '2026' palette swaps
-// colours in both, row by row (palette.ts). One layer is not frozen: the ownership layer's rule and legend are made
+// per building (expression.ts), so every building gets exactly the colour the 2D map draws.
+// Legends are the DB rows (application.mapset_layer.fields, frozen in legends.json). Both get our
+// own colours, row by row (palette.ts). One layer is not frozen: the ownership layer's rule and legend are made
 // here from the buildings loaded (updateOwners). One more is written out here instead of frozen: the candidate
 // foundation-type layer, which the old map no longer had when the rules were frozen (CANDIDATE).
-import { expression, featureFilter, latest } from '@maplibre/maplibre-gl-style-spec';
+import { evaluate } from './expression';
 import RULES from './rules.json';
 import LEGENDS from './legends.json';
 import AREA_LAYERS from '@/config/area-layers.json';
-import { OWNER_COLORS, OWNER_OTHER, colorDistance, parseColor, recolorExpression, remap, type PaletteName } from './palette';
+import { OWNER_COLORS, OWNER_OTHER, colorDistance, parseColor, recolorExpression, remap } from './palette';
 
 export type Props = Record<string, string | number | boolean>;
 
@@ -126,8 +126,9 @@ export function stackThemes(themes: Theme[]): Theme {
 }
 
 interface Compiled {
-  filter: (globals: any, feature: any) => boolean;
-  color: { evaluate: (globals: any, feature: any) => { r: number; g: number; b: number; a: number } };
+  filter: unknown;
+  /** the colour as an expression, in our own colours */
+  color: unknown;
   /** property behind an ['interpolate', …, ['get', p], …] colour: counted by value, not by colour */
   interpolatedOn: string | null;
   legend: { name: string; color: number }[];
@@ -144,7 +145,6 @@ function referenced(expr: unknown, out: Set<string>): Set<string> {
 }
 
 const compiled = new Map<string, Compiled>();
-const COLOR_SPEC = (latest as any)['paint_fill-extrusion']['fill-extrusion-color'];
 type Legend = { name: string; fields: { name: string; color: string }[] };
 /**
  * A drawing rule as rules.json holds them: filter and colour are MapLibre expressions. `sourceColor`: the colour on
@@ -277,7 +277,7 @@ export function updateOwners(buildings: Props[]): boolean {
     legend: { name: 'Eigendom', fields },
     strip: [...OWNER_COLORS, OWNER_OTHER].map((c) => parseColor(c)!),
   });
-  for (const key of compiled.keys()) if (key.endsWith(`:${OWNER}`)) compiled.delete(key);
+  compiled.delete(OWNER);
   return true;
 }
 // the layer exists before any building is loaded: a mapset's layer set and the layer list ask for it
@@ -328,20 +328,16 @@ export function subjectsOf(themes: Theme[]): string[] {
   return [...GROUPS, OTHER].filter((g) => present.has(g));
 }
 
-function compile(id: string, palette: PaletteName): Compiled {
-  const key = `${palette}:${id}`;
-  let c = compiled.get(key);
+function compile(id: string): Compiled {
+  let c = compiled.get(id);
   if (c) return c;
   const rule = ruleOf(id);
   const rows = legendOf(id).fields;
-  const map = remap(id, rows, palette);
-  const colorExpr = map ? recolorExpression(rule.color, map) : rule.color;
-  const color = expression.createPropertyExpression(colorExpr, 'fill-extrusion-color', COLOR_SPEC);
-  if (color.result !== 'success') throw new Error(`rule ${id} does not parse`);
+  const map = remap(id, rows);
   const input = Array.isArray(rule.color) && rule.color[0] === 'interpolate' ? rule.color[2] : null;
   c = {
-    filter: rule.filter ? featureFilter(rule.filter, 'layers[0].filter').filter : () => true,
-    color: color.value as Compiled['color'],
+    filter: rule.filter ?? true,
+    color: map ? recolorExpression(rule.color, map) : rule.color,
     interpolatedOn: Array.isArray(input) && input[0] === 'get' ? input[1] : null,
     props: [...referenced(rule.color, referenced(rule.filter, new Set()))],
     legend: rows.map((r) => {
@@ -349,7 +345,7 @@ function compile(id: string, palette: PaletteName): Compiled {
       return { name: r.name, color: map?.get(old) ?? old };
     }),
   };
-  compiled.set(key, c);
+  compiled.set(id, c);
   return c;
 }
 
@@ -365,10 +361,10 @@ export function legendRange(name: string): [number, number, boolean, boolean] | 
   return null;
 }
 
-/** a layer's filter and colour as MapLibre expressions (in the chosen palette): the flat map draws them as they are */
-export function layerStyle(id: string, palette: PaletteName): { filter: unknown; color: unknown; source: string } {
+/** a layer's filter and colour as MapLibre expressions: the flat map draws them as they are */
+export function layerStyle(id: string): { filter: unknown; color: unknown; source: string } {
   const rule = ruleOf(id);
-  const map = remap(id, legendOf(id).fields, palette);
+  const map = remap(id, legendOf(id).fields);
   // on its own tiles a layer draws as in the current map app: its own source and its original filter
   const color = rule.sourceColor ?? rule.color;
   return { filter: rule.sourceFilter, color: map ? recolorExpression(color, map) : color, source: rule.source };
@@ -382,18 +378,18 @@ export function layerStyle(id: string, palette: PaletteName): { filter: unknown;
  * A gradient's rows are value ranges on the property it interpolates on. Any other layer's rows are told apart by
  * colour, the way evaluateTheme does it: the colour literals of the rule that lie nearest to a row that is off.
  */
-export function offExpressions(theme: Theme, off: ReadonlySet<number>, palette: PaletteName): Map<string, unknown> {
+export function offExpressions(theme: Theme, off: ReadonlySet<number>): Map<string, unknown> {
   const out = new Map<string, unknown>();
   if (!off.size || theme.area) return out;
   const sectionDefs = theme.sections ?? theme.layers.map((id) => ({ legend: id, layers: [id] }));
   sectionDefs.forEach((s, si) => {
-    const rows = compile(s.legend, palette).legend;
+    const rows = compile(s.legend).legend;
     const hidden = rows.map((_, k) => off.has(si * 256 + k));
     if (!hidden.some(Boolean)) return;
     const ranges = rows.map((r) => legendRange(r.name));
     for (const id of s.layers) {
-      const c = compile(id, palette);
-      const color = layerStyle(id, palette).color;
+      const c = compile(id);
+      const color = layerStyle(id).color;
       if (c.interpolatedOn && ranges.every(Boolean)) {
         const p = ['get', c.interpolatedOn];
         const parts = ranges.flatMap((r, k) => {
@@ -424,10 +420,10 @@ export function offExpressions(theme: Theme, off: ReadonlySet<number>, palette: 
 }
 
 /** legend colours of a theme's first section, for the little colour strip next to its name */
-export function legendColors(theme: Theme, palette: PaletteName): number[] {
+export function legendColors(theme: Theme): number[] {
   if (theme.area) return legendRows(theme.area).map((r) => r.color);
   const id = theme.sections?.[0].legend ?? theme.layers[0];
-  return dynamic.get(id)?.strip ?? compile(id, palette).legend.map((r) => r.color);
+  return dynamic.get(id)?.strip ?? compile(id).legend.map((r) => r.color);
 }
 
 /** the database legend of any layer (also the area layers, which colour no buildings): name + colour per row */
@@ -444,17 +440,23 @@ export interface ThemeResult {
   colors: Int32Array;
   /** legend row per building: section * 256 + row, -1 = not drawn, -2 = drawn but in no row ("Overig") */
   rows: Int32Array;
-  /** legend sections without counts; counts come from countLegend for a range of buildings (one city) */
+  /** legend sections without counts; counts come from countLegend */
   sections: LegendSection[];
 }
 
 const MISSING = '\u0000';
+/** a colour between two of a gradient, packed */
+function mix(from: unknown, to: unknown, t: number): number {
+  const a = parseColor(from)!, b = parseColor(to)!;
+  const ch = (shift: number) => { const x = (a >> shift) & 255; return Math.round(x + (((b >> shift) & 255) - x) * t) << shift; };
+  return ch(16) | ch(8) | ch(0);
+}
 
-export function evaluateTheme(theme: Theme, buildings: Props[], palette: PaletteName): ThemeResult {
+export function evaluateTheme(theme: Theme, buildings: Props[]): ThemeResult {
   const sectionDefs = theme.sections ?? theme.layers.map((id) => ({ title: legendOf(id).name, legend: id, layers: [id] }));
   const sections: LegendSection[] = sectionDefs.map((s) => ({
     title: s.title,
-    rows: compile(s.legend, palette).legend.map((r) => ({ ...r, count: 0 })),
+    rows: compile(s.legend).legend.map((r) => ({ ...r, count: 0 })),
     other: 0,
   }));
   const sectionOf = new Map<string, number>();
@@ -468,15 +470,12 @@ export function evaluateTheme(theme: Theme, buildings: Props[], palette: Palette
     (loIn ? v >= lo : v > lo) && (hiIn ? v <= hi : v < hi);
 
   // one answer per layer and distinct combination of the properties it reads: [colour, row] or null (not drawn)
-  const layers = theme.layers.map((id) => ({ id, ...compile(id, palette) }));
-  const globals = { zoom: 16 };
+  const layers = theme.layers.map((id) => ({ id, ...compile(id) }));
   const answer = (layer: (typeof layers)[number], props: Props): [number, number] | null => {
-    const feature = { type: 'Polygon', properties: props };
-    if (!layer.filter(globals, feature)) return null;
-    const c = layer.color.evaluate(globals, feature);
-    if (!c || c.a < 0.01) return null; // fully transparent = not drawn in 2D either
-    // style-spec colours are premultiplied
-    const rgb = (Math.round((c.r / c.a) * 255) << 16) | (Math.round((c.g / c.a) * 255) << 8) | Math.round((c.b / c.a) * 255);
+    if (evaluate(layer.filter, props, mix) !== true) return null;
+    const c = evaluate(layer.color, props, mix);
+    // no colour (a gradient over something that is not a number): black, as MapLibre draws it
+    const rgb = typeof c === 'number' ? c : parseColor(c) ?? 0;
     const s = sectionOf.get(layer.id) ?? 0;
     const value = layer.interpolatedOn ? props[layer.interpolatedOn] : undefined;
     let best = -1;
@@ -513,12 +512,11 @@ export function evaluateTheme(theme: Theme, buildings: Props[], palette: Palette
   return { colors, rows, sections };
 }
 
-/** legend with counts for buildings [from, to) — one city */
-export function countLegend(result: ThemeResult, from: number, to: number): { sections: LegendSection[]; none: number } {
+/** the legend with its counts */
+export function countLegend(result: ThemeResult): { sections: LegendSection[]; none: number } {
   const sections = result.sections.map((s) => ({ title: s.title, rows: s.rows.map((r) => ({ ...r, count: 0 })), other: 0 }));
   let none = 0;
-  for (let i = from; i < to; i++) {
-    const r = result.rows[i];
+  for (const r of result.rows) {
     if (r === -1) none++;
     else if (r === -2) {
       // "Overig" belongs to the section of the layer that drew it; the colour tells which one is unknown here
