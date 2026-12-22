@@ -14,6 +14,9 @@
 // report the user can open. Where the analysis itself rests on a record that is not in the user's list, the summary says
 // nothing about research on it: it neither tells that there is some nor denies it. Herstel the panel shows without a
 // record in the list is "Dit pand is hersteld", no more. The text never denies what stands beside it (`tile`, `layer`).
+//
+// The PDF report prints the same text from a copy of this file (FunderMapsStudio api/src/lib/report-pdf/map-summary/).
+// After a change here, or of an enum label it uses (labels.json): run api/scripts/map-summary.ts there, which copies it.
 import type { OwnAssessment } from '@/api/assessment';
 import type { RiskKey } from './explanation';
 import { enumLabel, raw, type Row } from './fields';
@@ -86,7 +89,7 @@ function leadingId(analysis: Row | null): number | null {
 
 /** the report the type was read from: the leading one, when the user sees it and it says this type */
 function typeReport(i: SummaryInput): Row | null {
-  if (raw(i.analysis, 'foundationTypeReliability') !== 'established') return null;
+  if (raw(i.analysis, 'foundationTypeReliability') !== 'established' || !raw(i.analysis, 'foundationType')) return null;
   const id = leadingId(i.analysis);
   const report = i.inquiries.find((r) => Number(r.id) === id);
   return report && i.inquirySamples.some((s) => Number(s.inquiry_id) === id && s.foundation_type === raw(i.analysis, 'foundationType')) ? report : null;
@@ -132,7 +135,7 @@ const RESEARCH_VALUES = ['inquiry_type', 'contractor', 'facade_scan_risk', 'faca
 /** something beside this text speaks of research on the building itself: never "geen onderzoek" then */
 function showsResearch(i: SummaryInput): boolean {
   const e = i.analysis?.explanation as Explained;
-  return raw(i.analysis, 'foundationTypeReliability') === 'established' || !!text(i.analysis?.inquiry_type) || !!e?.leading || (!!e?.quickscanGate && e.quickscanGate !== 'herstel')
+  return raw(i.analysis, 'foundationTypeReliability') === 'established' || !!text(i.analysis?.inquiry_type) || !!e?.leading || !!e?.quickscanGate
     || sourcesOf(i.analysis).some((s) => s === 'research' || s === 'quickscan' || s === 'research_bound')
     || i.tile?.foundation_type_reliability === 'established' || i.tile?.monitoring === true || RESEARCH_VALUES.some((f) => !!text(i.tile?.[f])) || RESEARCH_LAYERS.includes(i.layer ?? '');
 }
