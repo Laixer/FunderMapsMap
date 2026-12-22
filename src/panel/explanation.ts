@@ -3,6 +3,7 @@
 // Studio's Pand page. Nothing is re-derived here, so it cannot disagree with the letter. Always "risico-indicatie".
 import { modelVersionOf } from './basis';
 import type { Row } from './fields';
+import { byHand, type ByHand } from './summary';
 
 export type RiskKey = 'drystandRisk' | 'dewateringDepthRisk' | 'bioInfectionRisk' | 'unclassifiedRisk';
 
@@ -15,12 +16,14 @@ const MODEL_INPUTS: Partial<Record<RiskKey, string>> = {
 /** model-2027.1 takes the bacterial letter of wood from the chance of pine piles and the age, no longer from the pile length */
 const inputsOf = (key: RiskKey, version: string | null) => (key === 'bioInfectionRisk' && version === '2027.1' ? 'het funderingstype, de kans op grenen palen, de leeftijd en de zakking' : MODEL_INPUTS[key]);
 
+const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 /**
  * Two sources only model-2027.1 records: `research_bound`, a letter expired research on the building moved (a
  * calculated letter between its bounds, or the floor it puts on the letter on the basis of research), and
  * `skew_signal`, a calculated letter a skew measured on the building raised.
  */
-function sourceLine(key: RiskKey, source: string | null, version: string | null): string {
+function sourceLine(key: RiskKey, source: string | null, version: string | null, hand: ByHand | null): string {
   const inputs = inputsOf(key, version);
   switch (source) {
     case 'research_bound':
@@ -31,6 +34,8 @@ function sourceLine(key: RiskKey, source: string | null, version: string | null)
       return inputs
         ? `Geschat door het model uit ${inputs}, verhoogd door de gemeten scheefstand van dit pand.`
         : 'Verhoogd door de gemeten scheefstand van dit pand.';
+    // in place of the model's own letter, whatever that says
+    case 'override': return `${upper(hand?.words ?? 'met de hand vastgesteld door FunderMaps')}.`;
     case 'quickscan': return 'Overgenomen uit het Verkennend Funderingsonderzoek van dit pand.';
     case 'research': return 'Uit onderzoek aan dit pand zelf.';
     case 'herstel': return 'Dit pand heeft funderingsherstel.';
@@ -68,19 +73,42 @@ export interface Explanation {
   behind: Partial<Record<RiskKey, Behind>>;
 }
 
+const COLUMN: Record<RiskKey, string> = { drystandRisk: 'drystand_risk', dewateringDepthRisk: 'dewatering_depth_risk', bioInfectionRisk: 'bio_infection_risk', unclassifiedRisk: 'unclassified_risk' };
+/** the values beside the letters that can be set by hand, as the sentence names them */
+const VALUES: [string, string][] = [
+  ['foundation_type', 'het funderingstype'], ['construction_year', 'het bouwjaar'], ['ground_water_level', 'de grondwaterstand'], ['ground_level', 'het maaiveldniveau'],
+  ['drystand', 'de droogstand in meters'], ['dewatering_depth', 'de ontwateringsdiepte in meters'],
+];
+/** the sentence for the values of a view that were set by hand; null when none was */
+export function handLine(analysis: Row | null, ...columns: string[]): string | null {
+  const hand = byHand(analysis);
+  if (!hand) return null;
+  const set = (c: string) => columns.includes(c) && hand.fields.includes(c);
+  const names = VALUES.flatMap(([c, name]) => (set(c) ? [name] : []));
+  const values = names.length ? `${upper(names.length > 1 ? `${names.slice(0, -1).join(', ')} en ${names.at(-1)}` : names[0]!)} ${names.length > 1 ? 'zijn' : 'is'} ${hand.words}.` : '';
+  // the repair on record is served empty: it does not count
+  const repair = set('recovery_type') && !analysis?.recovery_type ? `Vastgelegd herstel telt voor dit pand niet mee: dat is ${hand.words}.` : '';
+  return [values, repair].filter(Boolean).join(' ') || null;
+}
+
 /** null when the analysis carries no explanation (an API before it, or a model that recorded no sources) */
 export function explanationOf(analysis: Row | null): Explanation | null {
   const e = analysis?.explanation as { quickscanGate?: string | null; leading?: { id?: unknown } | null; risks?: { key?: string; source?: string | null }[] } | null | undefined;
   if (!e || !Array.isArray(e.risks)) return null;
   const leading = typeof e.leading?.id === 'number' && Number.isSafeInteger(e.leading.id) ? e.leading.id : null;
+  const hand = byHand(analysis);
   const why: Explanation['why'] = {};
   const behind: Explanation['behind'] = {};
   for (const r of e.risks) {
     if (r.key === 'drystandRisk' || r.key === 'dewateringDepthRisk' || r.key === 'bioInfectionRisk' || r.key === 'unclassifiedRisk') {
-      why[r.key] = sourceLine(r.key, r.source ?? null, modelVersionOf(analysis));
+      // "does not apply" can be set by hand too; the API records no source for a risk without a letter
+      why[r.key] = r.source == null && hand?.fields.includes(COLUMN[r.key]) ? `Niet van toepassing op dit pand: ${hand.words}.` : sourceLine(r.key, r.source ?? null, modelVersionOf(analysis), hand);
       if ((r.source === 'research' || r.source === 'research_bound') && leading !== null) behind[r.key] = { kind: 'inquiry', id: leading };
       else if (r.source === 'herstel') behind[r.key] = { kind: 'recovery' };
     }
   }
-  return { gate: e.quickscanGate ? GATE_LINE[e.quickscanGate] ?? null : null, why, behind };
+  // letters that are all set by hand: nothing "goes before" anything, so no line about a VFO above them
+  const letters = e.risks.filter((r) => r.source);
+  const allByHand = letters.length > 0 && letters.every((r) => r.source === 'override');
+  return { gate: e.quickscanGate && !allByHand ? GATE_LINE[e.quickscanGate] ?? null : null, why, behind };
 }

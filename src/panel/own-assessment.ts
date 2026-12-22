@@ -8,6 +8,7 @@ import { enumLabel, type Row } from './fields';
 
 /** what counts as our own record of the building, strongest first, and how the warning names it */
 const OWN_RECORD: [string, string][] = [
+  ['override', 'een met de hand vastgesteld risico voor dit pand'],
   ['research', 'onderzoek aan dit pand'],
   ['herstel', 'funderingsherstel aan dit pand'],
   ['quickscan', 'een Verkennend Funderingsonderzoek van dit pand'],

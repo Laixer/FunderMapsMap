@@ -9,7 +9,7 @@ import type { UiState } from '@/map/controller';
 import { parseRoute, writeRoute } from '@/map/route';
 import { addressLabel, documentLink, loadPanel, meldenLink, pdfReport, save, type PanelData } from './data';
 import { whyLabel } from './basis';
-import { explanationOf } from './explanation';
+import { explanationOf, handLine } from './explanation';
 import { NO_DATA, RECOVERY_SAMPLE_FIELDS, SAMPLE_GROUPS, enumLabel, raw, rows, show, type Row } from './fields';
 import OwnAssessment from './OwnAssessment.vue';
 import BuildingActions from './BuildingActions.vue';
@@ -17,7 +17,7 @@ import ReportSummary from './ReportSummary.vue';
 import { shownOn } from './actions';
 import type { Kind, NewStatus } from '@/api/actions';
 import { reloadAssessments, saveAction, saveAssessment, saveStatus } from './data';
-import { placeholderOf, summaryOf } from './summary';
+import { byHand, placeholderOf, summaryOf } from './summary';
 import { WATER_CLASSES } from '@/map/flood';
 import StatisticsDialog from './StatisticsDialog.vue';
 import { openFigures } from '@/ui/figures';
@@ -127,13 +127,25 @@ const buildingRows = computed(() => [
 ]);
 const foundationRows = computed(() => rows('analysis', a.value, ['foundationTypeReliability', 'restorationCosts', 'velocity', 'recoveryType']));
 const RISKS = [
-  { title: 'Droogstand', risk: 'drystandRisk', more: ['drystand', 'drystandReliability'] },
-  { title: 'Ontwateringsdiepte', risk: 'dewateringDepthRisk', more: ['dewateringDepth', 'dewateringDepthReliability'] },
-  { title: 'Bacteriële aantasting', risk: 'bioInfectionRisk', more: ['bioInfectionReliability'] },
-  { title: 'Op basis van onderzoek', risk: 'unclassifiedRisk', more: [] },
+  { title: 'Droogstand', risk: 'drystandRisk', more: ['drystand', 'drystandReliability'], depth: 'drystand' },
+  { title: 'Ontwateringsdiepte', risk: 'dewateringDepthRisk', more: ['dewateringDepth', 'dewateringDepthReliability'], depth: 'dewatering_depth' },
+  { title: 'Bacteriële aantasting', risk: 'bioInfectionRisk', more: ['bioInfectionReliability'], depth: '' },
+  { title: 'Op basis van onderzoek', risk: 'unclassifiedRisk', more: [], depth: '' },
 ];
 // why each letter is what it is: the model's own record, worded (FunderMapsStudio #87)
 const explanation = computed(() => explanationOf(a.value));
+// what FunderMaps set by hand for this building, per view; the reason only when the API sends one
+const handOf = (...columns: string[]) => {
+  const line = handLine(a.value, ...columns);
+  return line && { line, reason: byHand(a.value)?.reason ?? null };
+};
+const handBuilding = computed(() => handOf('construction_year', 'ground_water_level', 'ground_level'));
+const handFoundation = computed(() => handOf('foundation_type', 'recovery_type'));
+/** the reason above the letters: only when a letter or its depth is one of the values */
+const handReason = computed(() => {
+  const hand = byHand(a.value);
+  return hand?.fields.some((f) => f.endsWith('_risk') || f === 'drystand' || f === 'dewatering_depth') ? hand.reason : null;
+});
 // "Waarom dit label?": which risk decides, on which data, and the least reliable of it (FunderMapsStudio #432)
 const label = computed(() => whyLabel(a.value));
 // from a letter to the record it rests on (FunderMapsStudio #168): only a record this panel shows anyway, so the
@@ -151,7 +163,9 @@ const riskGroups = computed(() => RISKS.map((g) => {
   const letter = raw(a.value, g.risk);
   const key = g.risk as keyof NonNullable<typeof explanation.value>['why'];
   return { title: g.title, letter: typeof letter === 'string' ? letter : null, risk: rows('analysis', a.value, [g.risk])[0], more: rows('analysis', a.value, g.more),
-    why: explanation.value?.why[key] ?? null, behind: behindOf(explanation.value?.behind[key]), inputs: label.value?.inputs[key] ?? null };
+    why: explanation.value?.why[key] ?? null, behind: behindOf(explanation.value?.behind[key]), inputs: label.value?.inputs[key] ?? null,
+    // a depth set by hand under a letter that was not
+    hand: g.depth && !byHand(a.value)?.fields.includes(`${g.depth}_risk`) ? handLine(a.value, g.depth) : null };
 }));
 
 // an organisation's own assessment of the building, beside the model's letters (FunderMapsStudio #169): what the block
@@ -357,6 +371,7 @@ const ICON = {
       <template v-else-if="view === 'building'">
         <h3 tabindex="-1">Pandinformatie</h3>
         <dl class="wide"><template v-for="r in buildingRows" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
+        <p v-if="handBuilding" class="gate hand">{{ handBuilding.line }}<span v-if="handBuilding.reason"><b>Toelichting:</b> {{ handBuilding.reason }}</span></p>
       </template>
 
       <template v-else-if="view === 'location'">
@@ -369,6 +384,7 @@ const ICON = {
         <h3 tabindex="-1">Fundering</h3>
         <div class="hero plain"><div><small>Type fundering</small><strong>{{ show('analysis', 'foundationType', raw(a, 'foundationType')) }}</strong></div></div>
         <dl class="wide"><template v-for="r in foundationRows" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
+        <p v-if="handFoundation" class="gate hand">{{ handFoundation.line }}<span v-if="handFoundation.reason"><b>Toelichting:</b> {{ handFoundation.reason }}</span></p>
       </template>
 
       <template v-else-if="view === 'foundation-risk'">
@@ -381,12 +397,14 @@ const ICON = {
           <p v-if="label.other" class="why"><b>Wat verandert deze letter?</b> {{ label.other }}</p>
           <p v-if="label.model" class="stamp">{{ label.model }}</p>
         </section>
+        <p v-if="handReason" class="gate hand"><b>Toelichting:</b> {{ handReason }}</p>
         <OwnAssessment v-if="own && data.assessments.length" :pand="pand" :analysis="a" :entries="data.assessments" :write="own.write" :refresh="own.refresh" />
         <section v-for="g in riskGroups" :key="g.title" class="risk">
           <p class="section">{{ g.title }}</p>
           <div class="letter-row"><span class="letter" :class="g.letter ? `r-${g.letter}` : 'r-none'">{{ g.letter ? g.letter.toUpperCase() : '–' }}</span><div><small>{{ g.risk.label }}</small><strong :class="{ none: g.risk.empty }">{{ g.risk.value }}</strong></div></div>
           <dl v-if="g.more.length" class="wide"><template v-for="r in g.more" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
           <p v-if="g.why" class="why"><b>Waarom deze risico-indicatie?</b> {{ g.why }}</p>
+          <p v-if="g.hand" class="why">{{ g.hand }}</p>
           <p v-if="g.behind" class="behind"><button class="text" @click="g.behind.open()">{{ g.behind.label }}</button><span v-if="g.behind.what">{{ g.behind.what }}</span></p>
           <details v-if="g.inputs" class="inputs">
             <summary>Waar rust dit op?</summary>
@@ -597,6 +615,8 @@ a.way::after { transform: rotate(-135deg); }
 .tag.weakest { background: var(--warn-soft); color: var(--ink); }
 @media (pointer: coarse) { .inputs summary, .whylink { min-height: 44px; } }
 .gate { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--raise); font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.hand { overflow-wrap: anywhere; white-space: pre-line; }
+.hand span { display: block; margin-top: 6px; }
 .note { font-size: 13px; line-height: 1.5; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
 .text { justify-self: start; }
 .btn.start { justify-self: start; }
