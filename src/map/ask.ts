@@ -5,9 +5,9 @@
 import { api, ApiError } from '@/api/client';
 import { bagId, resolve, resolveId, suggest } from '@/search/search';
 import { FIELDS, type Condition, type Field } from '@/map/filter';
-import { LAST_YEAR, NOW_YEAR, type SimMode } from '@/map/sim';
+import type { SimMode } from '@/map/sim';
 import { rainIn, rainOf } from '@/map/flood';
-import { simLabel } from '@/map/link';
+import { SIM_SLIDER, simLabel } from '@/map/link';
 import type { MapController, UiState } from '@/map/controller';
 
 export interface AskAction { name: string; args: Record<string, unknown> }
@@ -108,7 +108,6 @@ async function place(query: string, near: { lon: number; lat: number }, select: 
 }
 
 const SIM_NAME: Record<SimMode, string> = { off: 'uit', under: 'Grondwater', sink: 'Bodemdaling', flood: 'Hoosbui' };
-const SIM_RANGE = { under: { key: 'water', min: -100, max: 50, step: 5 }, sink: { key: 'year', min: NOW_YEAR, max: LAST_YEAR, step: 1 }, flood: { key: 'flood', min: 0, max: 80, step: 5 } } as const;
 const VIEW_DONE: Record<string, string> = { zoom_in: 'Ingezoomd', zoom_out: 'Uitgezoomd', '3d': '3D-weergave', '2d': '2D-weergave', look_around: 'Rondkijken' };
 
 /** ask the map: the question goes to the API, the answer's actions are run, and the answer is added to the conversation */
@@ -217,7 +216,7 @@ async function run(ctl: MapController, ui: UiState, actions: AskAction[], answer
         ctl.setSim(mode);
         let detail = mode === 'flood' && rainOf(ui.sim.rain) ? `, ${simLabel('flood', ui.sim).replace('Hoosbui, ', '')}` : '';
         if (mode !== 'off' && !event && typeof args.value === 'number' && Number.isFinite(args.value)) {
-          const r = SIM_RANGE[mode];
+          const r = SIM_SLIDER[mode];
           const v = Math.min(r.max, Math.max(r.min, Math.round(args.value / r.step) * r.step));
           ctl.setSimValue(r.key, v);
           detail = mode === 'sink' ? `, ${v}` : mode === 'under' ? `, ${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} cm` : `, ${v} cm water`;

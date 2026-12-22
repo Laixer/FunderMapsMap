@@ -17,8 +17,9 @@ import AREA_LAYERS from '@/config/area-layers.json';
 import { toHex, type PaletteName } from '@/engine/palette';
 import * as L from '@/engine/labels';
 import { BuildingData, type Props } from '@/data/building-data';
-import { TreeData } from '@/data/trees';
-import { PublicSpaceData, bgtWaterTest, cellBox, markWater, neighbourKeys, waterTest, type BridgeShape, type PublicSpaceCell, type QuayShape } from '@/data/public-space';
+import { Cells } from '@/data/cells';
+import { treesOfTile } from '@/data/trees';
+import { bgtWaterTest, cellBox, markWater, neighbourKeys, publicSpaceOfTile, waterTest, type BridgeShape, type PublicSpaceCell, type QuayShape } from '@/data/public-space';
 import { bagId, buildingInfo, type BuildingInfo } from '@/search/search';
 import { fenceExpression, fenceHolds, fenceTest, findMapset, listMapsets, loadMapset, namesMapset, renewMapset, type AreaCodes, type Mapset } from '@/map/mapsets';
 import { loadPosition, savePosition, type Position } from '@/map/position';
@@ -118,7 +119,7 @@ export interface UiState {
   tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean; facts: [string, string][] };
   info: null | {
     eyebrow: string; title: string; sub: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean;
-    stats: [string, string][]; rows: [string, string][]; bag: [string, string][]; id: string; hasData: boolean;
+    id: string;
     /** what the map knows of the building, and the layer whose class it is shown in (null: none): the panel's text must not deny it */
     tile: Props; layer: string | null;
   };
@@ -319,13 +320,15 @@ export class MapController {
    * Flat mode: our own `buildings` tiles drawn as blocks with the live map's rules (MapLibre fill-extrusion), when 3D
    * BAG cannot be reached (on 2026-10-21 it could not, from anywhere we tested). Back to 3D as soon as it answers.
    */
-  private trees: TreeData;
+  private trees: Cells<Float64Array>;
   private treeCells = new Map<string, Float64Array>();
   /**
    * quay walls and bridges, per map cell as the trees; a cell without the BGT's water in its tile waits for the base
    * map's water before it is drawn
    */
-  private publicSpace: PublicSpaceData;
+  private publicSpace: Cells<PublicSpaceCell>;
+  /** some tile had a water layer: the tile server gives the BGT's water (a cell without it has none near a quay) */
+  private bgtWater = false;
   private spaceCells = new Map<string, PublicSpaceCell>();
   /** cells that wait for the water, with how often they were tried */
   private spaceWaiting = new Map<string, number>();
@@ -457,14 +460,15 @@ export class MapController {
     this.data = new BuildingData(tileBase, () => this.onData(), () => this.dataSources(), (url) => this.onTileRefused(url));
     // the trees of each cell go to whichever scene is current (the scene starts over far across the country); a scene
     // that comes later gets the cells kept here
-    this.trees = new TreeData((key, lonLat) => {
+    this.trees = new Cells('trees', treesOfTile, (key, lonLat) => {
       if (lonLat) this.treeCells.set(key, lonLat); else this.treeCells.delete(key);
       this.layer?.setTrees(key, lonLat);
       this.renderStatus();
     });
-    this.publicSpace = new PublicSpaceData((key, cell) => {
+    this.publicSpace = new Cells('public_space', publicSpaceOfTile, (key, cell) => {
       if (cell) {
         this.spaceCells.set(key, cell);
+        if (cell.water) this.bgtWater = true;
         // an empty cell has nothing to draw and no water to wait for
         if (cell.quays.length || cell.bridges.length) this.spaceWaiting.set(key, 0);
         // the neighbours that looked for water in this cell before it was there
@@ -728,7 +732,7 @@ export class MapController {
       const features = source ? this.map.querySourceFeatures(source, { sourceLayer: water.sourceLayer }) : [];
       const settled = !source || this.map.isSourceLoaded(source);
       // older tiles have no water layer: then only the base map knows
-      const bgt = this.publicSpace.water ? bgtWaterTest(this.spaceCells, true) : null;
+      const bgt = this.bgtWater ? bgtWaterTest(this.spaceCells, true) : null;
       let later = false;
       for (const [key, tries] of this.spaceWaiting) {
         const cell = this.spaceCells.get(key);
@@ -873,12 +877,12 @@ export class MapController {
       const uri = this.queue.shift()!;
       const t = this.leaves.get(uri);
       if (this.entries.has(uri) || !t) continue;
-      const { done } = engine.workers.request(engine.tileset.base + uri, this.frame, t.transform);
+      const loaded = engine.workers.request(engine.tileset.base + uri, this.frame, t.transform);
       const entry: TileEntry = { uri, bounds: t.bounds, state: 'loading' };
       const layer = this.layer;
       this.entries.set(uri, entry);
       this.active++;
-      done
+      loaded
         .then((tile) => {
           if (this.entries.get(uri) !== entry || layer !== this.layer || !layer) return;
           entry.state = 'ready';
@@ -899,7 +903,6 @@ export class MapController {
           this.trySelectPending(entry);
         })
         .catch((err) => {
-          if (String(err).includes('aborted')) return;
           console.error(err);
           entry.state = 'error';
           // a tile that failed (a hiccup at the 3D server) left a hole for the rest of the visit: forget it after a
@@ -2032,24 +2035,6 @@ export class MapController {
     this.applyTheme();
   }
 
-  setShadows(on: boolean) {
-    this.ui.shadows = on;
-    if (this.layer) this.layer.shadows = on;
-    this.map.triggerRepaint();
-  }
-
-  setContext(on: boolean) {
-    this.ui.context = on;
-    this.repaintAll(false);
-    this.renderFlat();
-  }
-
-  setPalette(p: PaletteName) {
-    this.ui.palette = p;
-    store.set('fm-palette', p);
-    this.applyTheme();
-  }
-
   toggleMode() {
     this.ui.mode = this.ui.mode === 'dark' ? 'light' : 'dark';
     store.set('fm-mode', this.ui.mode);
@@ -2539,47 +2524,15 @@ export class MapController {
       return;
     }
     const v = this.valueOf(b, pandId);
-    const rel = (k: string) => (p[k] ? ` · ${L.RELIABILITY[String(p[k])] ?? String(p[k])}` : '');
-    const height = heightOf(f, p);
     const place = this.place;
     const address = place?.street ? `${place.street} ${place.building_number ?? ''}`.trim() : null;
     const count = typeof p.address_count === 'number' ? p.address_count : 0;
-    const keep = (list: [string, string | null][]) => list.filter((x): x is [string, string] => x[1] !== null);
     this.ui.info = {
       eyebrow: [place?.neighborhood_name, place?.municipality_name].filter(Boolean).join(' · '),
       title: address ?? (this.infoFor && !place ? 'Adres laden…' : 'Pand zonder adres'),
       sub: [place?.postal_code ? `${place.postal_code.slice(0, 4)} ${place.postal_code.slice(4)}` : null, count > 1 ? `en ${nf.format(count - 1)} ander${count > 2 ? 'e' : ''} adres${count > 2 ? 'sen' : ''}` : null].filter(Boolean).join(' · '),
       swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label, valueNone: v.none,
-      hasData: b >= 0, tile: { ...p }, layer: v.layer ?? null,
-      stats: [
-        ['Bouwjaar', String(p.construction_year ?? f?.builtYear ?? '–')],
-        ['Hoogte', height !== null ? `${nf1.format(height)} m` : '–'],
-        ['Pandzakking', typeof p.velocity === 'number' ? `${nf1.format(p.velocity)} mm/j` : '–'],
-        ['Funderingsrisico', p.unclassified_risk ? String(p.unclassified_risk).toUpperCase() : '–'],
-      ],
-      rows: keep([
-        ['Funderingstype', p.foundation_type ? `${fmt(p.foundation_type, L.FOUNDATION_TYPE)}${rel('foundation_type_reliability')}` : null],
-        ['Herstel', fmt(p.recovery_type, L.RECOVERY_TYPE)],
-        ['Droogstand', p.drystand_risk ? `${fmt(p.drystand_risk, L.RISK)}${rel('drystand_risk_reliability')}` : null],
-        ['Ontwateringsdiepte', p.dewatering_depth_risk ? `${fmt(p.dewatering_depth_risk, L.RISK)}${rel('dewatering_depth_risk_reliability')}` : null],
-        ['Bacteriële aantasting', p.bio_infection_risk ? `${fmt(p.bio_infection_risk, L.RISK)}${rel('bio_infection_risk_reliability')}` : null],
-        ['Herstelkosten', typeof p.restoration_costs === 'number' ? `€ ${nf.format(p.restoration_costs)}` : null],
-        ['Rapportage', fmt(p.inquiry_type, L.INQUIRY_TYPE)],
-        ['Schadeoorzaak', fmt(p.damage_cause, L.DAMAGE_CAUSE)],
-        ['Kwaliteit', fmt(p.overall_quality, L.OVERALL_QUALITY)],
-        ['Handhavingstermijn', typeof p.enforcement_term === 'number' ? `${nf.format(p.enforcement_term)} jaar` : null],
-        ['Monitoring', p.monitoring === true ? 'Ja' : null],
-      ]),
-      bag: f ? keep([
-        ['Status', f.status],
-        ['Daktype', fmt(f.roofType, L.ROOF_TYPE)],
-        ['Bouwlagen', f.storeys ? String(f.storeys) : null],
-        ['Nokhoogte', height !== null ? `${nf1.format(height)} m boven maaiveld` : null],
-        ['Grondoppervlak', f.area ? `${nf.format(Math.round(f.area))} m²` : null],
-        ['Volume', f.volume ? `${nf.format(Math.round(f.volume))} m³` : null],
-        ['Maaiveld', f.groundLevel !== null ? `${nf1.format(f.groundLevel)} m NAP` : null],
-        ['Bouwjaar (BAG)', f.builtYear ? String(f.builtYear) : null],
-      ]) : [],
+      tile: { ...p }, layer: v.layer ?? null,
       id: `NL.IMBAG.Pand.${pandId}`,
     };
   }

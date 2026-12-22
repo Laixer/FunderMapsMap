@@ -61,12 +61,6 @@ export class BuildingData {
     return this.loading > 0 || this.rebuildTimer !== 0;
   }
 
-  get ready(): number {
-    let n = 0;
-    for (const t of this.tiles.values()) if (t.state === 'ready') n++;
-    return n;
-  }
-
   /** the zoom of the data tiles */
   readonly zoom = Z;
 

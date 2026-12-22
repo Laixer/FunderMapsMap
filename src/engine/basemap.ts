@@ -15,8 +15,6 @@ export interface Look {
   road: string; roadMinor: string; casing: string; rail: string; aeroway: string;
   label: string; place: string; halo: string;
   sky: string; horizon: string;
-  /** mask outside the city */
-  mask: string; maskOpacity: number;
   selection: string;
 }
 
@@ -26,7 +24,6 @@ export const LOOKS: Record<Mode, Look> = {
     road: '#FFFFFF', roadMinor: '#FBFAF8', casing: '#E3DED4', rail: '#D6D1C7', aeroway: '#E6E3DD',
     label: '#6A717C', place: '#2B313A', halo: 'rgba(255,255,255,0.92)',
     sky: '#D7E4F1', horizon: '#F3F1EC',
-    mask: '#F3F1EC', maskOpacity: 0.55,
     selection: SELECTION,
   },
   dark: {
@@ -34,7 +31,6 @@ export const LOOKS: Record<Mode, Look> = {
     road: '#2B323C', roadMinor: '#222831', casing: '#1A1F26', rail: '#2C333D', aeroway: '#1C2128',
     label: '#8B95A3', place: '#DDE3EA', halo: 'rgba(18,22,28,0.92)',
     sky: '#0A0E14', horizon: '#1A2230',
-    mask: '#12161C', maskOpacity: 0.6,
     selection: SELECTION,
   },
 };

@@ -103,19 +103,3 @@ export const ROOF_TYPE: Record<string, string> = {
   'no points': 'Onbekend',
   unknown: 'Onbekend',
 };
-
-export const WOOD_TYPE: Record<string, string> = { pine: 'Grenen', spruce: 'Vuren' };
-
-export const CONSTRUCTION_PILE: Record<string, string> = {
-  punched: 'Geperforeerd',
-  broken: 'Gebroken',
-  pinched: 'Verschoven',
-  pressed: 'Gedrukt',
-  perished: 'Vergaan',
-  decay: 'Verrot',
-  root_growth: 'Wortelgroei',
-};
-
-export const SUBSTRUCTURE: Record<string, string> = { cellar: 'Kelder', basement: 'Souterrain', crawlspace: 'Kruipruimte', none: 'Geen' };
-
-export const WOOD_QUALITY: Record<string, string> = { area1: 'Gebied I', area2: 'Gebied II', area3: 'Gebied III', area4: 'Gebied IV' };
