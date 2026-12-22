@@ -34,11 +34,14 @@ export interface PanelData {
   subsidence: Subsidence[];
   /** false while the reports are loading */
   reportsReady: boolean;
+  /** the reports could not be loaded: the empty lists then say nothing */
+  reportsFailed: boolean;
   inquiries: Row[]; inquirySamples: Row[]; recoveries: Row[]; recoverySamples: Row[];
   /** incidents (our own reports of damage) and meldingen (from the public form), newest first */
   incidents: Row[];
   /** the own assessments of the user's organisations for this building (FunderMapsStudio #169); [] for most users */
   assessments: OwnAssessment[];
+  assessmentsReady: boolean;
   /** what the user's organisations do about this building (FunderMapsStudio #230); [] when their map does not hold it */
   followUps: FollowUps[];
 }
@@ -47,8 +50,8 @@ export interface PanelData {
 export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   const id = `NL.IMBAG.PAND.${pand}`;
   const d = reactive<PanelData>({
-    pand, ready: false, failed: false, place: null, analysis: null, statistics: undefined, subsidence: [], reportsReady: false,
-    inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], incidents: [], assessments: [], followUps: [],
+    pand, ready: false, failed: false, place: null, analysis: null, statistics: undefined, subsidence: [], reportsReady: false, reportsFailed: false,
+    inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], incidents: [], assessments: [], assessmentsReady: false, followUps: [],
   });
   const alive = () => !signal.aborted;
   const first = Promise.allSettled([
@@ -59,7 +62,7 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   api<Statistics>(`product/${id}/statistics`, { signal }).then((s) => { d.statistics = s; }, () => { if (alive()) d.statistics = null; });
   api<Subsidence[]>(`product/${id}/subsidence/historic`, { signal }).then((s) => { d.subsidence = Array.isArray(s) ? s : []; }, () => undefined);
   // not a billed call, and [] for most users (and for an API that does not have it yet)
-  void loadAssessments(pand, signal).then((list) => { if (alive()) d.assessments = list; });
+  void loadAssessments(pand, signal).then((list) => { if (alive()) { d.assessments = list; d.assessmentsReady = true; } });
   void loadFollowUps(pand, signal).then((list) => { if (alive()) d.followUps = list; });
   const byDate = (a: Row, b: Row) => String(b.create_date ?? '').localeCompare(String(a.create_date ?? ''));
   Promise.allSettled([
@@ -68,6 +71,7 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
     api<Row[]>(`incident/building/${id}?include=meldingen`, { signal }),
   ]).then(([report, meldingen]) => {
     if (!alive()) return;
+    d.reportsFailed = report.status === 'rejected';
     if (report.status === 'fulfilled') {
       d.inquiries = report.value.inquiries ?? []; d.inquirySamples = report.value.inquiry_samples ?? [];
       d.recoveries = report.value.recoveries ?? []; d.recoverySamples = report.value.recovery_samples ?? [];

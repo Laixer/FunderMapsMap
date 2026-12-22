@@ -28,6 +28,8 @@
 //                           (default true), makes the next write answer this status, takes the routes away (an API
 //                           without them), and names how many organisations of the user hold the building (default 1);
 //                           POST /__mapsets {wide} gives the user a third mapset whose layers cover all six subjects;
+//                           POST /__panel {analysis, report, delay, fail, assessments} puts values over the panel's
+//                           analysis and reports, holds the reports back (ms) or fails them, gives own assessments;
 //                           POST /__src {src} makes the tokens name these sources (null: none); POST /__sso {error,
 //                           busy} makes the next SSO start come back with ?sso_error=<error> and the next <busy>
 //                           lookups answer 429; GET /__log; POST /__reset.
@@ -77,6 +79,9 @@ const WIDE = { id: 'breed-1', name: 'Alle onderwerpen', slug: 'alle-onderwerpen'
   { id: 'incident-neighborhood', name: 'Per buurt', order: 6, fields: [] },
 ] }
 let wide = false
+/** what POST /__panel puts over the building panel's answers, for the summary at its top */
+const PLAIN = { analysis: {}, report: {}, delay: 0, fail: false, assessments: null }
+let panel = PLAIN
 /** a building in another municipality, 3 km east of the grid: outside the public map's fence, no data tiles there */
 const ELSEWHERE = { id: '0599100000000001', lon: CENTER[0] + 0.044, lat: CENTER[1] + 0.002 }
 const RECOVERY = ['table', 'pile_in_wall', 'pile_lowering', 'injection', 'unknown', null, null, null]
@@ -293,8 +298,9 @@ http.createServer(async (req, res) => {
   if (p === '/__sso') { ssoFail = typeof body?.error === 'string' ? body.error : null; ssoBusy = Number(body?.busy ?? 0); return send(res, 200, { ssoFail, ssoBusy }) }
   if (p === '/__reset') {
     log.mapsetCalls = 0; for (const k of ['issued', 'tiles', 'api', 'ask', 'ssoLookup', 'ssoStart', 'stats', 'actions']) log[k].length = 0
-    refuseAll = false; namedSrc = null; wide = false; ssoFail = null; ssoBusy = 0; statsPortfolio = true; statsFeedback = true; follow = { write: true, fail: null, off: false, organizations: 1 }; now = Date.now(); resetFollowUps(); return send(res, 200, {})
+    refuseAll = false; namedSrc = null; wide = false; panel = PLAIN; ssoFail = null; ssoBusy = 0; statsPortfolio = true; statsFeedback = true; follow = { write: true, fail: null, off: false, organizations: 1 }; now = Date.now(); resetFollowUps(); return send(res, 200, {})
   }
+  if (p === '/__panel') { panel = { ...PLAIN, ...body }; return send(res, 200, panel) }
   if (p === '/__log') return send(res, 200, log)
   if (p.startsWith('/api/')) {
     log.api.push(`${req.method} ${p}`)
@@ -353,7 +359,7 @@ http.createServer(async (req, res) => {
       height: 11.4, velocity: -2.31, ground_water_level: 1.62, ground_level: -0.4, soil: 'ni_hz', surface_area: 86, damage_cause: 'drystand', enforcement_term: 5,
       overall_quality: 'mediocre', inquiry_type: 'foundation_research', foundation_type: 'wood_charger', foundation_type_reliability: 'established',
       drystand: 0.42, drystand_risk_reliability: 'established', drystand_risk: 'd', dewatering_depth: null, dewatering_depth_risk_reliability: 'indicative',
-      dewatering_depth_risk: null, bio_infection_risk_reliability: 'indicative', bio_infection_risk: 'b', unclassified_risk: 'c' })
+      dewatering_depth_risk: null, bio_infection_risk_reliability: 'indicative', bio_infection_risk: 'b', unclassified_risk: 'c', ...panel.analysis })
     if (/^\/api\/product\/[^/]+\/statistics$/.test(p)) return send(res, 200, {
       foundation_type_distribution: [{ foundation_type: 'wood', percentage: 41.5 }, { foundation_type: 'concrete', percentage: 52.5 }, { foundation_type: 'no_pile', percentage: 6 }],
       construction_year_distribution: [{ year_from: 1900, count: 120 }, { year_from: 1910, count: 85 }, { year_from: 1920, count: 240 }],
@@ -362,6 +368,8 @@ http.createServer(async (req, res) => {
       total_report_count: [{ year: 2021, count: 7 }], municipality_report_count: [] })
     if (/^\/api\/product\/[^/]+\/subsidence\/historic$/.test(p)) return send(res, 200, Array.from({ length: 12 }, (_, i) => ({ velocity: -(i * 0.21), mark_at: new Date(Date.UTC(2023, i * 3, 1)).toISOString() })))
     if (/^\/api\/report\/[^/]+$/.test(p)) {
+      if (panel.delay) await new Promise((r) => setTimeout(r, panel.delay))
+      if (panel.fail) return send(res, 500, { message: 'Internal Server Error' })
       const by = { attribution_contractor_name: 'Voorbeeld Funderingstechniek B.V.', attribution_owner_name: 'Gemeente Voorbeeld', attribution_data_owner_name: null }
       return send(res, 200, {
         incidents: [],
@@ -371,6 +379,7 @@ http.createServer(async (req, res) => {
           foundation_type: 'wood_charger', recovery_advised: true, enforcement_term: 'term05', damage_cause: 'drystand', overall_quality: 'mediocre', note: null }],
         recoveries: [{ id: 771, document_name: 'Herstel 2021', type: 'permit', document_date: '2021-09-01', document_file: null, note: null, audit_status: 'done', create_date: '2021-10-01T00:00:00Z', ...by }],
         recovery_samples: [{ id: 9, recovery_id: 771, building_id: 'x', type: 'pile_in_wall', pile_type: 'press', status: 'executed', facade: ['front'], permit: null, permit_date: null, recovery_date: '2021-09-01', contractor_id: 12, note: null }],
+        ...panel.report,
       })
     }
     if (/^\/api\/incident\/building\//.test(p)) return send(res, 200, [])
@@ -395,6 +404,7 @@ http.createServer(async (req, res) => {
       if (/welke kant/.test(l)) return answer([{ name: 'ask_back', args: { question: 'Bedoel je de panden in beeld, of een andere plaats?' } }])
       return answer([], 'Dat kan ik niet op de kaart laten zien.')
     }
+    if (/^\/api\/assessment\//.test(p) && panel.assessments) return send(res, 200, panel.assessments)
     if (/^\/api\/assessment\//.test(p)) return send(res, 404, { message: 'Not Found' })
     // ---- "Gebiedscijfers" (made-up figures; the shape of the API's answers) ----
     if (p.startsWith('/api/map/statistics')) {
