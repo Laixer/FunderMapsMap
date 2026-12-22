@@ -3,7 +3,7 @@
 // Studio's Pand page. Nothing is re-derived here, so it cannot disagree with the letter. Always "risico-indicatie".
 import type { Row } from './fields';
 
-type RiskKey = 'drystandRisk' | 'dewateringDepthRisk' | 'bioInfectionRisk' | 'unclassifiedRisk';
+export type RiskKey = 'drystandRisk' | 'dewateringDepthRisk' | 'bioInfectionRisk' | 'unclassifiedRisk';
 
 /** what the model's own estimate reads for a risk: the inputs, never a threshold (the rules live in the model) */
 const MODEL_INPUTS: Partial<Record<RiskKey, string>> = {

@@ -15,6 +15,7 @@ import BuildingActions from './BuildingActions.vue';
 import { shownOn } from './actions';
 import type { Kind, NewStatus } from '@/api/actions';
 import { reloadAssessments, saveAction, saveAssessment, saveStatus } from './data';
+import { placeholderOf, summaryOf } from './summary';
 import StatisticsDialog from './StatisticsDialog.vue';
 import { openFigures } from '@/ui/figures';
 
@@ -108,7 +109,15 @@ const locationRows = computed(() => {
     ['Gemeente', named(p?.municipality_name, p?.municipality_external_id)], ['Provincie', named(p?.state_name, p?.state_external_id)],
   ] as [string, string][];
 });
-const summary = computed(() => rows('analysis', a.value, ['foundationType', 'foundationTypeReliability', 'velocity', 'recoveryType', 'constructionYear', 'surfaceArea'], { foundationType: 'Type fundering', constructionYear: 'Bouwjaar' }).filter((r) => !r.empty));
+const facts = computed(() => rows('analysis', a.value, ['foundationType', 'foundationTypeReliability', 'velocity', 'recoveryType', 'constructionYear', 'surfaceArea'], { foundationType: 'Type fundering', constructionYear: 'Bouwjaar' }).filter((r) => !r.empty));
+// "In het kort", the short summary: shown once the reports and the own assessments are in, so its words never change while
+// somebody reads them; until then its place is kept
+const words = computed(() => {
+  const d = data.value;
+  if (!d?.ready || d.failed) return null;
+  const { tile, layer } = props.info;
+  return d.reportsReady && d.assessmentsReady ? { ready: true, text: summaryOf({ ...d, tile, layer }).join(' ') } : { ready: false, text: placeholderOf(d.analysis, tile, layer) };
+});
 const buildingRows = computed(() => [
   { field: 'externalId', label: 'BAG Pand ID', value: props.pand, empty: false },
   ...rows('analysis', a.value, ['constructionYear', 'surfaceArea', 'height', 'groundWaterLevel', 'groundLevel', 'soil']),
@@ -302,10 +311,14 @@ const ICON = {
       </button>
       <p v-if="failure" class="alert" role="alert">{{ failure }}</p>
 
-      <!-- main: the building's class in the layer that is on, the key facts, and the ways on -->
+      <!-- main: the building's class in the layer that is on, the key facts, the summary in words, and the ways on -->
       <template v-if="view === 'main'">
         <div class="hero" :class="{ none: info.valueNone }" :style="tint"><span class="sw" :style="{ background: info.swatch }"></span><div><small>{{ info.valueTitle }}</small><strong>{{ info.valueLabel }}</strong></div></div>
-        <dl v-if="summary.length" class="tiles"><div v-for="r in summary" :key="r.field" class="tile"><dt>{{ r.label }}</dt><dd>{{ r.value }}</dd></div></dl>
+        <dl v-if="facts.length" class="tiles"><div v-for="r in facts" :key="r.field" class="tile"><dt>{{ r.label }}</dt><dd>{{ r.value }}</dd></div></dl>
+        <template v-if="words?.text">
+          <p class="section">In het kort</p>
+          <p v-if="words?.text" class="words" :class="{ wait: !words.ready }" :aria-hidden="!words.ready || undefined"><span>{{ words.text }}</span></p>
+        </template>
         <nav aria-label="Over het pand">
           <p class="section">Over het pand</p>
           <div class="ways">
@@ -468,6 +481,11 @@ h4 { margin: 0; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
 p { margin: 0; }
 .muted { color: var(--ink-2); font-size: 13.5px; }
 .section { font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-top: 8px; }
+/* ---- the summary: plain text on the panel itself, no box ---- */
+.words { margin: -4px 0 0; font-size: 14px; line-height: 1.5; color: var(--ink); overflow-wrap: break-word; text-wrap: pretty; }
+/* its place while the reports load: a bar per line, the words themselves are not there to read */
+.words.wait { animation: pulse 1.2s ease-in-out infinite; user-select: none; }
+.words.wait span { color: transparent; border-radius: 6px; background: linear-gradient(var(--raise), var(--raise)) center / 100% 70% no-repeat; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 /* ---- the building's class in the layer that is on ---- */
 .hero { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: var(--raise); }
 .hero .sw { width: 40px; height: 40px; border-radius: 12px; flex: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14), 0 2px 8px -2px rgba(0, 0, 0, .3); }
