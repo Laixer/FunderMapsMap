@@ -228,6 +228,8 @@ export class PublicSpaceScene {
   private under = { value: 0 };
   private eye = new THREE.Vector4();
   private underTarget = 0;
+  /** a cell came or went since the last frame */
+  private changed = false;
   quays = 0;
   bridges = 0;
 
@@ -261,6 +263,7 @@ export class PublicSpaceScene {
   setCell(key: string, cell: PublicSpaceCell | null) {
     const old = this.cells.get(key)?.mesh;
     if (old) {
+      this.changed = true;
       this.group.remove(old);
       old.geometry.dispose();
       this.cells.delete(key);
@@ -279,6 +282,7 @@ export class PublicSpaceScene {
     this.quays += cell.quays.length;
     this.bridges += cell.bridges.length;
     this.cells.set(key, { mesh, picks: b.picks });
+    this.changed = true;
     this.group.add(mesh);
   }
 
@@ -309,12 +313,17 @@ export class PublicSpaceScene {
     for (const { mesh } of this.cells.values()) mesh.material = on ? this.depthMaterial : this.material;
   }
 
-  /** once per frame: the camera position (from the inverse of the layer's projection); true while gliding */
+  /** once per frame: the camera position (from the inverse of the layer's projection); true while gliding, and once after a cell came or went */
   update(inverse: THREE.Matrix4, dt: number): boolean {
     const e = this.eye.set(0, 0, 1, 0).applyMatrix4(inverse);
     if (Math.abs(e.w) > 1e-12) this.material.uniforms.uEye.value.set(e.x / e.w, e.y / e.w, e.z / e.w);
     const d = this.underTarget - this.under.value;
-    if (Math.abs(d) < 1e-3) { this.under.value = this.underTarget; return false; }
+    if (Math.abs(d) < 1e-3) {
+      const { changed } = this;
+      this.changed = false;
+      this.under.value = this.underTarget;
+      return changed;
+    }
     this.under.value += d * (1 - Math.exp(-3.6 * dt));
     return true;
   }
