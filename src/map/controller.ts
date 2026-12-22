@@ -270,7 +270,6 @@ export class MapController {
   /** the 3D BAG leaf tiles of the last walk, by uri */
   private leaves = new Map<string, LeafTile>();
   private walkSeq = 0;
-  private walkError = false;
   private walking = false;
   private entries = new Map<string, TileEntry>();
   private entryOfView = new Map<TileView, TileEntry>();
@@ -600,8 +599,10 @@ export class MapController {
         this.renderTooltip(hit, e.point.x, e.point.y);
       });
     });
-    this.map.on('mouseout', () => { this.setHover(null); this.renderTooltip(null, 0, 0); });
-    this.map.on('movestart', () => this.renderTooltip(null, 0, 0));
+    // (the frame that would still draw the last hover is dropped too)
+    const noTip = () => { cancelAnimationFrame(this.hoverFrame); this.hoverFrame = 0; this.renderTooltip(null, 0, 0); };
+    this.map.on('mouseout', () => { this.setHover(null); noTip(); });
+    this.map.on('movestart', noTip);
     this.map.on('click', (e) => {
       // A user's click opens the building's panel. A guest's marks the building and opens the card that says logging in
       // shows its data (renderLoginCard); a click beside the buildings takes the mark away.
@@ -810,18 +811,17 @@ export class MapController {
     this.renderStatus();
     try {
       found = await engine.tileset.leaves([view.getWest(), view.getSouth(), view.getEast(), view.getNorth()]);
-      this.walkError = false;
-      if (this.flat) this.setFlat(false);
     } catch (err) {
       console.error(err);
-      this.walkError = true;
+      if (seq !== this.walkSeq) return;
+      this.walking = false;
       if (!this.flat) this.setFlat(true);
       return this.renderStatus();
-    } finally {
-      if (seq === this.walkSeq) this.walking = false;
     }
-    // a newer view change already asked again
+    // a newer view change already asked again, or 2D was chosen meanwhile
     if (seq !== this.walkSeq) return;
+    this.walking = false;
+    if (this.flat) this.setFlat(false);
     for (const t of found) this.leaves.set(t.uri, t);
     const c = this.map.getCenter();
     const limit = tileDistance(this.map.getZoom());
@@ -1169,6 +1169,7 @@ export class MapController {
     if (flat) {
       // the 3D models go: nothing of them is kept in memory while the blocks are shown
       this.walkSeq++;
+      this.walking = false;
       this.queue.length = 0;
       this.setHover(null);
       for (const e of this.entries.values()) if (e.view) this.layer?.removeTile(e.view);
@@ -1861,7 +1862,8 @@ export class MapController {
     const current = this.selected ? this.selected.view.tile.features[this.selected.feature].id : this.flatSelected?.id ?? null;
     if (r.building === current) return;
     if (!r.building) { this.pendingSelect = null; this.select(null); return; }
-    locate(r.building).then((t) => { if (t) this.goTo({ lon: t.lon, lat: t.lat, zoom: 17.4, buildingId: t.pand }); });
+    // (another Back or Forward may have come before the place)
+    locate(r.building).then((t) => { if (t && this.route.building === r.building) this.goTo({ lon: t.lon, lat: t.lat, zoom: 17.4, buildingId: t.pand }); });
   }
 
   /** flat mode: select the building from the address or a search once its data is there */

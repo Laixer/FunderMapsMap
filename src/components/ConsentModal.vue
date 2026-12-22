@@ -1,20 +1,15 @@
 <script setup lang="ts">
 // The disclaimer of a mapset (application.mapset_collection.consent), shown over the map until accepted; asked again
 // after 7 days, as in the current map app (DisclaimerModal.vue).
-import { onMounted, ref } from 'vue';
+import { ref } from 'vue';
+import { vModal } from '@/ui/modal';
 
 const props = defineProps<{ mapset: { id: string; name: string; consent: string } }>();
 const KEEP = 7 * 24 * 3600 * 1000;
 const key = `fm-consent-${props.mapset.id}`;
-const open = ref(false);
-const button = ref<HTMLButtonElement>();
-
-onMounted(() => {
-  let at = 0;
-  try { at = Number(localStorage.getItem(key) ?? 0); } catch { /* private mode: ask every visit */ }
-  open.value = !(at > Date.now() - KEEP);
-  if (open.value) requestAnimationFrame(() => button.value?.focus());
-});
+let at = 0;
+try { at = Number(localStorage.getItem(key) ?? 0); } catch { /* private mode: ask every visit */ }
+const open = ref(!(at > Date.now() - KEEP));
 
 function accept() {
   try { localStorage.setItem(key, String(Date.now())); } catch { /* private mode */ }
@@ -26,14 +21,15 @@ function accept() {
 </script>
 
 <template>
-  <div v-if="open" class="backdrop">
-    <section class="dialog glass" role="dialog" aria-modal="true" aria-labelledby="consent-title">
+  <!-- only "Akkoord" closes it, not Escape -->
+  <dialog v-if="open" v-modal class="backdrop" closedby="none" aria-labelledby="consent-title" @cancel.prevent>
+    <section class="dialog glass">
       <h2 id="consent-title">Disclaimer</h2>
       <p class="muted">{{ mapset.name }}</p>
       <div class="md" v-html="mapset.consent"></div>
-      <button ref="button" class="btn primary accept" @click="accept">Akkoord</button>
+      <button autofocus class="btn primary accept" @click="accept">Akkoord</button>
     </section>
-  </div>
+  </dialog>
 </template>
 
 <style scoped>

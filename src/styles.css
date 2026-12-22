@@ -87,6 +87,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 dialog.glass { background: var(--solid); color: var(--ink); animation: pop var(--slow) var(--ease); }
 dialog.glass::backdrop { background: var(--scrim); animation: fade var(--slow) ease-out; }
 .backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: var(--scrim); animation: fade var(--slow) ease-out; }
+dialog.backdrop { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; border: 0; color: inherit; }
+dialog.backdrop::backdrop { background: none; }
 .backdrop > .glass { background: var(--solid); animation: pop var(--slow) var(--ease); }
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.985); } }

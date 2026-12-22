@@ -39,10 +39,9 @@ const help = ref(false);
 // typing, and never with Ctrl, Alt or Cmd held.
 function onKey(e: KeyboardEvent) {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.key === 'Escape' && help.value) { help.value = false; e.preventDefault(); return; }
   const t = e.target as HTMLElement | null;
   const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-  if (typing || help.value || document.querySelector('dialog[open], [aria-modal="true"]')) return;
+  if (typing || document.querySelector('dialog[open], [aria-modal="true"]')) return;
   if (e.key === '/') { e.preventDefault(); document.querySelector<HTMLInputElement>('.search input')?.focus(); }
   else if (e.key === '?') { e.preventDefault(); help.value = true; }
   else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); void copyText(location.href, 'Link naar dit beeld gekopieerd'); }
