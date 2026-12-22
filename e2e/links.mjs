@@ -28,7 +28,7 @@ const legend = () => p.evaluate(() => [...document.querySelectorAll('.legend-car
   name: r.querySelector('.name')?.textContent.trim() ?? '', count: Number((r.querySelector('.count')?.textContent ?? '').replace(/\D/g, '')) || 0,
 })))
 const chips = async () => (await p.locator('.legend-card .chip').allInnerTexts()).map((t) => t.trim())
-const state = () => p.evaluate(() => { const c = window.__ctl; return { themeId: c.ui.themeId, on: c.ui.layers.filter((l) => l.on).map((l) => l.id), filter: JSON.parse(JSON.stringify(c.ui.filter)), sim: { mode: c.ui.sim.mode, year: c.ui.sim.year, water: c.ui.sim.water, flood: c.ui.sim.flood }, notice: c.ui.notice } })
+const state = () => p.evaluate(() => { const c = window.__ctl; return { themeId: c.ui.themeId, on: c.ui.layers.filter((l) => l.on).map((l) => l.id), filter: JSON.parse(JSON.stringify(c.ui.filter)), sim: { mode: c.ui.sim.mode, year: c.ui.sim.year, water: c.ui.sim.water, flood: c.ui.sim.flood, rain: c.ui.sim.rain }, notice: c.ui.notice } })
 
 // ---- a link with a layer and a filter opens with them: the layer, the chips, the legend counted over what passes ----
 const F = 'foundation:in:wood,wood_charger;construction_year:lt:1930'
@@ -120,6 +120,15 @@ ok((await param('sim')) === 'sink:2051' && (await param('f')) === 'foundation:eq
 await open('/map/eigen-kaart?view=flat&debug&sim=flood:999')
 await settle()
 ok((await state()).sim.flood === 80 && (await param('sim')) === 'flood:80', 'a slider value out of range is brought within it', await search())
+s = await state()
+ok(s.sim.rain === 'own' && s.notice.includes('(Hoosbui, 80 cm water)'), '…a link with centimetres keeps meaning the own water level', s)
+await open('/map/eigen-kaart?view=flat&debug&sim=flood:t10')
+await settle()
+s = await state()
+ok(s.sim.rain === 't10' && (await param('sim')) === 'flood:t10' && s.notice.includes('(Hoosbui, eens per 10 jaar)'), 'a link with a rain event keeps the event', s)
+await open('/map/eigen-kaart?view=flat&debug&sim=flood:t7')
+await settle()
+ok((await state()).sim.rain === 't100' && (await param('sim')) === 'flood:t100', 'an event that is not there: the usual one', await search())
 await open('/map/eigen-kaart?view=flat&debug&sim=under:-42')
 await settle()
 ok((await state()).sim.water === -40 && (await param('sim')) === 'under:-40', '…and onto its steps', await search())

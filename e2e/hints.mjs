@@ -210,6 +210,9 @@ for (const mode of ['light', 'dark']) {
   ok(await p.locator('aside.panel section.sim').getByRole('slider', { name: 'Jaar' }).isVisible() && (await p.locator('aside.panel section.sim .stats > div').count()) === 2,
     '"Wat als" with a mode on: its slider and two counters in the layer panel')
   await audit(p, '"Wat als" with a mode on')
+  await p.evaluate(() => { const s = window.__ctl.ui.sim; s.mode = 'flood'; s.classes = [791, 1384, 373, 375, 713]; s.note = 'Een indicatie.' })
+  await p.getByLabel('Bui', { exact: true }).waitFor({ timeout: 5000 }).catch(() => {})
+  await audit(p, '"Hoosbui" with its choice of rain and its classes')
   ok(p.errors.length === 0, 'no script errors', p.errors)
   await p.context().close()
 }

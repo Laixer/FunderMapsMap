@@ -9,8 +9,9 @@
 //   dewatering_depth  the same for a shallow foundation (groundwater depth − 0.6 m)
 //   velocity          the measured subsidence (InSAR), mm a year, negative = down
 // and from the 3D tiles: each building's ground level (m NAP). The rest is schematic and said so on screen: pile
-// length, a straight-line continuation of today's subsidence, a bathtub flood without sewers or run-off.
+// length, a straight-line continuation of today's subsidence, a neighbourhood that fills up without run-off (flood.ts).
 import type { Props } from '@/data/building-data';
+import { RISK, WATER_CLASSES, floodNote, type RainChoice } from '@/map/flood';
 
 export type SimMode = 'off' | 'under' | 'sink' | 'flood';
 export type Kind = 'wood' | 'charger' | 'concrete' | 'shallow' | 'other';
@@ -29,10 +30,16 @@ export interface SimUi {
   year: number;
   /** groundwater change in cm (negative = lower = drier) */
   water: number;
-  /** water on the street in cm above the lowest ground in view */
+  /** "Hoosbui": the rain event chosen, or 'own' for the slider's water level */
+  rain: RainChoice;
+  /** …that level, cm above the lowest ground of the neighbourhood */
   flood: number;
   stats: { value: string; label: string; worse: boolean }[];
   legend: { color: string; label: string }[];
+  /** "Hoosbui": the buildings around the view per class of the chance of water damage, A to E (WATER_CLASSES) */
+  classes: number[];
+  /** "Hoosbui": the chosen building: its class (0 = A … 4 = E) and its water in words */
+  building: { class: number; water: string } | null;
   note: string;
   /** made-up values per building instead of the real ones (screenshots, demos): ?simdemo in the address */
   demo: boolean;
@@ -62,18 +69,15 @@ export const DRAWN_DEPTH = 6;
 export const QUAY_DEPTH = 2.4;
 /** floats per beam handed to the 3D engine: x1, y1, x2, y2, z, r, g, b (engine/sim.ts BEAM_STRIDE, the same) */
 export const BEAM_STRIDE = 8;
-/** the risk ramp (palette.ts): good to bad */
-export const RISK = ['#30A46C', '#99D52A', '#FFC53D', '#F76B15', '#E5484D'];
 /** "Pandzakking" (palette.ts, 2026): little to much */
 const SINK_RAMP = ['#EEF1F8', '#D2DCF2', '#ABBEEA', '#7E9BE0', '#5774D3', '#3E52B8', '#2A2F7F'];
 const SINK_STEPS = [2, 5, 10, 15, 20, 30];
 const SINK_LABELS = ['< 2 cm', '2–5 cm', '5–10 cm', '10–15 cm', '15–20 cm', '20–30 cm', '> 30 cm'];
-export const FLOOD_RAMP = ['#8CCBF3', '#4F9FE6', '#2367C2'];
 
 export function initialSim(): SimUi {
   let demo = false;
   try { demo = new URLSearchParams(location.search).has('simdemo'); } catch { /* no location */ }
-  return { mode: 'off', year: 2051, water: 0, flood: 25, stats: [], legend: [], note: '', demo };
+  return { mode: 'off', year: 2051, water: 0, rain: 't100', flood: 25, stats: [], legend: [], classes: [0, 0, 0, 0, 0], building: null, note: '', demo };
 }
 
 /** the group of a foundation_type code (wood, wood under a charger, concrete or steel, shallow, other); null = unknown */
@@ -136,25 +140,21 @@ export function sinkColor(cm: number): string {
   return SINK_RAMP[i];
 }
 
-export function floodColor(depthM: number): string { return depthM < 0.1 ? FLOOD_RAMP[0] : depthM < 0.3 ? FLOOD_RAMP[1] : FLOOD_RAMP[2]; }
-
 export function legendFor(mode: SimMode): { color: string; label: string }[] {
   if (mode === 'under') return [
     { color: RISK[2], label: 'Paalkop droog < 25 cm' }, { color: RISK[3], label: '25–50 cm' }, { color: RISK[4], label: '> 50 cm' },
     { color: KIND_COLOR.wood, label: 'Hout, nat' }, { color: KIND_COLOR.concrete, label: 'Beton of staal' }, { color: '#3D9BFF', label: 'Grondwater' },
   ];
   if (mode === 'sink') return SINK_RAMP.map((color, i) => ({ color, label: SINK_LABELS[i] }));
-  if (mode === 'flood') return [
-    { color: FLOOD_RAMP[0], label: '< 10 cm' }, { color: FLOOD_RAMP[1], label: '10–30 cm' }, { color: FLOOD_RAMP[2], label: '> 30 cm water aan de gevel' },
-  ];
+  if (mode === 'flood') return WATER_CLASSES.map((c) => ({ color: c.color, label: c.name }));
   return [];
 }
 
-export function noteFor(mode: SimMode, demo: boolean): string {
+export function noteFor(mode: SimMode, demo: boolean, rain: RainChoice = 'own'): string {
   const made = demo ? 'Voorbeeldwaarden per pand, geen echte gegevens. ' : '';
   if (mode === 'under') return `${made}Grondwater en paalkop volgens het model; diepte ${String(UNDER_EXAGGERATION).replace('.', ',')}× overdreven, palen ingekort.`;
   if (mode === 'sink') return `${made}Gemeten zakking (InSAR) rechtdoor doorgetrokken; hoogte ${SINK_EXAGGERATION}× overdreven. Geen voorspelling.`;
-  if (mode === 'flood') return 'Illustratief: het water zoekt per buurt de laagste maaiveldhoogte van de panden op (3D Basisvoorziening), zonder riolering of afstroming.';
+  if (mode === 'flood') return floodNote(rain);
   return '';
 }
 

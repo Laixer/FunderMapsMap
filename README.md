@@ -42,7 +42,9 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
 - `bundles.mjs`: "Kaartbundel" as one choice with every mapset, and under it the subjects of the open mapset's own
   layers as tabs that stay inside it (none for a mapset of one subject, none of it for a guest), a computer and a phone;
 - `sim.mjs`: "Wat als" is not in a public mapset: not in the panel, not from a link, not from the chat, no hint, and
-  a simulation that is on ends when a public mapset opens; in the user's own mapset it is there;
+  a simulation that is on ends when a public mapset opens; in the user's own mapset it is there. "Hoosbui": the water and
+  the classes against examples worked out by hand, the choice of rain, its link, the chat, and the words that keep its
+  classes apart from the foundation risk;
 - `axe.mjs`: axe-core (WCAG 2.x A and AA) over the main states, light and dark; a broken rule fails the check unless
   it is on the short `KNOWN` list at the top of the file (each with the reason it is still open);
 - `token.mjs`: the tile token after a sleep, with a fake clock: a fresh one on waking, one renewal for refused tiles,
@@ -210,6 +212,18 @@ Never point these checks at the live tile server: it limits every caller.
 - **"Wat als"** (the simulation: `src/map/sim.ts`, `src/engine/sim.ts`, `src/components/SimCard.vue`) is in the 3D view of
   every mapset but a public one, for a logged-in user too (`simHere` in `src/map/controller.ts`): there is no panel for
   it there, a link's `sim=` is dropped, the chat does not switch it on, and opening a public mapset ends one that is on.
+- **"Hoosbui"** (`src/map/flood.ts`): five rain events with their return period, or the slider's own water level. Events
+  and classes come from the approach *Risico ondiepe funderingen* (KBF, KCAF and RVO, July 2025) and its method report,
+  the sewer's 20 mm an hour from the Klimaateffectatlas. The net rain (the event minus the sewer) fills the
+  neighbourhood from its lowest ground, without run-off; the level against the building's own ground gives the class
+  (Nihil to Onvermijdelijk, A to E). What is assumed: the neighbourhood is every building within 120 m (not the CBS
+  neighbourhood, which is seldom loaded as a whole, so a class would change with the view); each building stands for an
+  equal share of the surface, as the 3D data gives the ground at buildings only; the lowest ground is the fifth
+  percentile, so one wrong height does not drink all the water; the threshold is 5 cm above the ground. An event without
+  net rain leaves the level at the lowest ground: no building gets water, the lowest ones are class C. Every building is
+  coloured, also one on piles: water over the threshold reaches them all. It is an indication to compare
+  neighbourhoods, not a prediction for a building, and not the foundation risk: the panel, the hover card and the
+  building panel say so. A link: `sim=flood:t100` (the return period in years) or `sim=flood:30` (centimetres).
 - **Look:** dark unless the visitor chose light. Shadows, the surroundings and the 2026 colours are simply on. The page
   itself never scrolls (it is clipped): panels and the login pages scroll inside themselves.
 - **Phone:** below 640 px the layer panel folds (and folds again when a building opens), the building's panel is a

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 // "Wat als" in the layer panel, under "Tijdlijn": the past and a possible future together. Four modes ("Nu" is off) and,
-// for the mode that is on, what it shows, its one slider, two counters, the legend and a line on what is schematic.
+// for the mode that is on, what it shows, its one slider ("Hoosbui": a choice of
+// rain events, the slider is the last of them), two counters, the legend and a line on what is schematic.
 // Only in the 3D view. The rules are in map/sim.ts.
 import { computed, nextTick, ref, watch } from 'vue';
 import type { MapController, UiState } from '@/map/controller';
 import type { SimMode } from '@/map/sim';
 import { LAST_YEAR, NOW_YEAR } from '@/map/sim';
 import { SIM_SLIDER } from '@/map/link';
+import { RAIN, WATER_CLASSES, everyYears, rainLine, rainOf, type RainChoice } from '@/map/flood';
 
 const props = defineProps<{ ui: UiState; ctl: MapController }>();
 const sim = computed(() => props.ui.sim);
@@ -22,7 +24,7 @@ const MODES: { id: SimMode; label: string; icon: string }[] = [
 const TEXT: Record<Exclude<SimMode, 'off'>, { title: string; lead: string; label: string; ends: [string, string] }> = {
   under: { title: 'Onder de straat', lead: 'Houten palen moeten nat blijven: welke komen droog?', label: 'Grondwater', ends: ['−1 m, droger', '+50 cm'] },
   sink: { title: 'Bodemdaling door de tijd', lead: 'Elk pand zakt door zoals satellieten nu meten.', label: 'Jaar', ends: [String(NOW_YEAR), String(LAST_YEAR)] },
-  flood: { title: 'Hoosbui', lead: 'Water blijft staan waar de straat het laagst ligt.', label: 'Water op straat', ends: ['droog', '80 cm'] },
+  flood: { title: 'Hoosbui', lead: 'Water blijft staan waar de straat het laagst ligt.', label: 'Waterhoogte', ends: ['laagste maaiveld', '+80 cm'] },
 };
 
 const card = computed(() => {
@@ -33,6 +35,9 @@ const card = computed(() => {
   const shown = mode === 'under' ? (value === 0 ? 'zoals nu' : `${value > 0 ? '+' : '−'}${Math.abs(value)} cm`) : mode === 'sink' ? String(value) : `${value} cm`;
   return { ...TEXT[mode], ...range, value, shown };
 });
+/** "Hoosbui": the chosen event, null for the slider's own level */
+const rain = computed(() => (sim.value.mode === 'flood' ? rainOf(sim.value.rain) : null));
+const nf = new Intl.NumberFormat('nl-NL');
 const onInput = (e: Event) => { if (card.value) props.ctl.setSimValue(card.value.key, Number((e.target as HTMLInputElement).value)); };
 
 // The modes are one radio group: Tab goes to the chosen one, the arrow keys choose the one beside it.
@@ -75,7 +80,15 @@ watch(() => sim.value.mode, (mode, was) => {
         <h2>{{ card.title }}</h2>
         <p class="lead">{{ card.lead }}</p>
       </div>
-      <div class="slider">
+      <div v-if="sim.mode === 'flood'" class="rain">
+        <label for="sim-rain">Bui</label>
+        <select id="sim-rain" :value="sim.rain" @change="ctl.setRain(($event.target as HTMLSelectElement).value as RainChoice)">
+          <option v-for="r in RAIN" :key="r.id" :value="r.id">{{ everyYears(r).replace('eens', 'Eens') }} · {{ r.short }}</option>
+          <option value="own">Eigen waterhoogte</option>
+        </select>
+        <p v-if="rain" class="lead">{{ rainLine(rain) }}</p>
+      </div>
+      <div v-if="!rain" class="slider">
         <span class="row" aria-hidden="true"><span>{{ card.label }}</span><output>{{ card.shown }}</output></span>
         <input type="range" :min="card.min" :max="card.max" :step="card.step" :value="card.value" :aria-label="card.label" :aria-valuetext="card.shown" @input="onInput" />
         <span class="ends" aria-hidden="true"><span>{{ card.ends[0] }}</span><span>{{ card.ends[1] }}</span></span>
@@ -86,7 +99,19 @@ watch(() => sim.value.mode, (mode, was) => {
           <dd>{{ st.label }}</dd>
         </div>
       </dl>
-      <ul v-if="sim.legend.length" class="legend" aria-label="Legenda">
+      <!-- the classes run from A to E in the colours of the foundation risk: named first, drops for squares, and said -->
+      <div v-if="sim.mode === 'flood'" class="water">
+        <h3 id="sim-water">Kans op waterschade</h3>
+        <p class="lead">De panden kleuren naar water aan de gevel. Dit is niet het funderingsrisico.</p>
+        <ul aria-labelledby="sim-water">
+          <li v-for="(c, i) in WATER_CLASSES" :key="c.letter">
+            <svg viewBox="0 0 12 14" aria-hidden="true"><path d="M6 .8C8.4 4 10.6 6.3 10.6 8.9a4.6 4.6 0 0 1-9.2 0C1.4 6.3 3.6 4 6 .8Z" :fill="c.color" /></svg>
+            <span><b>{{ c.name }}</b> <small>klasse {{ c.letter }}</small></span><output>{{ nf.format(sim.classes[i]) }}</output>
+            <small class="when">{{ c.when }}</small>
+          </li>
+        </ul>
+      </div>
+      <ul v-else-if="sim.legend.length" class="legend" aria-label="Legenda">
         <li v-for="l in sim.legend" :key="l.label"><i :style="{ background: l.color }"></i>{{ l.label }}</li>
       </ul>
       <p v-if="sim.note" class="note">{{ sim.note }}</p>
@@ -121,6 +146,21 @@ h2 { margin: 2px 0 0; font-size: 14px; font-weight: 650; letter-spacing: -0.005e
 .row { display: flex; justify-content: space-between; align-items: baseline; font-size: 12.5px; font-weight: 600; }
 output { font-variant-numeric: tabular-nums; color: var(--accent-text); font-weight: 650; }
 input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); height: 22px; cursor: pointer; }
+.rain { display: grid; gap: 4px; }
+.rain label { font-size: 12.5px; font-weight: 600; }
+.rain select {
+  width: 100%; min-width: 0; min-height: 38px; padding: 0 32px 0 10px; border: 1px solid var(--line); border-radius: 9px; appearance: none; text-overflow: ellipsis;
+  background: var(--solid) var(--chevron) no-repeat right 10px center / 14px; color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.water { display: grid; gap: 2px; }
+.water h3 { margin: 0; font-size: 12.5px; font-weight: 650; }
+.water ul { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 7px; }
+.water li { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; column-gap: 8px; font-size: 12.5px; line-height: 1.3; }
+.water svg { width: 12px; height: 14px; }
+.water b { font-weight: 600; }
+.water small { font-size: 11.5px; color: var(--muted); }
+.water output { color: var(--ink); font-weight: 600; }
+.water .when { grid-column: 2 / -1; }
 .ends { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* two counters side by side, a line between them: on the card, not cards of their own */
 .stats { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -139,5 +179,7 @@ dd { margin: 1px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.35;
   .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
   .modes button { grid-auto-flow: column; justify-content: center; align-items: center; gap: 6px; min-height: 40px; padding: 0 6px; font-size: 12.5px; }
 }
+/* a phone: 16 px, or an iPhone zooms the page in on the field; a finger's height */
+@media (max-width: 640px) { .rain select { min-height: 42px; padding: 0 28px 0 10px; font-size: 16px; font-weight: 500; } }
 @media (prefers-reduced-motion: reduce) { dt, .body { animation: none; } }
 </style>

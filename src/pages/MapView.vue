@@ -80,7 +80,7 @@ watch(() => !!ctl.value && !!session.user, (user) => {
        and the legend of a public map are what is public. A building a guest chooses is marked, with a card that says
        logging in shows the rest. -->
   <Transition name="bp">
-    <BuildingPanel v-if="ui.info && session.user && !(ui.ask.open && ui.ask.front === 'ask')" :pand="ui.info.id.slice(-16)" :info="ui.info" :orbiting="ui.orbiting" :model="ui.mapset?.model || undefined" @close="ctl?.select(null)" @orbit="ctl?.toggleOrbit()" />
+    <BuildingPanel v-if="ui.info && session.user && !(ui.ask.open && ui.ask.front === 'ask')" :pand="ui.info.id.slice(-16)" :info="ui.info" :orbiting="ui.orbiting" :model="ui.mapset?.model || undefined" :water="ui.sim.building" @close="ctl?.select(null)" @orbit="ctl?.toggleOrbit()" />
   </Transition>
   <LoginCard v-if="ui.loginCard && session.ready && !session.user" :key="ui.loginCard" :pand="ui.loginCard" @close="ctl?.closeLoginCard()" />
   <AwayNotice v-if="ui.away && ctl" :ui="ui" :ctl="ctl" />
