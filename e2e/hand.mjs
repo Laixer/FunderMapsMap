@@ -1,14 +1,14 @@
 // A letter or value FunderMaps set by hand (`explanation.override` of the analysis): what the panel says of it, for answers
-// of the API (e2e/by-hand-cases.json: made-up buildings, the explanation worked out by the API's own code), then the panel
+// of the API (e2e/hand-cases.json: made-up buildings, the explanation worked out by the API's own code), then the panel
 // itself, light and dark. An answer without it reads as before.
-//   node e2e/by-hand.mjs (map + stub running); E2E_SHOTS=<dir> keeps pictures
+//   node e2e/hand.mjs (map + stub running); E2E_SHOTS=<dir> keeps pictures
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'vite'
 import { accept, browser, done, login, ok, page, post } from './lib.mjs'
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
-const cases = JSON.parse(readFileSync(new URL('./by-hand-cases.json', import.meta.url), 'utf8'))
+const cases = JSON.parse(readFileSync(new URL('./hand-cases.json', import.meta.url), 'utf8'))
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 const { whyLabel } = await vite.ssrLoadModule('/src/panel/basis.ts')
 const { summaryOf } = await vite.ssrLoadModule('/src/panel/summary.ts')
@@ -94,4 +94,4 @@ for (const [mode, opts] of [['light', {}], ['dark', {}], ['dark phone', { viewpo
 }
 await post('/__reset')
 await b.close()
-done('by-hand')
+done('hand')
