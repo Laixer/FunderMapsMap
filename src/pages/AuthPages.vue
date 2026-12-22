@@ -1,12 +1,11 @@
 <script setup lang="ts">
 // The login pages, as the current map app has them: /login, /forgot-password, /reset-password and /account
-// (passkeys, sign-out). Loaded only when one of them is asked for. A full page load brings the visitor back to the
+// (who is logged in, sign-out). Loaded only when one of them is asked for. A full page load brings the visitor back to the
 // map, so nothing of a session is left in memory on the way in or out.
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
-  addPasskey, deletePasskey, getSession, listPasskeys, login, loginWithPasskey, passkeysSupported, requestPasswordReset,
-  resetPassword, safeRedirect, signOut, ssoErrorMessage, ssoLookup, ssoStartUrl, AuthError, RESET_LINK_EXPIRED,
-  SessionExpiredError, SSO_REQUIRED, type Passkey, type SessionUser, type SsoOption,
+  getSession, login, requestPasswordReset, resetPassword, safeRedirect, signOut, ssoErrorMessage, ssoLookup, ssoStartUrl,
+  RESET_LINK_EXPIRED, SSO_REQUIRED, type SessionUser, type SsoOption,
 } from '@/api/auth';
 import { CONTACT_EMAIL, PUBLIC_MAPS } from '@/config';
 
@@ -38,8 +37,6 @@ const repeat = ref('');
 const error = ref<string | null>(null);
 const done = ref(false);
 const busy = ref(false);
-const passkeyBusy = ref(false);
-const canPasskey = passkeysSupported();
 // the same request for access as on fundermaps.com/demo
 const accessMail = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Toegang FunderMaps')}`;
 const title = computed(() => ({ login: 'Inloggen', 'forgot-password': 'Wachtwoord vergeten', 'reset-password': 'Nieuw wachtwoord', account: 'Account' })[props.page]);
@@ -71,15 +68,6 @@ async function onLogin() {
     await lookup(true);
     busy.value = false;
   }
-}
-
-/** a passkey's refusal in the form's alert; "your organisation logs in through SSO" brings its button along where the API knows it */
-async function refused(e: unknown) {
-  if (!(e instanceof AuthError && e.code === 'SSO_REQUIRED')) { error.value = (e as Error).message; return; }
-  await lookup(true);
-  error.value = sso.value
-    ? `Je organisatie logt in via SSO. Gebruik de knop ‘Inloggen via ${sso.value.label}’.`
-    : 'Je organisatie logt in via SSO, met het e-mailadres van je werk. Lukt dat niet, neem dan contact op met FunderMaps.';
 }
 
 // ---- logging in through the organisation (SSO) ----
@@ -190,13 +178,6 @@ function onSubmit() {
   else void onLogin();
 }
 
-async function onPasskey(autoFill = false) {
-  if (!autoFill) { if (passkeyBusy.value) return; passkeyBusy.value = true; }
-  try { if (await loginWithPasskey({ autoFill })) onward(); }
-  catch (e) { if (!autoFill || (e instanceof AuthError && e.code === 'SSO_REQUIRED')) await refused(e); }
-  finally { if (!autoFill) passkeyBusy.value = false; }
-}
-
 // ---- forgot / reset ----
 async function onForgot() {
   if (busy.value) return;
@@ -218,50 +199,8 @@ async function onReset() {
 
 // ---- account ----
 const user = ref<SessionUser | null>(null);
-const passkeys = ref<Passkey[]>([]);
-const passkeysLoaded = ref(false);
-const passkeyError = ref<string | null>(null);
 const signOutFailed = ref(false);
 
-function toLoginIfExpired(e: unknown): boolean {
-  if (!(e instanceof SessionExpiredError)) return false;
-  location.assign('/login?expired=1&redirect=%2Faccount');
-  return true;
-}
-async function refreshPasskeys() {
-  try { passkeys.value = await listPasskeys(); passkeysLoaded.value = true; }
-  catch (e) { passkeysLoaded.value = false; if (!toLoginIfExpired(e)) passkeyError.value = 'Passkeys ophalen mislukt.'; }
-}
-function defaultPasskeyName(): string {
-  const ua = navigator.userAgent;
-  if (/iPhone|iPad/.test(ua)) return 'iPhone of iPad';
-  if (/Macintosh/.test(ua)) return 'Mac';
-  if (/Android/.test(ua)) return 'Android-toestel';
-  if (/Windows/.test(ua)) return 'Windows-pc';
-  return 'Dit apparaat';
-}
-async function onAddPasskey() {
-  if (busy.value) return;
-  const name = window.prompt('Naam voor deze passkey', defaultPasskeyName());
-  if (name === null) return;
-  busy.value = true;
-  try { await addPasskey(name.trim() || defaultPasskeyName()); passkeyError.value = null; await refreshPasskeys(); }
-  catch (e) {
-    if (toLoginIfExpired(e)) return;
-    const what = e instanceof Error ? `${e.name} ${e.message}` : '';
-    // dismissing the browser's prompt is not an error
-    passkeyError.value = /abort|cancel|not ?allowed/i.test(what) ? null : 'Passkey toevoegen mislukt.';
-  } finally { busy.value = false; }
-}
-async function onDeletePasskey(pk: Passkey) {
-  if (busy.value) return;
-  if (!window.confirm(pk.name ? `Passkey "${pk.name}" verwijderen?` : 'Deze passkey verwijderen?')) return;
-  busy.value = true;
-  try { await deletePasskey(pk.id); passkeyError.value = null; await refreshPasskeys(); }
-  catch (e) { if (!toLoginIfExpired(e)) passkeyError.value = 'Passkey verwijderen mislukt.'; }
-  finally { busy.value = false; }
-}
-const formatDate = (d: Passkey['createdAt']) => (d ? new Date(d).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 async function onSignOut() {
   if (busy.value) return;
   busy.value = true;
@@ -287,13 +226,10 @@ onMounted(async () => {
       if (s && forwardOnce()) return onward();
     }
     showForm.value = true;
-    // the passkey in the browser's autofill of the e-mail field, where the browser can do that
-    if (canPasskey && (await window.PublicKeyCredential.isConditionalMediationAvailable?.().catch(() => false))) void onPasskey(true);
   } else if (props.page === 'account') {
     const s = await getSession();
     if (!s) return location.assign('/login?redirect=%2Faccount');
     user.value = s.user;
-    if (canPasskey) await Promise.race([refreshPasskeys(), new Promise((r) => setTimeout(r, 3000))]);
     showForm.value = true;
   } else if (props.page === 'reset-password' && !token) error.value = RESET_LINK_EXPIRED;
 });
@@ -314,7 +250,7 @@ onMounted(async () => {
         <p v-if="error" class="alert" role="alert">{{ error }}</p>
         <label>E-mailadres
           <span class="field">
-            <input ref="emailInput" class="input" v-model="email" type="email" autocomplete="username webauthn" required placeholder="naam@bedrijf.nl"
+            <input ref="emailInput" class="input" v-model="email" type="email" autocomplete="username" required placeholder="naam@bedrijf.nl"
               @blur="lookup()" @keydown.enter="onEmailEnter">
             <span v-if="looking" class="spin" aria-hidden="true"></span>
           </span>
@@ -344,7 +280,6 @@ onMounted(async () => {
         <template v-if="!sso?.required">
           <label>Wachtwoord<input ref="passwordInput" class="input" v-model="password" type="password" autocomplete="current-password" required placeholder="••••••••" @input="asked = false"></label>
           <button class="btn" :class="sso || (asked && !answered) ? 'secondary' : 'primary'" type="submit" :disabled="busy">{{ busy ? 'Bezig…' : 'Inloggen' }}</button>
-          <button v-if="canPasskey" class="btn secondary" type="button" :disabled="passkeyBusy" @click="onPasskey()">{{ passkeyBusy ? 'Bezig…' : 'Inloggen met passkey' }}</button>
         </template>
         <div v-if="!sso?.required" class="links">
           <a class="link" :href="withRedirect('/forgot-password')">Wachtwoord vergeten?</a>
@@ -392,18 +327,6 @@ onMounted(async () => {
       <div v-else class="account">
         <h1>Account</h1>
         <p class="muted">Je bent ingelogd bij FunderMaps als <strong>{{ user?.email }}</strong>.</p>
-        <section v-if="canPasskey">
-          <div class="head"><h2>Passkeys</h2><button class="text" type="button" :disabled="busy" @click="onAddPasskey">+ Passkey toevoegen</button></div>
-          <p class="muted">Log in met je vingerafdruk, gezicht of apparaatcode in plaats van een wachtwoord.</p>
-          <p v-if="passkeyError" class="alert" role="alert">{{ passkeyError }}</p>
-          <ul v-if="passkeys.length">
-            <li v-for="pk in passkeys" :key="pk.id">
-              <span><b>{{ pk.name || 'Passkey' }}</b><small>{{ pk.deviceType === 'multiDevice' ? 'Gesynchroniseerd' : 'Alleen dit apparaat' }}<template v-if="pk.createdAt"> · toegevoegd {{ formatDate(pk.createdAt) }}</template></small></span>
-              <button class="text" type="button" :disabled="busy" @click="onDeletePasskey(pk)">Verwijderen</button>
-            </li>
-          </ul>
-          <p v-else-if="passkeysLoaded" class="muted">Nog geen passkeys.</p>
-        </section>
         <p v-if="signOutFailed" class="alert" role="alert">Uitloggen is niet gelukt. Probeer het opnieuw.</p>
         <div class="actions">
           <a class="btn primary" href="/">Naar de kaart</a>
@@ -426,7 +349,6 @@ onMounted(async () => {
 form, .account { display: grid; gap: 16px; }
 h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 h1 + .muted { margin-top: -10px; }
-h2 { margin: 0; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 p { margin: 0; }
 .muted { font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
 label { display: grid; gap: 6px; font-size: 13px; font-weight: 550; color: var(--ink-2); }
@@ -458,13 +380,6 @@ label { display: grid; gap: 6px; font-size: 13px; font-weight: 550; color: var(-
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line-2); }
 .note { padding: 10px 12px; border-left: 4px solid var(--line-2); border-radius: 10px; background: var(--raise); font-size: 13.5px; line-height: 1.5; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .unfold-enter-active, .unfold-leave-active { transition: none; } .spin { animation: appear var(--fast) ease-out 0.25s both; } }
-.account section { display: grid; gap: 8px; }
-.head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; }
-li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px; font-size: 13.5px; }
-li + li { border-top: 1px solid var(--line); }
-li b { display: block; font-weight: 600; }
-li small { color: var(--ink-2); font-size: 12.5px; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-@media (max-width: 480px) { .card { padding: 24px; } .actions { grid-template-columns: 1fr; } li { align-items: start; } }
+@media (max-width: 480px) { .card { padding: 24px; } .actions { grid-template-columns: 1fr; } }
 </style>

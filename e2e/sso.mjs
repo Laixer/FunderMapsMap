@@ -94,8 +94,8 @@ await settle(p)
 ok((await ssoButton(p, 'Microsoft').count()) === 1 && (await ssoButton(p, 'Microsoft').getAttribute('class')).includes('primary'), 'SSO for the domain: a primary "Inloggen via Microsoft"')
 ok((await yOf(ssoButton(p, 'Microsoft'))) < (await yOf(p.getByLabel('Wachtwoord'))), '…above the password')
 ok((await p.getByLabel('Wachtwoord').count()) === 1 && (await p.getByRole('button', { name: 'Inloggen', exact: true }).getAttribute('class')).includes('secondary')
-  && (await p.getByRole('button', { name: 'Inloggen met passkey' }).count()) === 1 && (await p.getByRole('link', { name: 'Wachtwoord vergeten?' }).count()) === 1,
-  '…the password, "Inloggen" (now secondary), the passkey and "Wachtwoord vergeten?" stay')
+  && (await p.getByRole('button', { name: /passkey/i }).count()) === 0 && (await p.getByRole('link', { name: 'Wachtwoord vergeten?' }).count()) === 1,
+  '…the password, "Inloggen" (now secondary) and "Wachtwoord vergeten?" stay, no passkey')
 ok((await status(p)) === 'Je kunt ook inloggen via Microsoft.', 'a screen reader hears the answer', await status(p))
 ok((await focused(p)) === 'current-password', 'the focus is not taken from the password field', await focused(p))
 ok((await askLink(p).count()) === 0, 'the link under the form goes once the button is there')
@@ -140,8 +140,8 @@ for (const how of ['Enter', 'click on the password']) {
   ok((await focused(p)) === 'Inloggen via Microsoft', `only SSO (${how}): the focus is on "Inloggen via Microsoft"`, await focused(p))
   if (how !== 'Enter') { await close(p); continue }
   ok((await p.getByLabel('Wachtwoord').count()) === 0 && (await p.getByRole('button', { name: 'Inloggen', exact: true }).count()) === 0
-    && (await p.getByRole('button', { name: 'Inloggen met passkey' }).count()) === 0 && (await p.getByRole('link', { name: 'Wachtwoord vergeten?' }).count()) === 0 && (await askLink(p).count()) === 0,
-    'only SSO: no password, no passkey, no "Wachtwoord vergeten?"')
+    && (await p.getByRole('link', { name: 'Wachtwoord vergeten?' }).count()) === 0 && (await askLink(p).count()) === 0,
+    'only SSO: no password, no "Wachtwoord vergeten?"')
   ok((await form(p).innerText()).includes('Je organisatie logt in via een eigen account.'), '…one line says why')
   ok((await status(p)) === 'Je organisatie logt in via Microsoft.', '…and a screen reader hears it', await status(p))
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/sso-required-desktop-dark.png` })
@@ -168,7 +168,7 @@ for (const how of ['Enter', 'click on the password']) {
 p = await fresh()
 await p.goto(`${MAP}/login`)
 await askLink(p).click()
-ok((await focused(p)) === 'username webauthn' && (await form(p).innerText()).includes('Vul je e-mailadres in om in te loggen via je organisatie.')
+ok((await focused(p)) === 'username' && (await form(p).innerText()).includes('Vul je e-mailadres in om in te loggen via je organisatie.')
   && (await p.getByRole('button', { name: 'Doorgaan' }).count()) === 1 && (await askLink(p).count()) === 0,
   'the link without an address: the e-mail field gets the focus, with "Doorgaan" in the link\'s place', await focused(p))
 await p.getByLabel('E-mailadres').fill('iemand@example.test')

@@ -55,7 +55,6 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside); do
         <div class="who"><b>{{ session.user.name }}</b><small>{{ session.user.organizations[0]?.name ?? session.user.email }}</small></div>
         <button role="menuitem" @click="open = false; $emit('profile')">Profiel</button>
         <button role="menuitem" @click="open = false; $emit('password')">Wijzig wachtwoord</button>
-        <a role="menuitem" href="/account">Passkeys</a>
         <button role="menuitem" @click="logout">Uitloggen</button>
         <p v-if="failed" class="failed" role="alert">Uitloggen is niet gelukt. Probeer het opnieuw.</p>
         <div class="contacts" role="group" aria-labelledby="contact-title">
