@@ -31,9 +31,6 @@ export interface TilePart {
   /** triangles per feature: featureTris[featureTriStart[f] .. featureTriStart[f + 1]) are triangle numbers */
   featureTriStart: Uint32Array;
   featureTris: Uint32Array;
-  /** crease and outline edges as line segments, with their feature */
-  edgePosition: Float32Array;
-  edgeFeature: Float32Array;
   /** minX, minY, minZ, maxX, maxY, maxZ of the whole part */
   bounds: number[];
 }
@@ -57,7 +54,7 @@ export interface LoadedTile {
 const MAX_HEIGHT = 3000;
 
 export function transferables(tile: LoadedTile): ArrayBuffer[] {
-  return tile.parts.flatMap((p) => [p.position, p.normal, p.feature, p.index, p.featureBoxes, p.featureTriStart, p.featureTris, p.edgePosition, p.edgeFeature]
+  return tile.parts.flatMap((p) => [p.position, p.normal, p.feature, p.index, p.featureBoxes, p.featureTriStart, p.featureTris]
     .map((a) => a.buffer as ArrayBuffer));
 }
 
@@ -66,8 +63,6 @@ const E2 = 6.69437999014e-3;
 const B = A * Math.sqrt(1 - E2);
 const EP2 = (A * A - B * B) / (B * B);
 const DEG = 180 / Math.PI;
-/** faces meeting at a sharper angle than this get a line (cos 20°) */
-const CREASE = Math.cos((20 * Math.PI) / 180);
 
 /** ECEF -> [lon, lat, ellipsoidal height] (Bowring, mm-level for buildings) */
 function geodetic(x: number, y: number, z: number, out: number[]): void {
@@ -257,10 +252,8 @@ function buildPart(src: Primitive, frame: Frame, featureCount: number, t: number
   const fill = featureTriStart.slice(0, featureCount);
   for (let t = 0; t < triangles; t++) featureTris[fill[vertexFeature[index[t * 3]]]++] = t;
 
-  const keys = positionKeys(pos);
-  if (!(globalThis as { __keepWinding?: boolean }).__keepWinding) orientOutward(position, normal, index, keys, featureTriStart, featureTris);
-  const { edgePosition, edgeFeature } = buildEdges(position, index, keys, featureTriStart, featureTris);
-  return { position, normal, feature, index, featureBoxes, featureTriStart, featureTris, edgePosition, edgeFeature, bounds };
+  if (!(globalThis as { __keepWinding?: boolean }).__keepWinding) orientOutward(position, normal, index, positionKeys(pos), featureTriStart, featureTris);
+  return { position, normal, feature, index, featureBoxes, featureTriStart, featureTris, bounds };
 }
 
 /**
@@ -363,64 +356,4 @@ function orientOutward(position: Float32Array, normal: Int8Array, index: Uint32A
       }
     }
   }
-}
-
-/**
- * Architectural lines: per building, every edge where two faces meet at more than 20°, plus open edges.
- * Vertices are split per face in the glb (flat normals), so edges are matched on the exact source position.
- */
-function buildEdges(position: Float32Array, index: Uint32Array, keys: (number | string)[],
-  featureTriStart: Uint32Array, featureTris: Uint32Array): { edgePosition: Float32Array; edgeFeature: Float32Array } {
-  const ids = new Uint32Array(keys.length);
-  const seen = new Map<number | string, number>();
-  for (let i = 0; i < keys.length; i++) {
-    let id = seen.get(keys[i]);
-    if (id === undefined) { id = seen.size; seen.set(keys[i], id); }
-    ids[i] = id;
-  }
-  const out: number[] = [];
-  const outFeature: number[] = [];
-  const edges = new Map<number, number>();
-  const nrm: number[] = [];
-  const cnt: number[] = [];
-  const sharp: boolean[] = [];
-  const ends: number[] = [];
-  const features = featureTriStart.length - 1;
-  for (let f = 0; f < features; f++) {
-    edges.clear();
-    nrm.length = cnt.length = sharp.length = ends.length = 0;
-    for (let k = featureTriStart[f]; k < featureTriStart[f + 1]; k++) {
-      const t = featureTris[k] * 3;
-      const a = index[t], b = index[t + 1], c = index[t + 2];
-      const ux = position[b * 3] - position[a * 3], uy = position[b * 3 + 1] - position[a * 3 + 1], uz = position[b * 3 + 2] - position[a * 3 + 2];
-      const vx = position[c * 3] - position[a * 3], vy = position[c * 3 + 1] - position[a * 3 + 1], vz = position[c * 3 + 2] - position[a * 3 + 2];
-      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      const len = Math.hypot(nx, ny, nz);
-      if (len < 1e-9) continue;
-      nx /= len; ny /= len; nz /= len;
-      for (const [p, q] of [[a, b], [b, c], [c, a]]) {
-        const ip = ids[p], iq = ids[q];
-        if (ip === iq) continue;
-        const key = ip < iq ? ip * 1048576 + iq : iq * 1048576 + ip;
-        const slot = edges.get(key);
-        if (slot === undefined) {
-          edges.set(key, cnt.length);
-          nrm.push(nx, ny, nz);
-          cnt.push(1);
-          sharp.push(false);
-          ends.push(p, q);
-        } else {
-          cnt[slot]++;
-          if (nrm[slot * 3] * nx + nrm[slot * 3 + 1] * ny + nrm[slot * 3 + 2] * nz < CREASE) sharp[slot] = true;
-        }
-      }
-    }
-    for (let s = 0; s < cnt.length; s++) {
-      if (cnt[s] !== 1 && !sharp[s]) continue;
-      const p = ends[s * 2], q = ends[s * 2 + 1];
-      out.push(position[p * 3], position[p * 3 + 1], position[p * 3 + 2], position[q * 3], position[q * 3 + 1], position[q * 3 + 2]);
-      outFeature.push(f, f);
-    }
-  }
-  return { edgePosition: new Float32Array(out), edgeFeature: new Float32Array(outFeature) };
 }

@@ -62,9 +62,7 @@ export interface UiState {
    * (the combined foundation layer brings its four).
    */
   layers: { id: string; name: string; ramp: string; on: boolean; stackable: boolean; fixed: null | 'last' | 'part' }[];
-  lines: boolean;
   shadows: boolean;
-  context: boolean;
   /** the building-block outlines ("Bouwkundige eenheid") on the ground */
   clusters: boolean;
   /** the open mapset (/map/<slug>): its name, note and disclaimer as HTML */
@@ -132,9 +130,9 @@ export function initialUi(): UiState {
     mode: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
     // shadows, the surroundings and our own colours are simply on (Yorick 2026-11-12): no switches for them
     groups: GROUPS, group: THEMES[0].group, themeId: THEMES[0].id, layers: [],
-    // building outlines: off (Yorick 2026-10-22: "remove the outline on the 3d buildings, its convoluted"); the selected
-    // and hovered building keep theirs
-    lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', quays: store.get('fm-quays') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
+    // no building outlines (Yorick 2026-10-22: "remove the outline on the 3d buildings, its convoluted") but those of the
+    // selected and the hovered building
+    shadows: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', quays: store.get('fm-quays') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
     status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(), simHere: false,
     filter: { conditions: [], match: 'all', chips: [], summary: '' },
@@ -578,7 +576,7 @@ export class MapController {
           this.tooltipFor(b, b >= 0 ? this.data.buildings[b] : this.data.outside.has(id) ? {} : p, null, e.point.x, e.point.y, id);
           return;
         }
-        const building = this.layer?.pick(e.point.x, e.point.y, this.visible) ?? null;
+        const building = this.layer?.pick(e.point.x, e.point.y) ?? null;
         // a quay wall or a bridge in front of the building (or with none behind it): only what it is
         const found = this.ui.quays ? this.layer?.pickPublicSpace(e.point.x, e.point.y) ?? null : null;
         const space = found && (!building || found.distance < building.distance) ? found : null;
@@ -606,7 +604,7 @@ export class MapController {
       // shows its data (renderLoginCard); a click beside the buildings takes the mark away.
       const at: [number, number] = [e.lngLat.lng, e.lngLat.lat];
       if (!this.flat) {
-        const hit = this.layer?.pick(e.point.x, e.point.y, this.visible) ?? null;
+        const hit = this.layer?.pick(e.point.x, e.point.y) ?? null;
         const block = !hit && this.blockIds.size ? this.flatAt(e.point.x, e.point.y) : null;
         if (block) return this.selectFlat({ id: String(block.building_id).slice(-16), props: block, at });
         return this.select(hit);
@@ -615,7 +613,7 @@ export class MapController {
       this.selectFlat(p ? { id: String(p.building_id).slice(-16), props: p, at } : null);
     });
     if (location.search.includes('debug')) {
-      Object.assign(window as any, { __pick: (x: number, y: number) => this.layer?.pick(x, y, this.visible) ?? null, __ctl: this });
+      Object.assign(window as any, { __pick: (x: number, y: number) => this.layer?.pick(x, y) ?? null, __ctl: this });
       // the 3D layer comes later, and another one when the scene starts over: always the one there is now (or null)
       Object.defineProperty(window, '__layer', { get: () => this.layer, configurable: true });
     }
@@ -677,7 +675,6 @@ export class MapController {
   /** a new 3D layer around the frame origin, in its place in the style, set as the map is now */
   private addLayer3d(engine: Engine3d) {
     const layer = (this.layer = engine.makeLayer(this.frame));
-    layer.lines = this.ui.lines;
     layer.shadows = this.ui.shadows;
     this.map.addLayer(layer, SLOT_3D);
     // while our own tiles draw the buildings (2D, or blocks when the 3D models cannot be reached) it is hidden: setFlat
@@ -930,7 +927,7 @@ export class MapController {
       out[i * 4] = c >> 16;
       out[i * 4 + 1] = (c >> 8) & 255;
       out[i * 4 + 2] = c & 255;
-      out[i * 4 + 3] = b >= 0 || this.ui.context ? 255 : 0;
+      out[i * 4 + 3] = 255;
     }
     return out;
   }
@@ -1231,7 +1228,7 @@ export class MapController {
     });
     const filters = styles.filter((s) => s.source === 'buildings').map((s) => s.filter ?? true);
     // between the 3D models a building no layer draws stands there in grey, as its neighbours do
-    if ((this.ui.context || some) && !filters.includes(true)) {
+    if (!filters.includes(true)) {
       const rest = within(filters.length ? ['!', ['any', ...filters]] : null);
       this.map.addLayer({
         id: name('context'), type, source: 'fm', 'source-layer': 'buildings', minzoom: 13,
@@ -1405,9 +1402,6 @@ export class MapController {
   }
 
   // ---- picking --------------------------------------------------------------------------------------------------------
-  private visible = (view: TileView, feature: number) =>
-    this.ui.context || (this.entryOfView.get(view)?.featureBuilding?.[feature] ?? -1) >= 0;
-
   private same(a: Hit | null, b: Hit | null) {
     return a?.view === b?.view && a?.feature === b?.feature;
   }
@@ -2148,17 +2142,17 @@ export class MapController {
       const kept = !this.filteredOut(b);
       const known = (b >= 0 || sim.demo) && kept;
       let c = known || b >= 0 ? neutral.noData : neutral.context;
-      let solid = true, half = false;
+      let half = false;
       if (known) {
         const s = this.simIn(features[i].id, b);
         if (sim.mode === 'under') {
           const d = dryness(s, sim.water);
           if (d > 0) { c = parseInt(dryColor(d).slice(1), 16); half = true; }
-          else { solid = false; if (s.kind) c = parseInt(KIND_COLOR[s.kind].slice(1), 16); }
+          else if (s.kind) c = parseInt(KIND_COLOR[s.kind].slice(1), 16);
         } else if (sim.mode === 'sink') {
           if (s.velocity !== null) c = parseInt(sinkColor(sunkCm(s, sim.year)).slice(1), 16);
         }
-      } else if (sim.mode === 'under') solid = false;
+      }
       if (sim.mode === 'flood' && kept) {
         const w = this.water.get(features[i].id);
         if (w !== undefined) c = parseInt(WATER_CLASSES[waterClass(w)].color.slice(1), 16);
@@ -2167,7 +2161,7 @@ export class MapController {
       out[i * 4 + 1] = (c >> 8) & 255;
       out[i * 4 + 2] = c & 255;
       // underground: a building with dry wood stays half there, the rest turns to glass
-      out[i * 4 + 3] = known || b >= 0 || this.ui.context ? (sim.mode === 'under' ? (half ? 222 : 180) : solid ? 255 : 180) : 0;
+      out[i * 4 + 3] = sim.mode !== 'under' ? 255 : half ? 222 : 180;
     }
     return out;
   }
@@ -2231,7 +2225,7 @@ export class MapController {
         const wet = hexRgb(s.kind === 'concrete' ? KIND_COLOR.concrete : s.kind === 'shallow' ? '#B9A48F' : KIND_COLOR.wood);
         const dryRgb = dry > 0 ? hexRgb(dryColor(dry)) : wet;
         const spacing = s.kind === 'shallow' ? 0.9 : 1.7;
-        const { segments } = layer.footprint(view, f);
+        const segments = layer.footprint(view, f);
         for (let k = 0; k < segments.length; k += 4) {
           const [x1, y1, x2, y2] = [segments[k], segments[k + 1], segments[k + 2], segments[k + 3]];
           const len = Math.hypot(x2 - x1, y2 - y1);
@@ -2321,7 +2315,7 @@ export class MapController {
       let deepest = 0;
       for (const [id, w] of this.water) {
         const b = this.data.index.get(id) ?? -1;
-        if (this.filteredOut(b) || (b < 0 && !this.ui.context)) continue;
+        if (this.filteredOut(b)) continue;
         classes[waterClass(w)]++;
         deepest = Math.max(deepest, w);
       }

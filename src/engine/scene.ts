@@ -1,13 +1,13 @@
 // The 3D building layer: a MapLibre custom layer running three.js with MapLibre's camera and depth buffer.
-// Per tile: faces (sun + sky light, sun shadows, soft wall-foot shading, distance fog), crease lines, and an outline
-// hull for the selected building. Colours come from a small per-tile texture (one texel per building), so a layer
+// Per tile: faces (sun + sky light, sun shadows, soft wall-foot shading, distance fog) and an outline hull for the
+// selected building; the selected and the hovered building have lines along their edges (outline.ts). Colours come from a small per-tile texture (one texel per building), so a layer
 // switch rewrites a few KB and cross-fades; new tiles grow out of the ground.
 import * as THREE from 'three';
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from 'maplibre-gl';
 import { mercatorX, mercatorY, type Frame } from './frame';
 import { softwareRenderer } from './gpu';
 import type { LoadedTile } from './tiles';
-import type { Cutaway, Footprint } from './foundation';
+import { outlineOf } from './outline';
 import { SELECTION } from './basemap';
 import { SimScene } from './sim';
 import { PublicSpaceScene } from './public-space';
@@ -15,10 +15,10 @@ import type { BridgeShape, QuayShape } from '@/data/public-space';
 
 export type Mode = 'light' | 'dark';
 
-interface Lighting { sky: number[]; ground: number[]; sun: number[]; fog: string; edgeMode: number; edgeOpacity: number; selected: string; shadowTint: string; shadowStrength: number }
+interface Lighting { sky: number[]; ground: number[]; sun: number[]; fog: string; edgeMode: number; selected: string; shadowTint: string; shadowStrength: number }
 const LIGHTING: Record<Mode, Lighting> = {
-  light: { sky: [0.64, 0.67, 0.72], ground: [0.45, 0.42, 0.38], sun: [0.5, 0.47, 0.42], fog: '#F3F1EC', edgeMode: 0, edgeOpacity: 0.62, selected: SELECTION, shadowTint: '#2A3140', shadowStrength: 0.3 },
-  dark: { sky: [0.5, 0.54, 0.64], ground: [0.2, 0.2, 0.24], sun: [0.52, 0.47, 0.4], fog: '#12161C', edgeMode: 1, edgeOpacity: 0.28, selected: SELECTION, shadowTint: '#000000', shadowStrength: 0.45 },
+  light: { sky: [0.64, 0.67, 0.72], ground: [0.45, 0.42, 0.38], sun: [0.5, 0.47, 0.42], fog: '#F3F1EC', edgeMode: 0, selected: SELECTION, shadowTint: '#2A3140', shadowStrength: 0.3 },
+  dark: { sky: [0.5, 0.54, 0.64], ground: [0.2, 0.2, 0.24], sun: [0.52, 0.47, 0.4], fog: '#12161C', edgeMode: 1, selected: SELECTION, shadowTint: '#000000', shadowStrength: 0.45 },
 };
 /** direction towards the sun in the local frame (x east, y south, z up): south-west, 38° high */
 const SUN = new THREE.Vector3(-0.557, 0.557, 0.616).normalize();
@@ -70,7 +70,6 @@ const FACE_VERTEX = /* glsl */ `${COMMON}
     vec4 c = featureColor();
     // colour alpha: 1 = drawn solid; lower = how far it may turn to glass in the underground view (0.7 = all the way)
     vSolid = smoothstep(0.7, 1.0, c.a);
-    if (c.a < 0.5) { ${HIDE} }
     vec3 p = position;
     p.z *= uGrow;
     vSink = featureSink();
@@ -99,7 +98,6 @@ const FACE_FRAGMENT = /* glsl */ `
   uniform float uShadowBias;
   uniform vec2 uShadowTexel;
   uniform sampler2DShadow uShadowMap;
-  uniform float uCutOn;
   uniform float uGlass;
   uniform float uClip;
   varying vec3 vColor;
@@ -130,8 +128,6 @@ const FACE_FRAGMENT = /* glsl */ `
     return mix(1.0, sum / 9.0, inside);
   }
   void main() {
-    // foundation cutaway: the building itself turns half see-through (the pit is drawn over the city)
-    if (uCutOn > 0.5 && vState > 1.5 && bayer(gl_FragCoord.xy) >= 0.4) discard;
     // simulation: what has sunk below street level is out of sight; the underground view sees through the buildings
     if (uClip > 0.5 && vHeight < 0.0) discard;
     float glass = uGlass * (1.0 - vSolid);
@@ -162,38 +158,25 @@ const FACE_FRAGMENT = /* glsl */ `
 
 const EDGE_VERTEX = /* glsl */ `${COMMON}
   varying vec3 vColor;
-  varying float vDepth;
   varying float vState;
   void main() {
     vec4 c = featureColor();
-    if (c.a < 0.5) { ${HIDE} }
     vec3 p = position;
     p.z *= uGrow;
     p.z += featureSink();
     vColor = c.rgb;
     vState = featureState();
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-    vDepth = gl_Position.w;
   }`;
 
 const EDGE_FRAGMENT = /* glsl */ `
   uniform float uEdgeMode;
-  uniform float uEdgeOpacity;
-  uniform float uEdgeFade;
-  uniform float uLinesOn;
-  uniform float uFogNear;
-  uniform float uFogFar;
   uniform vec3 uSelectedColor;
   varying vec3 vColor;
-  varying float vDepth;
   varying float vState;
   void main() {
-    vec3 col = uEdgeMode < 0.5 ? vColor * 0.36 : mix(vColor, vec3(1.0), 0.6);
-    float a = uEdgeOpacity * uEdgeFade * uLinesOn * (1.0 - smoothstep(uFogNear * 0.5, uFogFar * 0.55, vDepth));
-    if (vState > 1.5) { col = uSelectedColor; a = 1.0; }
-    else if (vState > 0.5) { col = uEdgeMode < 0.5 ? vColor * 0.22 : vec3(1.0); a = max(a, 0.85); }
-    if (a < 0.01) discard;
-    gl_FragColor = vec4(col, a);
+    if (vState > 1.5) gl_FragColor = vec4(uSelectedColor, 1.0);
+    else gl_FragColor = vec4(uEdgeMode < 0.5 ? vColor * 0.22 : vec3(1.0), 0.85);
   }`;
 
 const OUTLINE_VERTEX = /* glsl */ `${COMMON}
@@ -238,10 +221,8 @@ const GROUND_VERTEX = /* glsl */ `
   uniform float uShadowOffset;
   varying vec4 vShadow;
   varying float vDepth;
-  varying vec3 vWorld;
   void main() {
     vec4 world = modelMatrix * vec4(position, 1.0);
-    vWorld = world.xyz;
     vShadow = uShadowMatrix * vec4(world.xyz + vec3(0.0, 0.0, uShadowOffset), 1.0);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     vDepth = gl_Position.w;
@@ -255,22 +236,12 @@ const GROUND_FRAGMENT = /* glsl */ `
   uniform float uShadowStrength;
   uniform float uFogNear;
   uniform float uFogFar;
-  uniform float uDebug;
-  uniform float uCutOn;
-  uniform vec4 uPitRect;
   varying vec4 vShadow;
   varying float vDepth;
-  varying vec3 vWorld;
   void main() {
-    if (uCutOn > 0.5 && vWorld.x > uPitRect.x && vWorld.x < uPitRect.z && vWorld.y > uPitRect.y && vWorld.y < uPitRect.w) discard;
     vec3 s = vShadow.xyz / vShadow.w * 0.5 + 0.5;
     vec2 e = abs(s.xy * 2.0 - 1.0);
     float inside = 1.0 - smoothstep(0.75, 1.0, max(e.x, e.y));
-    if (uDebug > 0.5) {
-      float l = texture(uShadowMap, vec3(s.xy, s.z - uShadowBias));
-      gl_FragColor = vec4(fract(s.z * 20.0), l, inside, 0.85);
-      return;
-    }
     if (inside <= 0.0) discard;
     float lit = 0.0;
     for (int x = -2; x <= 2; x++)
@@ -283,8 +254,6 @@ const GROUND_FRAGMENT = /* glsl */ `
 
 const DEPTH_VERTEX = /* glsl */ `${COMMON}
   void main() {
-    vec4 c = featureColor();
-    if (c.a < 0.5) { ${HIDE} }
     vec3 p = position;
     p.z *= uGrow;
     p.z += featureSink();
@@ -380,7 +349,6 @@ function treeHeight(lon: number, lat: number): number {
 export interface TileView {
   tile: LoadedTile;
   meshes: THREE.Mesh[];
-  lines: THREE.LineSegments[];
   outlines: THREE.Mesh[];
   xrays: THREE.Mesh[];
   colors: THREE.DataTexture;
@@ -389,6 +357,7 @@ export interface TileView {
   sink: THREE.DataTexture;
   uniforms: Record<string, THREE.IUniform>;
   depthMaterial: THREE.ShaderMaterial;
+  edgeMaterial: THREE.ShaderMaterial;
   materials: THREE.Material[];
   geometries: THREE.BufferGeometry[];
   born: number;
@@ -411,8 +380,6 @@ export class BuildingLayer implements CustomLayerInterface {
   map!: MapLibreMap;
   renderer!: THREE.WebGLRenderer;
   scene = new THREE.Scene();
-  /** the foundation cutaway: drawn over the city like an illustration (fresh depth buffer) */
-  cutScene = new THREE.Scene();
   camera = new THREE.Camera();
   /** local metres -> Web Mercator */
   local: THREE.Matrix4;
@@ -425,16 +392,14 @@ export class BuildingLayer implements CustomLayerInterface {
   private treeMaterial!: THREE.ShaderMaterial;
   private treeDepth!: THREE.ShaderMaterial;
   shadows = true;
-  /** building outlines on or off (the selected and hovered building keep theirs) */
-  lines = true;
+  /** the lines along the selected and the hovered building */
+  private outlines: { selected: THREE.LineSegments | null; hovered: THREE.LineSegments | null } = { selected: null, hovered: null };
   private hoveredView: TileView | null = null;
   /** no GPU (SwiftShader, llvmpipe, remote desktops): shadows start off and use a small map */
   software = false;
   private selectedView: TileView | null = null;
   private selectedAt = 0;
   private focusFrom = 0;
-  cutaway: Cutaway | null = null;
-  private cutawayAt = 0;
   /** centre (local metres) and footprint radius of the selected building */
   selection: { x: number; y: number; radius: number } | null = null;
   private focusAt = 0;
@@ -464,9 +429,6 @@ export class BuildingLayer implements CustomLayerInterface {
       uFogNear: { value: 1e9 },
       uFogFar: { value: 2e9 },
       uEdgeMode: { value: 0 },
-      uEdgeOpacity: { value: 0.5 },
-      uEdgeFade: { value: 1 },
-      uLinesOn: { value: 1 },
       uSelectedColor: { value: new THREE.Vector3() },
       uShadowOn: { value: 0 },
       uShadowBias: { value: 0.0001 },
@@ -481,9 +443,6 @@ export class BuildingLayer implements CustomLayerInterface {
       uFocus: { value: 0 },
       uShadowTint: { value: new THREE.Vector3() },
       uShadowStrength: { value: 0.3 },
-      uDebug: { value: 0 },
-      uCutOn: { value: 0 },
-      uPitRect: { value: new THREE.Vector4() },
       // simulation: see-through buildings (0 = solid, ~0.6 = mostly glass), clip below the street, metres per (m/yr)
       uGlass: { value: 0 },
       uClip: { value: 0 },
@@ -544,7 +503,6 @@ export class BuildingLayer implements CustomLayerInterface {
     this.shared.uEdgeMode.value = l.edgeMode;
     this.shared.uShadowTint.value.copy(colorVec(l.shadowTint));
     this.shared.uShadowStrength.value = l.shadowStrength;
-    this.shared.uEdgeOpacity.value = l.edgeOpacity;
     this.treeMaterial.uniforms.uCrown.value.copy(colorVec(TREE_COLORS[mode].crown));
     this.treeMaterial.uniforms.uTrunk.value.copy(colorVec(TREE_COLORS[mode].trunk));
     this.sim.setMode(mode);
@@ -666,7 +624,7 @@ export class BuildingLayer implements CustomLayerInterface {
       side: THREE.DoubleSide, colorWrite: false,
     });
     const view: TileView = {
-      tile, meshes: [], lines: [], outlines: [], xrays: [], colors: colorsTex, colorsPrev: prevTex, sink: sinkTex, uniforms, depthMaterial,
+      tile, meshes: [], outlines: [], xrays: [], colors: colorsTex, colorsPrev: prevTex, sink: sinkTex, uniforms, depthMaterial, edgeMaterial,
       materials: [faceMaterial, edgeMaterial, outlineMaterial, xrayMaterial, depthMaterial], geometries: [], born: performance.now(), mixStart: 0,
     };
     for (const part of tile.parts) {
@@ -680,31 +638,20 @@ export class BuildingLayer implements CustomLayerInterface {
       faces.setIndex(new THREE.BufferAttribute(part.index, 1));
       faces.boundingBox = box;
       faces.boundingSphere = sphere;
-      const edges = new THREE.BufferGeometry();
-      edges.setAttribute('position', new THREE.BufferAttribute(part.edgePosition, 3));
-      edges.setAttribute('featureIndex', new THREE.BufferAttribute(part.edgeFeature, 1));
-      edges.boundingBox = box.clone();
-      edges.boundingSphere = sphere.clone();
       const mesh = new THREE.Mesh(faces, faceMaterial);
-      const lines = new THREE.LineSegments(edges, edgeMaterial);
       const outline = new THREE.Mesh(faces, outlineMaterial);
       const xray = new THREE.Mesh(faces, xrayMaterial);
-      lines.renderOrder = 1;
       outline.renderOrder = 2;
       xray.renderOrder = 3;
       outline.visible = xray.visible = false;
-      for (const o of [mesh, lines, outline, xray]) { o.matrixAutoUpdate = false; o.userData.view = view; this.scene.add(o); }
+      for (const o of [mesh, outline, xray]) { o.matrixAutoUpdate = false; o.userData.view = view; this.scene.add(o); }
       view.meshes.push(mesh);
-      view.lines.push(lines);
       view.outlines.push(outline);
       view.xrays.push(xray);
-      view.geometries.push(faces, edges);
-      for (const g of [faces, edges]) for (const name of ['normal', 'featureIndex', 'position'] as const) {
-        const a = g.getAttribute(name) as THREE.BufferAttribute | undefined;
-        if (a && !(g === faces && name === 'position')) a.onUpload(release);
-      }
-      part.normal = part.edgePosition = EMPTY_F32 as unknown as Int8Array & Float32Array;
-      part.feature = part.edgeFeature = EMPTY_F32;
+      view.geometries.push(faces);
+      for (const name of ['normal', 'featureIndex']) (faces.getAttribute(name) as THREE.BufferAttribute).onUpload(release);
+      part.normal = EMPTY_F32 as unknown as Int8Array;
+      part.feature = EMPTY_F32;
     }
     this.views.add(view);
     this.map.triggerRepaint();
@@ -712,14 +659,14 @@ export class BuildingLayer implements CustomLayerInterface {
   }
 
   removeTile(view: TileView) {
-    for (const o of [...view.meshes, ...view.lines, ...view.outlines, ...view.xrays]) this.scene.remove(o);
+    for (const o of [...view.meshes, ...view.outlines, ...view.xrays]) this.scene.remove(o);
     view.geometries.forEach((g) => g.dispose());
     view.materials.forEach((m) => m.dispose());
     view.colors.dispose();
     view.colorsPrev.dispose();
     view.sink.dispose();
-    if (this.selectedView === view) { this.selectedView = null; this.selection = null; }
-    if (this.hoveredView === view) this.hoveredView = null;
+    if (this.selectedView === view) { this.selectedView = null; this.selection = null; this.outline('selected', null, -1); }
+    if (this.hoveredView === view) { this.hoveredView = null; this.outline('hovered', null, -1); }
     this.views.delete(view);
     this.map.triggerRepaint();
   }
@@ -737,6 +684,22 @@ export class BuildingLayer implements CustomLayerInterface {
     this.map.triggerRepaint();
   }
 
+  /** the lines along the selected or the hovered building, or none */
+  private outline(which: 'selected' | 'hovered', view: TileView | null, feature: number) {
+    const old = this.outlines[which];
+    if (old) { this.scene.remove(old); old.geometry.dispose(); this.outlines[which] = null; }
+    if (!view) return;
+    const position = outlineOf(view.tile.parts, feature);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geometry.setAttribute('featureIndex', new THREE.BufferAttribute(new Float32Array(position.length / 3).fill(feature), 1));
+    const lines = new THREE.LineSegments(geometry, view.edgeMaterial);
+    lines.renderOrder = 1;
+    lines.matrixAutoUpdate = false;
+    this.scene.add(lines);
+    this.outlines[which] = lines;
+  }
+
   setSelected(view: TileView | null, feature: number) {
     if (this.selectedView) {
       this.selectedView.uniforms.uSelected.value = -1;
@@ -744,13 +707,14 @@ export class BuildingLayer implements CustomLayerInterface {
       this.selectedView.xrays.forEach((o) => (o.visible = false));
     }
     this.selectedView = view;
+    this.outline('selected', view, feature);
     if (!view) this.selection = null;
     this.focusFrom = this.shared.uFocus.value;
     this.focusAt = performance.now();
     if (view) {
       view.uniforms.uSelected.value = feature;
-      view.outlines.forEach((o) => (o.visible = !this.cutaway));
-      view.xrays.forEach((o) => (o.visible = !this.cutaway));
+      view.outlines.forEach((o) => (o.visible = true));
+      view.xrays.forEach((o) => (o.visible = true));
       const part = view.tile.parts.find((p) => feature < p.featureTriStart.length - 1 && p.featureTriStart[feature + 1] > p.featureTriStart[feature]) ?? view.tile.parts[0];
       const b = part.featureBoxes.subarray(feature * 6, feature * 6 + 6);
       this.shared.uSelCenter.value.set((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, 0);
@@ -765,6 +729,7 @@ export class BuildingLayer implements CustomLayerInterface {
     if (previous) previous.uniforms.uHovered.value = -1;
     if (view) view.uniforms.uHovered.value = feature;
     this.hoveredView = view;
+    this.outline('hovered', view, feature);
     this.map.triggerRepaint();
   }
 
@@ -780,11 +745,9 @@ export class BuildingLayer implements CustomLayerInterface {
     return [mx * 360 - 180, (360 / Math.PI) * Math.atan(Math.exp(((180 - my * 360) * Math.PI) / 180)) - 90];
   }
 
-  /** wall-bottom segments of a building: triangle edges with both ends on the ground (wall feet) */
-  footprint(view: TileView, feature: number): Footprint {
+  /** wall-bottom segments of a building (x1, y1, x2, y2): triangle edges with both ends on the ground (wall feet) */
+  footprint(view: TileView, feature: number): number[] {
     const segments: number[] = [];
-    const min: [number, number] = [Infinity, Infinity];
-    const max: [number, number] = [-Infinity, -Infinity];
     for (const part of view.tile.parts) {
       if (feature >= part.featureTriStart.length - 1) continue;
       const pos = part.position, index = part.index;
@@ -793,41 +756,12 @@ export class BuildingLayer implements CustomLayerInterface {
         const low: number[] = [];
         for (let j = 0; j < 3; j++) {
           const v = index[t + j];
-          const x = pos[v * 3], y = pos[v * 3 + 1];
-          min[0] = Math.min(min[0], x); min[1] = Math.min(min[1], y);
-          max[0] = Math.max(max[0], x); max[1] = Math.max(max[1], y);
           if (pos[v * 3 + 2] < 0.05) low.push(v);
         }
         if (low.length === 2) segments.push(pos[low[0] * 3], pos[low[0] * 3 + 1], pos[low[1] * 3], pos[low[1] * 3 + 1]);
       }
     }
-    return { segments, min, max };
-  }
-
-  setCutaway(cutaway: Cutaway | null) {
-    if (this.cutaway) { this.cutScene.remove(this.cutaway.group); this.cutaway.dispose(); }
-    this.cutaway = cutaway;
-    this.shared.uCutOn.value = cutaway ? 1 : 0;
-    if (cutaway) {
-      const { pit } = cutaway;
-      this.cutScene.add(cutaway.group);
-      this.shared.uPitRect.value.set(pit.minX, pit.minY, pit.maxX, pit.maxY);
-      this.cutawayAt = performance.now();
-    }
-    for (const view of this.views) {
-      view.xrays.forEach((o) => (o.visible = !cutaway && view === this.selectedView));
-      view.outlines.forEach((o) => (o.visible = !cutaway && view === this.selectedView));
-    }
-    this.map.triggerRepaint();
-  }
-
-  /** screen position (CSS pixels) of a local point, null behind the camera */
-  project(x: number, y: number, z: number): { x: number; y: number } | null {
-    const v = new THREE.Vector4(x, y, z, 1).applyMatrix4(this.mvp);
-    // a layer that is not on the map (yet, or any more: the scene starts over far across the country) has no canvas
-    if (v.w <= 0 || !this.map) return null;
-    const canvas = this.map.getCanvas();
-    return { x: ((v.x / v.w + 1) / 2) * canvas.clientWidth, y: ((1 - v.y / v.w) / 2) * canvas.clientHeight };
+    return segments;
   }
 
   prerender() {
@@ -858,10 +792,10 @@ export class BuildingLayer implements CustomLayerInterface {
     const swapped: [THREE.Mesh, THREE.Material][] = [];
     for (const view of this.views) {
       for (const m of view.meshes) { swapped.push([m, m.material as THREE.Material]); m.material = view.depthMaterial; }
-      view.lines.forEach((l) => (l.visible = false));
       view.outlines.forEach((o) => (o.visible = false));
       view.xrays.forEach((o) => (o.visible = false));
     }
+    for (const l of [this.outlines.selected, this.outlines.hovered]) if (l) l.visible = false;
     // the trees, quays and bridges cast shadows too
     for (const t of this.trees.values()) t.material = this.treeDepth;
     this.publicSpace.depthPass(true);
@@ -879,9 +813,10 @@ export class BuildingLayer implements CustomLayerInterface {
     this.ground.matrixWorld.copy(this.ground.matrix);
     this.ground.visible = true;
     for (const view of this.views) {
-      view.outlines.forEach((o) => (o.visible = !this.cutaway && view === this.selectedView));
-      view.xrays.forEach((o) => (o.visible = !this.cutaway && view === this.selectedView));
+      view.outlines.forEach((o) => (o.visible = view === this.selectedView));
+      view.xrays.forEach((o) => (o.visible = view === this.selectedView));
     }
+    for (const l of [this.outlines.selected, this.outlines.hovered]) if (l) l.visible = true;
   }
 
   render(_gl: WebGL2RenderingContext, options: CustomRenderMethodInput) {
@@ -899,12 +834,6 @@ export class BuildingLayer implements CustomLayerInterface {
     const pulseT = (now - this.selectedAt) / PULSE_MS;
     this.shared.uPulse.value = this.selectedView && pulseT < 1 ? Math.sin(pulseT * Math.PI * 3) * (1 - pulseT) : 0;
     if (this.selectedView && pulseT < 1) animating = true;
-    if (this.cutaway) {
-      // dig the pit and keep the water moving
-      this.cutaway.uniforms.uReveal.value = easeOut((now - this.cutawayAt) / 1100);
-      this.cutaway.uniforms.uTime.value = now / 1000;
-      animating = true;
-    }
     if (this.sim.update(now, this.map)) animating = true;
     const dt = Math.min(0.05, Math.max(0, (now - (this.lastFrame || now)) / 1000));
     this.lastFrame = now;
@@ -929,25 +858,12 @@ export class BuildingLayer implements CustomLayerInterface {
     const centre = new THREE.Vector4(l.x, l.y, 0, 1).applyMatrix4(this.mvp);
     this.shared.uFogNear.value = centre.w * 1.5;
     this.shared.uFogFar.value = centre.w * 5.5;
-    // lines fade out when zoomed out (a whole city of creases turns into hatching); skip drawing them when invisible
-    const zoom = this.map.getZoom();
-    const fade = Math.min(1, Math.max(0, (zoom - 14.2) / 1.4));
-    this.shared.uEdgeFade.value = fade * fade * (3 - 2 * fade);
-    this.shared.uLinesOn.value = this.lines ? 1 : 0;
-    for (const view of this.views) {
-      const draw = (this.lines && fade > 0) || view === this.selectedView || view === this.hoveredView;
-      view.lines.forEach((l) => (l.visible = draw));
-    }
     // outline about 2 screen pixels wide at the view centre
-    const metresPerPixel = 1 / (this.frame.scale * 512 * 2 ** zoom);
+    const metresPerPixel = 1 / (this.frame.scale * 512 * 2 ** this.map.getZoom());
     this.shared.uOutlineWidth.value = Math.min(6, Math.max(0.2, metresPerPixel * 2));
 
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
-    if (this.cutaway) {
-      this.renderer.clearDepth();
-      this.renderer.render(this.cutScene, this.camera);
-    }
     if (animating) this.map.triggerRepaint();
   }
 
@@ -970,7 +886,7 @@ export class BuildingLayer implements CustomLayerInterface {
   }
 
   /** the building under a screen point and how far it is (local metres), or null */
-  pick(x: number, y: number, visible: (view: TileView, feature: number) => boolean): { view: TileView; feature: number; distance: number } | null {
+  pick(x: number, y: number): { view: TileView; feature: number; distance: number } | null {
     const ray = this.rayAt(x, y);
     if (!ray) return null;
     const box = new THREE.Box3();
@@ -985,7 +901,6 @@ export class BuildingLayer implements CustomLayerInterface {
         if (!ray.intersectsBox(box)) continue;
         const pos = part.position, index = part.index, boxes = part.featureBoxes;
         for (let f = 0; f < part.featureTriStart.length - 1; f++) {
-          if (!visible(view, f)) continue;
           box.min.set(boxes[f * 6], boxes[f * 6 + 1], boxes[f * 6 + 2]);
           box.max.set(boxes[f * 6 + 3], boxes[f * 6 + 4], boxes[f * 6 + 5]);
           if (!ray.intersectsBox(box)) continue;
