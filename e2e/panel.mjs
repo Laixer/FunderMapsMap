@@ -1,6 +1,7 @@
 // The building panel: a guest gets the login card, a user everything the API gives (made-up answers from the stand-in).
 //   node e2e/panel.mjs (map + stub running)
-import { MAP, accept, browser, done, login, ok, page, post, stubLog } from './lib.mjs'
+import { MAP, accept, browser, done, login, ok, page, post, started, stubLog } from './lib.mjs'
+import { city3d } from './city3d.mjs'
 
 const PAND = '0344100000000210'
 const LINK = `/map/eigen-kaart/building/${PAND}`
@@ -34,5 +35,23 @@ ok(main.includes('-2,31') && /mm\/jaar/.test(main), 'subsidence with its unit, t
 const api = (await stubLog()).api
 ok(api.some((c) => c.includes(`/product/NL.IMBAG.PAND.${PAND}/analysis`)) && api.some((c) => c.includes(`/report/NL.IMBAG.PAND.${PAND}`)), 'the panel asked the API for the analysis and the reports', api.filter((c) => /product|report/.test(c)))
 ok(p.errors.length === 0, 'no script errors', p.errors)
+// the 3D view (a made-up tile, e2e/city3d.mjs): the chosen building and the one under the pointer have lines along their
+// edges, no other building has, and they go with the choice
+{
+  const q = await page(b)
+  await city3d(q)
+  await login(q, '/map/eigen-kaart?view=3d&debug')
+  await started(q)
+  await q.waitForFunction(() => window.__layer?.views.size && !window.__ctl.ui.status.busy, null, { timeout: 40000 }).catch(() => {})
+  const lines = (run) => q.evaluate((run) => {
+    const c = window.__ctl, [view] = window.__layer.views
+    new Function('c', 'hit', run)(c, (feature) => ({ view, feature }))
+    return window.__layer.scene.children.filter((o) => o.isLineSegments && o.visible).map((o) => `${o.geometry.attributes.position.count / 2} of ${o.geometry.attributes.featureIndex.array[0]}`).join()
+  }, run)
+  const seen = [await lines(''), await lines('c.select(hit(210))'), await lines('c.setHover(hit(211))'), await lines('c.setHover(null)'), await lines('c.select(null)')]
+  ok(seen.join(' | ') === ' | 12 of 210 | 12 of 210,12 of 211 | 12 of 210 | ', 'in 3D the twelve edges of the chosen and of the hovered building are drawn, and nobody else\'s', seen)
+  ok(q.errors.length === 0, 'no script errors', q.errors)
+  await q.context().close()
+}
 await b.close()
 done('panel')
