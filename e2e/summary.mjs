@@ -52,7 +52,8 @@ no(hidden, /onderzo|rapport/, '…not a word about research')
 no(say(analysis(est), VFO), /uit onderzoek/, '…also not when there is another report he does get')
 is(say(analysis({ recovery_type: 'table', risks: { drystand: ['a', 'herstel'] } })).slice(2), ['Voor droogstand is de risico-indicatie A (geen risico), want dit pand is hersteld.', 'In deze kaart staat geen onderzoek van dit pand.'], 'herstel without a record in the list: what the panel shows anyway, no more')
 is(say(analysis({ recovery_type: 'table', risks: DRY }), { inquiries: [{ id: 9, type: 'note', document_date: '2004-01-01' }] }).slice(3), ['Dit pand is hersteld.', 'In deze kaart staat één rapport over dit pand, een notitie uit 2004.'], '…also next to a report')
-for (const gate of ['qs_valid', 'qs_expired', 'fo_leading', 'qs_replaced']) no(say(analysis({ gate, risks: { ...DRY, bio: ['c', 'quickscan'] } })), /onderzoek/i, `…nor with ${gate}`)
+// (every gate is about a VFO of the building itself, `herstel` too: herstel then goes before it)
+for (const gate of ['qs_valid', 'qs_expired', 'fo_leading', 'qs_replaced', 'herstel']) no(say(analysis({ gate, risks: { ...DRY, bio: ['c', 'quickscan'] } })), /onderzoek/i, `…nor with ${gate}`)
 is(say(analysis({ risks: DRY }), { reportsFailed: true }).at(-1), 'De rapporten over dit pand konden niet geladen worden.', 'reports that failed to load: said, no "none"')
 
 // the VFO that no longer counts
@@ -129,7 +130,7 @@ is(say(null), [], 'no analysis: no summary')
     const shown = rows('analysis', a, ['foundationType', 'foundationTypeReliability', 'recoveryType', 'constructionYear']).filter((x) => !x.empty)
     const beside = [...shown.map((x) => `${x.label}: ${x.value}`), ...rows('analysis', tile, ['recoveryType', 'damageCause']).filter((x) => !x.empty).map((x) => `${x.label}: ${x.value}`), c.layer === 'foundation-recovery' ? 'Hersteld' : '', c.source === 'herstel' || c.gate === 'herstel' ? 'Dit pand heeft funderingsherstel' : ''].join(' | ')
     const herstel = HERSTEL.test(beside) || c.recoveries > 0
-    const onderzoek = beside.includes('Vastgesteld') || ['research', 'quickscan', 'research_bound'].includes(c.source) || (c.gate && c.gate !== 'herstel') || c.lead || c.inquiries !== 'none' || ['inquiry_type', 'monitoring', 'contractor', 'established'].includes(c.tile) || c.layer === 'inquiry-type'
+    const onderzoek = beside.includes('Vastgesteld') || ['research', 'quickscan', 'research_bound'].includes(c.source) || c.gate || c.lead || c.inquiries !== 'none' || ['inquiry_type', 'monitoring', 'contractor', 'established'].includes(c.tile) || c.layer === 'inquiry-type'
     if (herstel) seen.herstel++
     if (onderzoek) seen.onderzoek++
     if (herstel && /geen (onderzoek of )?herstel/.test(t)) note('herstel', c, t)
