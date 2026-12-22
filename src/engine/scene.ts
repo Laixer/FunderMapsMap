@@ -440,6 +440,8 @@ export class BuildingLayer implements CustomLayerInterface {
   private focusAt = 0;
   private shadowTarget!: THREE.WebGLRenderTarget;
   private shadowCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.5, 10);
+  /** where the shadow map in use was made (its middle, local metres, and radius); null = make it again: what casts changed */
+  private shadowAt: { x: number; y: number; radius: number } | null = null;
   shared: Record<string, THREE.IUniform>;
   ground: THREE.Mesh;
   /** the simulation's own objects: piles and groundwater, the soil, water on the street, rain (sim.ts) */
@@ -566,6 +568,7 @@ export class BuildingLayer implements CustomLayerInterface {
     data.fill(0);
     if (rates) data.set(rates.subarray(0, data.length));
     view.sink.needsUpdate = true;
+    this.shadowAt = null;
     this.map?.triggerRepaint();
   }
 
@@ -582,6 +585,7 @@ export class BuildingLayer implements CustomLayerInterface {
   showTrees(on: boolean) {
     this.treesShown = on;
     for (const t of this.trees.values()) t.visible = on;
+    this.shadowAt = null;
     this.map?.triggerRepaint();
   }
 
@@ -590,6 +594,8 @@ export class BuildingLayer implements CustomLayerInterface {
     const old = this.trees.get(key);
     if (old) { this.scene.remove(old); old.dispose(); this.trees.delete(key); }
     const n = lonLat ? lonLat.length / 2 : 0;
+    // (a cell without trees changes nothing)
+    if (old || n) this.shadowAt = null;
     if (!lonLat || !n) { this.map?.triggerRepaint(); return; }
     const mesh = new THREE.InstancedMesh(this.treeGeometry, this.treeMaterial, n);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 0, 1);
@@ -721,6 +727,7 @@ export class BuildingLayer implements CustomLayerInterface {
     if (this.selectedView === view) { this.selectedView = null; this.selection = null; }
     if (this.hoveredView === view) this.hoveredView = null;
     this.views.delete(view);
+    this.shadowAt = null;
     this.map.triggerRepaint();
   }
 
@@ -732,6 +739,8 @@ export class BuildingLayer implements CustomLayerInterface {
     now.set(colors.subarray(0, now.length));
     view.colors.needsUpdate = true;
     view.colorsPrev.needsUpdate = true;
+    // (a colour's alpha says whether the building is drawn at all)
+    this.shadowAt = null;
     view.uniforms.uMix.value = animate ? 0 : 1;
     view.mixStart = performance.now();
     this.map.triggerRepaint();
@@ -842,6 +851,9 @@ export class BuildingLayer implements CustomLayerInterface {
     const target = this.toLocal(c.lng, c.lat);
     target.x = Math.round(target.x / texel) * texel; // snap to the shadow grid: no shimmer while panning
     target.y = Math.round(target.y / texel) * texel;
+    // the sun stands still: a turn, a tilt or a building under the pointer leaves the shadows where they are
+    if (this.shadowAt?.x === target.x && this.shadowAt.y === target.y && this.shadowAt.radius === radius) { this.ground.visible = true; return; }
+    this.shadowAt = { x: target.x, y: target.y, radius };
     const cam = this.shadowCamera;
     const distance = radius * 3;
     cam.left = -radius; cam.right = radius; cam.top = radius; cam.bottom = -radius;
@@ -889,6 +901,7 @@ export class BuildingLayer implements CustomLayerInterface {
     let animating = false;
     for (const view of this.views) {
       const g = easeOut((now - view.born) / GROW_MS);
+      if (view.uniforms.uGrow.value !== g || view.uniforms.uMix.value < 1) this.shadowAt = null;
       view.uniforms.uGrow.value = g;
       if (g < 1) animating = true;
       if (view.uniforms.uMix.value < 1) {
@@ -911,6 +924,7 @@ export class BuildingLayer implements CustomLayerInterface {
     const k = 1 - Math.exp(-3.6 * dt);
     for (const [u, target] of [[this.shared.uGlass, this.glassTarget], [this.shared.uSinkScale, this.sinkTarget]] as const) {
       const d = target - u.value;
+      if (d) this.shadowAt = null;
       if (Math.abs(d) > 1e-3 * Math.max(1, Math.abs(target))) { u.value += d * k; animating = true; } else u.value = target;
     }
     const focusT = easeOut((now - this.focusAt) / 350);
@@ -921,7 +935,7 @@ export class BuildingLayer implements CustomLayerInterface {
     this.inverse.copy(this.mvp).invert();
     this.camera.projectionMatrix.copy(this.mvp);
     this.camera.projectionMatrixInverse.copy(this.inverse);
-    if (this.publicSpace.update(this.inverse, dt)) animating = true;
+    if (this.publicSpace.update(this.inverse, dt)) { animating = true; this.shadowAt = null; }
 
     // fog: relative to the distance of the view centre, whatever units the projection uses
     const c = this.map.getCenter();
