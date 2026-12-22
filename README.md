@@ -27,7 +27,8 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
   axe light and dark;
 - `panel.mjs`: a building link: nothing per building for a guest (and no call that needs a login), the panel with
   address, tab title and the facts in words for a user;
-- `summary.mjs`: the summary at the top of the building panel: its sentences for every kind of answer, then its place, no
+- `summary.mjs`: "In het kort" in the building panel: its sentences for every kind of answer, that they never
+  contradict what stands beside them (all combinations), then its place, no
   jump while the reports load, reports that fail, a computer and a phone, light and dark;
 - `stats.mjs`: the building panel's statistics, drawn by our own code (`src/panel/StatChart.vue`, no chart library):
   the axis and pie arithmetic, then the six charts with made-up numbers, their tooltips, the legend switches, dark;
@@ -132,11 +133,11 @@ Never point these checks at the live tile server: it limits every caller.
   organisation in the Studio's Beheer, sent with `/api/user/me`), with a mail and a phone link; without one, the general
   address (`VITE_CONTACT_EMAIL`). The map has no "organisation you are working in": someone in several organisations
   with different account holders sees each, with the organisation it is for (`src/api/contacts.ts`).
-- **The summary at the top of the building panel** (`src/panel/summary.ts`): three to four fixed sentences in plain Dutch:
+- **"In het kort", the summary in the building panel** (under the key facts, `src/panel/summary.ts`): three to four fixed sentences in plain Dutch:
   build year and foundation type, what that rests on, the highest risk-indicatie and its source, and the reports and
   herstel in this map. No AI and nothing re-derived: it words what the API sent. "Waarschijnlijk" (afgeleid) and
   "vermoedelijk" (indicatief) follow the recorded reliability by the table at the top of the file. It never says that a
-  building has not been researched, only what this user finds in this map. Checked by `e2e/summary.mjs`.
+  building has not been researched, only what this user finds in this map, and never denies what the panel shows. Checked by `e2e/summary.mjs`.
 - **From a risk to its source:** under "Waarom deze risico-indicatie?" a letter that was read from the building's own
   report gets a button to that report, and one that rests on herstel a button to the herstel (`behind` in
   `src/panel/explanation.ts`). The API names the report; the panel only links to a record it shows anyway.

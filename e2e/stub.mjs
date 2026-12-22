@@ -79,7 +79,7 @@ const WIDE = { id: 'breed-1', name: 'Alle onderwerpen', slug: 'alle-onderwerpen'
   { id: 'incident-neighborhood', name: 'Per buurt', order: 6, fields: [] },
 ] }
 let wide = false
-/** what POST /__panel puts over the building panel's answers, for the summary at its top */
+/** what POST /__panel puts over the building panel's answers, for its summary */
 const PLAIN = { analysis: {}, report: {}, delay: 0, fail: false, assessments: null }
 let panel = PLAIN
 /** a building in another municipality, 3 km east of the grid: outside the public map's fence, no data tiles there */
@@ -340,7 +340,7 @@ http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && p === '/api/auth/sign-out') return send(res, 200, { success: true }, 'application/json', { 'Set-Cookie': 'stub=; Path=/; Max-Age=0' })
     if (p === '/api/user/me') return user ? send(res, 200, ME) : send(res, 401, { message: 'Unauthorized' })
-    // ---- the building panel: made-up data, the same for every building (the address and place from the grid) ----
+    // ---- the building panel: made-up data; what the map's tile holds of a building is the same in its panel (tileOf) ----
     let g = /^\/api\/geocoder\/building-info\/(?:NL\.IMBAG\.PAND\.)?(\d{16})$/i.exec(p)
     if (g && g[1] === ELSEWHERE.id) return send(res, 200, { building_id: `NL.IMBAG.PAND.${ELSEWHERE.id}`, building_lon: ELSEWHERE.lon, building_lat: ELSEWHERE.lat,
       street: 'Verweg', building_number: '1', postal_code: '3011AA', city: 'Anderstad', neighborhood_name: 'Elders', neighborhood_external_id: 'BU05990101',
@@ -354,12 +354,15 @@ http.createServer(async (req, res) => {
         municipality_name: 'Voorbeeldstad', municipality_external_id: 'GM0344', state_name: 'Utrecht', state_external_id: 'PV26' })
     }
     if (/^\/api\/(product|report|incident|assessment)\//.test(p) && !user) return send(res, 401, { message: 'Unauthorized' })
+    // as on the live map, where the tiles and the analysis come from the same table: type, build year, risks and herstel
+    const tile = BUILDINGS.find((x) => x.props.building_id.endsWith(/(\d{16})/.exec(p)?.[1] ?? '-'))?.props ?? {}
+    const tileOf = Object.fromEntries(['construction_year', 'foundation_type', 'foundation_type_reliability', 'recovery_type', 'drystand_risk', 'dewatering_depth_risk', 'bio_infection_risk', 'unclassified_risk'].filter((k) => k in tile).map((k) => [k, tile[k]]))
     if (/^\/api\/product\/[^/]+\/analysis$/.test(p)) return send(res, 200, {
       building_id: 'x', construction_year: 1908, construction_year_reliability: 'established', recovery_type: 'pile_in_wall', restoration_costs: 54000,
       height: 11.4, velocity: -2.31, ground_water_level: 1.62, ground_level: -0.4, soil: 'ni_hz', surface_area: 86, damage_cause: 'drystand', enforcement_term: 5,
       overall_quality: 'mediocre', inquiry_type: 'foundation_research', foundation_type: 'wood_charger', foundation_type_reliability: 'established',
       drystand: 0.42, drystand_risk_reliability: 'established', drystand_risk: 'd', dewatering_depth: null, dewatering_depth_risk_reliability: 'indicative',
-      dewatering_depth_risk: null, bio_infection_risk_reliability: 'indicative', bio_infection_risk: 'b', unclassified_risk: 'c', ...panel.analysis })
+      dewatering_depth_risk: null, bio_infection_risk_reliability: 'indicative', bio_infection_risk: 'b', unclassified_risk: 'c', ...tileOf, ...panel.analysis })
     if (/^\/api\/product\/[^/]+\/statistics$/.test(p)) return send(res, 200, {
       foundation_type_distribution: [{ foundation_type: 'wood', percentage: 41.5 }, { foundation_type: 'concrete', percentage: 52.5 }, { foundation_type: 'no_pile', percentage: 6 }],
       construction_year_distribution: [{ year_from: 1900, count: 120 }, { year_from: 1910, count: 85 }, { year_from: 1920, count: 240 }],
@@ -375,10 +378,10 @@ http.createServer(async (req, res) => {
         incidents: [],
         inquiries: [{ id: 120154, document_name: 'Funderingsonderzoek Voorbeeldstraat 12', type: 'foundation_research', document_date: '2019-06-14', document_file: null, note: null,
           inspection: true, joint_measurement: true, floor_measurement: false, standard_f3o: true, audit_status: 'done', create_date: '2019-07-01T00:00:00Z', ...by }],
-        inquiry_samples: [{ id: 1, inquiry_id: 120154, building_id: 'x', address: 'A1', damage_cause_list: ['drystand'], damage_characteristics_list: ['crack'], built_year: '1908-01-01',
-          foundation_type: 'wood_charger', recovery_advised: true, enforcement_term: 'term05', damage_cause: 'drystand', overall_quality: 'mediocre', note: null }],
-        recoveries: [{ id: 771, document_name: 'Herstel 2021', type: 'permit', document_date: '2021-09-01', document_file: null, note: null, audit_status: 'done', create_date: '2021-10-01T00:00:00Z', ...by }],
-        recovery_samples: [{ id: 9, recovery_id: 771, building_id: 'x', type: 'pile_in_wall', pile_type: 'press', status: 'executed', facade: ['front'], permit: null, permit_date: null, recovery_date: '2021-09-01', contractor_id: 12, note: null }],
+        inquiry_samples: [{ id: 1, inquiry_id: 120154, building_id: 'x', address: 'A1', damage_cause_list: ['drystand'], damage_characteristics_list: ['crack'], built_year: `${tile.construction_year ?? 1908}-01-01`,
+          foundation_type: tile.foundation_type ?? 'wood_charger', recovery_advised: true, enforcement_term: 'term05', damage_cause: 'drystand', overall_quality: 'mediocre', note: null }],
+        recoveries: !tile.recovery_type ? [] : [{ id: 771, document_name: 'Herstel 2021', type: 'permit', document_date: '2021-09-01', document_file: null, note: null, audit_status: 'done', create_date: '2021-10-01T00:00:00Z', ...by }],
+        recovery_samples: !tile.recovery_type ? [] : [{ id: 9, recovery_id: 771, building_id: 'x', type: tile.recovery_type, pile_type: 'press', status: 'executed', facade: ['front'], permit: null, permit_date: null, recovery_date: '2021-09-01', contractor_id: 12, note: null }],
         ...panel.report,
       })
     }

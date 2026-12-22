@@ -1,4 +1,4 @@
-// The short summary at the top of the building panel: three to four fixed sentences in plain Dutch. No model writes it
+// "In het kort", the short summary in the building panel, under the key facts: three to four fixed sentences in plain Dutch. No model writes it
 // and nothing is re-derived: every sentence words a value the API sent with this building, so it cannot disagree with the
 // tiles or with "Waarom deze risico-indicatie?" (explanation.ts). What is not known, or could not be loaded, is said
 // plainly or left out.
@@ -12,7 +12,8 @@
 // The API leaves out a report the user may not see, without saying so. So this never says that a building has not been
 // researched, only what is in this map for this user; and a source "research on this building" is named only next to a
 // report the user can open. Where the analysis itself rests on a record that is not in the user's list, the summary says
-// nothing about records of that kind at all: it neither tells that there is one nor denies it.
+// nothing about research on it: it neither tells that there is some nor denies it. Herstel the panel shows without a
+// record in the list is "Dit pand is hersteld", no more. The text never denies what stands beside it (`tile`, `layer`).
 import type { OwnAssessment } from '@/api/assessment';
 import type { RiskKey } from './explanation';
 import { enumLabel, raw, type Row } from './fields';
@@ -23,6 +24,8 @@ export interface SummaryInput {
   /** the reports could not be loaded: an empty list then says nothing */
   reportsFailed: boolean;
   assessments: OwnAssessment[];
+  /** what the map shows of the building beside this text: its own values, and the layer whose class it is shown in */
+  tile?: Row; layer?: string | null;
 }
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -109,10 +112,36 @@ function foundation(i: SummaryInput, span: Span, named: Row | null, expired: boo
   return [first];
 }
 
+// ---- what the panel shows of the building's own records, also where the user's lists are empty ----
+const text = (v: unknown) => (typeof v === 'string' && v ? v : null);
+type Explained = { leading?: unknown; quickscanGate?: string | null; risks?: { source?: string | null }[] } | null | undefined;
+const sourcesOf = (a: Row | null) => { const r = (a?.explanation as Explained)?.risks; return Array.isArray(r) ? r.map((x) => x.source ?? null) : []; };
+
+/** the building has herstel, by its analysis or its own value on the map */
+function recovered(i: SummaryInput): boolean {
+  return !!text(raw(i.analysis, 'recoveryType')) || !!text(i.tile?.recovery_type) || sourcesOf(i.analysis).includes('herstel')
+    || (i.analysis?.explanation as Explained)?.quickscanGate === 'herstel';
+}
+/** something beside this text speaks of herstel: never "geen herstel" then. More than the above: the class of an earlier month (Tijdlijn), a damage cause */
+const showsRecovery = (i: SummaryInput) => recovered(i) || i.layer === 'foundation-recovery'
+  || [i.analysis?.damage_cause, i.tile?.damage_cause].includes('partial_foundation_recovery');
+
+/** the layers that show a building because of a report on it */
+const RESEARCH_LAYERS = ['foundation-type-established', 'inquiry-type', 'monitoring', 'contractor', 'facade-risk-established', 'facade-risk', 'facade-type', 'skewed-parallel', 'skewed-perpendicular'];
+const RESEARCH_VALUES = ['inquiry_type', 'contractor', 'facade_scan_risk', 'facade_type', 'skewed_parallel_facade', 'skewed_perpendicular_facade'];
+/** something beside this text speaks of research on the building itself: never "geen onderzoek" then */
+function showsResearch(i: SummaryInput): boolean {
+  const e = i.analysis?.explanation as Explained;
+  return raw(i.analysis, 'foundationTypeReliability') === 'established' || !!text(i.analysis?.inquiry_type) || !!e?.leading || (!!e?.quickscanGate && e.quickscanGate !== 'herstel')
+    || sourcesOf(i.analysis).some((s) => s === 'research' || s === 'quickscan' || s === 'research_bound')
+    || i.tile?.foundation_type_reliability === 'established' || i.tile?.monitoring === true || RESEARCH_VALUES.some((f) => !!text(i.tile?.[f])) || RESEARCH_LAYERS.includes(i.layer ?? '');
+}
+
 // ---- herstel ----
 /** what the records of the herstel say, as a clause: "er is funderingsherstel uitgevoerd in 2019"; null without one */
 function repair(i: SummaryInput, span: Span): { clause: string; more?: string } | null {
-  if (!i.recoveries.length) return null;
+  // known, but no record of it in the user's list: only what the panel shows anyway
+  if (!i.recoveries.length) return recovered(i) ? { clause: 'dit pand is hersteld' } : null;
   const of = (status: string) => i.recoverySamples.filter((s) => s.status === status);
   const done = of('executed');
   const next = of('planned').length ? 'gepland' : of('requested').length ? 'aangevraagd' : null;
@@ -185,6 +214,13 @@ function risk(i: SummaryInput, herstel: string | undefined): { line: string; her
   const source = bySource.length === 1 ? bySource[0]!.source : null;
   const names = top.map((l) => l.name).filter(Boolean);
   const why = source === 'herstel' ? (herstel ? `want ${herstel}` : '') : restsOn(source, top.map((l) => l.key), i, false);
+  // "Het hoogste risico is D (hoog), door droogstand: geschat uit …": only with its source behind it, so nobody reads an
+  // estimate as a finding. It stays "risico-indicatie" where the plain word would claim more than the model does: A
+  // ("geen risico"), a letter from the build year alone, and a letter whose source cannot be named.
+  if (why && worst !== 'a' && source !== 'build_year' && source !== 'herstel' && !(letters.length === RISK.length && same)) {
+    const by = names.length ? `, door ${list(names.map((n) => (n === 'ontwateringsdiepte' ? `de ${n}` : n)))}:` : ',';
+    return { line: `Het ${same ? '' : 'hoogste '}risico is ${letter.replace(' risico)', ')')}${by} ${why}.`, herstel: false };
+  }
   const what = letters.length === RISK.length && same ? `Alle risico-indicaties zijn ${letter}`
     // the letter on the basis of research alone: "uit onderzoek …" follows, or its own name says it
     : !names.length && why ? `De ${same ? '' : 'hoogste '}risico-indicatie is ${letter}`
@@ -193,13 +229,6 @@ function risk(i: SummaryInput, herstel: string | undefined): { line: string; her
 }
 
 // ---- 4: what is in this map about the building itself ----
-/** whether the analysis itself says that it rests on research on this building */
-function restsOnOwn(analysis: Row | null): boolean {
-  const e = analysis?.explanation as { leading?: unknown; quickscanGate?: unknown; risks?: { source?: string | null }[] } | null | undefined;
-  return raw(analysis, 'foundationTypeReliability') === 'established' || !!e?.leading || !!e?.quickscanGate
-    || (Array.isArray(e?.risks) && e.risks.some((r) => r.source === 'research' || r.source === 'quickscan' || r.source === 'research_bound'));
-}
-
 function records(i: SummaryInput, span: Span, named: Row | null, herstel: boolean): string[] {
   if (i.reportsFailed) return ['De rapporten over dit pand konden niet geladen worden.'];
   const n = i.inquiries.length;
@@ -210,7 +239,7 @@ function records(i: SummaryInput, span: Span, named: Row | null, herstel: boolea
   }
   // the one report was named with the foundation type already
   if (n === 1 && !named) return [`In deze kaart staat één rapport over dit pand, ${reportName(i.inquiries[0]!, span).replace(/^een rapport uit/, 'uit')}${herstel ? '' : ', en geen herstel'}.`.replace(', een rapport,', '')];
-  const none = [...(n || restsOnOwn(i.analysis) ? [] : ['onderzoek']), ...(herstel || raw(i.analysis, 'recoveryType') ? [] : ['herstel'])];
+  const none = [...(n || showsResearch(i) ? [] : ['onderzoek']), ...(herstel ? [] : ['herstel'])];
   return none.length ? [`In deze kaart staat geen ${none.join(' of ')} van dit pand.`] : [];
 }
 
@@ -229,7 +258,7 @@ export function summaryOf(i: SummaryInput, now = new Date().getFullYear()): stri
     r.line,
     ...(herstel && !r.herstel ? [`${upper(herstel.clause)}.`] : []),
     ...(herstel?.more ? [herstel.more] : []),
-    ...records(i, span, named, !!herstel),
+    ...records(i, span, named, showsRecovery(i) || !!herstel),
     ...(expired && i.inquiries.some(isVfo) && !(named && isVfo(named)) ? [`Het ${VFO} is verlopen en telt voor het risico niet meer mee.`] : []),
     ...(own.length ? [own.length === 1 ? `Het eigen oordeel van uw organisatie is ${own[0]}.` : `De eigen oordelen van uw organisaties zijn ${list(own)}.`] : []),
   ];
@@ -239,11 +268,11 @@ export function summaryOf(i: SummaryInput, now = new Date().getFullYear()): stri
  * The records the analysis points at, before the reports are in: only to keep the summary's place on the screen at
  * about its own height while they load. Never shown as text.
  */
-export function placeholderOf(analysis: Row | null): string {
+export function placeholderOf(analysis: Row | null, tile?: Row, layer?: string | null): string {
   const leading = (analysis?.explanation as { leading?: { id?: unknown; type?: unknown } | null } | null | undefined)?.leading;
   const repaired = !!raw(analysis, 'recoveryType');
   return summaryOf({
-    analysis, reportsFailed: false, assessments: [],
+    analysis, tile, layer, reportsFailed: false, assessments: [],
     inquiries: leading ? [{ id: leading.id, type: leading.type, document_date: `${new Date().getFullYear()}-01-01` }] : [],
     inquirySamples: leading ? [{ inquiry_id: leading.id, foundation_type: raw(analysis, 'foundationType') }] : [],
     recoveries: repaired ? [{}] : [], recoverySamples: repaired ? [{ status: 'executed', recovery_date: `${new Date().getFullYear()}-01-01` }] : [],

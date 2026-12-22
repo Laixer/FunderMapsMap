@@ -116,6 +116,8 @@ export interface UiState {
   info: null | {
     eyebrow: string; title: string; sub: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean;
     stats: [string, string][]; rows: [string, string][]; bag: [string, string][]; id: string; hasData: boolean;
+    /** what the map knows of the building, and the layer whose class it is shown in (null: none): the panel's text must not deny it */
+    tile: Props; layer: string | null;
   };
   /** a guest chose a building (its pand number): the card that says what logging in gives; null when none or closed */
   loginCard: string | null;
@@ -2413,7 +2415,7 @@ export class MapController {
   }
 
   /** the legend row a building falls in for the active layer */
-  private valueOf(b: number, pand?: string): { color: number; label: string; title: string; none: boolean } {
+  private valueOf(b: number, pand?: string): { color: number; label: string; title: string; none: boolean; layer?: string } {
     const neutral = NEUTRAL[this.ui.mode].noData;
     if (b < 0 && pand && this.data.outside.has(pand)) return { color: neutral, label: this.ui.ownerOnly ? 'Niet in de selectie (eigendom of gebied)' : 'Buiten het gebied van deze kaart', title: this.theme.name, none: true };
     if (b < 0 || !this.result) return { color: neutral, label: 'Geen FunderMaps-gegevens', title: this.theme.name, none: true };
@@ -2422,7 +2424,7 @@ export class MapController {
     if (r === -1) return { color: neutral, label: this.theme.stacked ? 'Niet in deze lagen' : 'Niet in deze laag', title: this.theme.name, none: true };
     if (r === -2) return { color: this.result.colors[b], label: 'Overig', title: this.theme.name, none: false };
     const section = this.result.sections[r >> 8];
-    return { color: section.rows[r & 255].color, label: section.rows[r & 255].name, title: this.result.sections.length > 1 ? section.title : this.theme.name, none: false };
+    return { color: section.rows[r & 255].color, label: section.rows[r & 255].name, title: this.result.sections.length > 1 ? section.title : this.theme.name, none: false, layer: this.theme.sections?.[r >> 8]?.legend ?? this.theme.layers[r >> 8] };
   }
 
   private props(hit: Hit): { b: number; p: Props } {
@@ -2509,7 +2511,7 @@ export class MapController {
       title: address ?? (this.infoFor && !place ? 'Adres laden…' : 'Pand zonder adres'),
       sub: [place?.postal_code ? `${place.postal_code.slice(0, 4)} ${place.postal_code.slice(4)}` : null, count > 1 ? `en ${nf.format(count - 1)} ander${count > 2 ? 'e' : ''} adres${count > 2 ? 'sen' : ''}` : null].filter(Boolean).join(' · '),
       swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label, valueNone: v.none,
-      hasData: b >= 0,
+      hasData: b >= 0, tile: { ...p }, layer: v.layer ?? null,
       stats: [
         ['Bouwjaar', String(p.construction_year ?? f?.builtYear ?? '–')],
         ['Hoogte', height !== null ? `${nf1.format(height)} m` : '–'],
