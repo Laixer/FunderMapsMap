@@ -17,10 +17,11 @@ const w = Object.fromEntries(Object.entries(cases).map(([k, a]) => [k, whyLabel(
 is(w.predicted.sentences, ['De hoogste risico-indicatie is D (hoog risico), door bacteriële aantasting.', 'Het zwakste gegeven is het funderingstype: dat is geschat, niet vastgesteld.'], 'a predicted wooden building')
 ok(w.predicted.model === 'Model 2026.3, berekend op 22-12-2026', 'the model and the day it ran', w.predicted.model)
 is(w.predicted.inputs.drystandRisk.map((i) => [i.label, i.value, i.from, i.reliability]), [
-  ['Funderingstype', 'Houten paalfundering', 'Schatting van het model', 'Indicatief'],
-  ['Grondwater', '1,80 m beneden maaiveldniveau', 'Landelijke kaart, niet gemeten bij dit pand', 'Indicatief'],
-  ['Bovenkant hout', '1,50 m beneden maaiveldniveau', 'Aanname, niet gemeten', 'Indicatief'],
-  ['Zakking', 'Niet gemeten', 'Geen satellietmeting voor dit pand', null]], 'each input with its value, its source and how sure it is')
+  ['Funderingstype', '', 'Door het model bepaald', 'Indicatief'],
+  ['Grondwater', '', 'Door het model bepaald, uit een landelijke kaart', 'Indicatief'],
+  ['Bovenkant hout', '', 'Door het model bepaald, met een aanname', 'Indicatief'],
+  ['Zakking', 'Niet gemeten', 'Geen satellietmeting voor dit pand', null]], 'each input with its source and how sure it is; no value for what the model estimated')
+ok(w.drawing.inputs.drystandRisk[0].value === 'Houten paalfundering', '…and with its value when a report established it', w.drawing.inputs.drystandRisk[0])
 is(w.predicted.inputs.bioInfectionRisk.filter((i) => i.weakest).map((i) => i.key), ['foundationType'], 'the weakest is marked, once…')
 ok(!w.predicted.inputs.drystandRisk.some((i) => i.weakest), '…and only at the risk that decides')
 ok(w.drawing.sentences[1].includes('grondwater') && w.drawing.inputs.drystandRisk[0].from === 'Archiefonderzoek, 1-12-2026', 'with a drawing: the type names its report, the weakest is the next input', w.drawing)

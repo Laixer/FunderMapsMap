@@ -32,9 +32,9 @@ const LABEL: Record<string, string> = {
 };
 /** where a value comes from, when no report is named */
 const FROM: Record<string, string> = {
-  report: 'Vastgesteld aan dit pand', block: 'Onderzoek in het bouwblok', model: 'Schatting van het model', map: 'Landelijke kaart, niet gemeten bij dit pand',
-  assumption: 'Aanname, niet gemeten', report_or_map: 'Uit een rapport over dit pand of de landelijke kaart', report_or_assumption: 'Uit een rapport over dit pand of een aanname',
-  satellite: 'Satellietmeting', soil_map: 'Afgeleid van de diepte van de zandlaag', municipality: 'Afgeleid van onderzoek in de gemeente', bag: 'BAG', repair: 'Vastgelegd bij dit pand',
+  report: 'Vastgesteld aan dit pand', block: 'Onderzoek in het bouwblok', model: 'Door het model bepaald', map: 'Door het model bepaald, uit een landelijke kaart',
+  assumption: 'Door het model bepaald, met een aanname', report_or_map: 'Uit een rapport over dit pand of de landelijke kaart', report_or_assumption: 'Uit een rapport over dit pand of een aanname',
+  satellite: 'Satellietmeting', soil_map: 'Door het model bepaald, uit de diepte van de zandlaag', municipality: 'Door het model bepaald, uit onderzoek in de gemeente', bag: 'BAG', repair: 'Vastgelegd bij dit pand',
 };
 const WEAKEST: Record<string, string> = {
   groundwater: 'Het zwakste gegeven is het grondwater: dat komt van een landelijke kaart en is niet bij dit pand gemeten.',
@@ -52,7 +52,9 @@ const list = (items: string[]) => (items.length < 2 ? items.join('') : `${items.
 /** the version of the model behind the analysis, "2026.3"; null when the API does not say */
 export const modelVersionOf = (analysis: Row | null): string | null => (analysis?.explanation as { basis?: Basis | null } | null | undefined)?.basis?.modelVersion ?? null;
 
+/** An estimate of the model shows no value, only that the model made it and that it is indicative (Don, 2026-12-22). A build year from BAG is no estimate. */
 function valueOf(i: Input): string {
+  if (i.reliability === 'indicative' && i.key !== 'constructionYear') return '';
   if (i.key === 'foundationType') return show('analysis', 'foundationType', i.value);
   if (i.key === 'subsidence') return i.value === null ? 'Niet gemeten' : show('analysis', 'velocity', i.value);
   if (i.key === 'footing') return i.value === null ? '' : 'Op maaiveldniveau';
