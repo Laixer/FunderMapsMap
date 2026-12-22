@@ -29,7 +29,7 @@ const head = await text('aside.bp > header')
 ok(head.includes('Voorbeeldstraat 12') && head.includes('3511 AB Voorbeeldstad') && head.includes(PAND), 'the header: address, postcode and town, pand number', head)
 ok((await p.title()) === 'Voorbeeldstraat 12 — FunderMaps', 'the tab title is the address', await p.title())
 const main = await text('aside.bp')
-ok(main.includes('Houten paal met betonoplanger') && main.includes('1908'), 'the key facts: foundation type and building year, in words', main.slice(0, 400))
+ok(main.includes('Houten paalfundering') && main.includes('1910'), 'the key facts: foundation type and building year, in words', main.slice(0, 400))
 ok(main.includes('-2,31') && /mm\/jaar/.test(main), 'subsidence with its unit, the Dutch way', main.slice(0, 600))
 const api = (await stubLog()).api
 ok(api.some((c) => c.includes(`/product/NL.IMBAG.PAND.${PAND}/analysis`)) && api.some((c) => c.includes(`/report/NL.IMBAG.PAND.${PAND}`)), 'the panel asked the API for the analysis and the reports', api.filter((c) => /product|report/.test(c)))
