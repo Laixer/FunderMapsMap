@@ -27,6 +27,8 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
   axe light and dark;
 - `panel.mjs`: a building link: nothing per building for a guest (and no call that needs a login), the panel with
   address, tab title and the facts in words for a user;
+- `report.mjs`: the summary of a research report in the panel's research view, with its pages and its AI mark; nothing
+  without an approved one.
 - `stats.mjs`: the building panel's statistics, drawn by our own code (`src/panel/StatChart.vue`, no chart library):
   the axis and pie arithmetic, then the six charts with made-up numbers, their tooltips, the legend switches, dark;
 - `legend.mjs`: legend rows as switches: one off takes its buildings' colour away, "Alles tonen" brings it back;

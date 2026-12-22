@@ -12,6 +12,7 @@ import { explanationOf } from './explanation';
 import { NO_DATA, RECOVERY_SAMPLE_FIELDS, SAMPLE_GROUPS, enumLabel, raw, rows, show, type Row } from './fields';
 import OwnAssessment from './OwnAssessment.vue';
 import BuildingActions from './BuildingActions.vue';
+import ReportSummary from './ReportSummary.vue';
 import { shownOn } from './actions';
 import type { Kind, NewStatus } from '@/api/actions';
 import { reloadAssessments, saveAction, saveAssessment, saveStatus } from './data';
@@ -376,6 +377,7 @@ const ICON = {
           <button class="icon" aria-label="Volgende" :disabled="page.inquiry >= data.inquiries.length - 1" @click="page.inquiry++"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.next" /></svg></button>
         </div>
         <h4>{{ inquiry.document_name }}</h4>
+        <ReportSummary :summary="inquiry.summary" />
         <dl class="wide"><template v-for="r in inquiryRows" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
         <template v-if="inquiry.note"><p class="section">Opmerking</p><p class="note">{{ inquiry.note }}</p><button class="text" @click="note = String(inquiry.note)">Lees de hele opmerking</button></template>
         <template v-if="inquiry.document_file"><p class="section">Onderzoeksbestand</p><button class="btn secondary start" :disabled="busy.document" @click="download('inquiry', inquiry)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICON.download" /></svg>{{ busy.document ? 'Bezig…' : 'Download document' }}</button></template>

@@ -5,7 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 MP=${E2E_MAP_PORT:-4981}; SP=${E2E_STUB_PORT:-4997}; OUT=${E2E_OUT:-dist-e2e}
-checks=("$@"); [ ${#checks[@]} -gt 0 ] || checks=(guest login sso panel stats legend layers bundles axe token ask links hints history area actions select keys)
+checks=("$@"); [ ${#checks[@]} -gt 0 ] || checks=(guest login sso panel stats legend layers bundles axe token ask links hints history area actions select keys report)
 VITE_API_URL=http://127.0.0.1:$SP VITE_TILESERVER_URL=http://127.0.0.1:$SP/tiles VITE_LOGIN_HOST=http://127.0.0.1:$MP \
   pnpm exec vite build --outDir "$OUT" --emptyOutDir --logLevel warn || exit 1
 node e2e/stub.mjs "$OUT" "$MP" "$SP" & S=$!
