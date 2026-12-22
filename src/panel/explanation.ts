@@ -1,6 +1,7 @@
 // "Waarom deze risico-indicatie?": what each risk letter rests on, in a sentence. The source comes from the model's own
 // record, sent with the analysis (`explanation`, FunderMapsStudio #87); this only words it, the same words as the
 // Studio's Pand page. Nothing is re-derived here, so it cannot disagree with the letter. Always "risico-indicatie".
+import { modelVersionOf } from './basis';
 import type { Row } from './fields';
 
 export type RiskKey = 'drystandRisk' | 'dewateringDepthRisk' | 'bioInfectionRisk' | 'unclassifiedRisk';
@@ -11,27 +12,30 @@ const MODEL_INPUTS: Partial<Record<RiskKey, string>> = {
   dewateringDepthRisk: 'het funderingstype, de grondwaterstand en de zakking van het bouwblok',
   bioInfectionRisk: 'het funderingstype, de paallengte en de zakking',
 };
+/** model-2027.1 takes the bacterial letter of wood from the chance of pine piles and the age, no longer from the pile length */
+const inputsOf = (key: RiskKey, version: string | null) => (key === 'bioInfectionRisk' && version === '2027.1' ? 'het funderingstype, de kans op grenen palen, de leeftijd en de zakking' : MODEL_INPUTS[key]);
 
 /**
  * Two sources only model-2027.1 records: `research_bound`, a letter expired research on the building moved (a
  * calculated letter between its bounds, or the floor it puts on the letter on the basis of research), and
  * `skew_signal`, a calculated letter a skew measured on the building raised.
  */
-function sourceLine(key: RiskKey, source: string | null): string {
+function sourceLine(key: RiskKey, source: string | null, version: string | null): string {
+  const inputs = inputsOf(key, version);
   switch (source) {
     case 'research_bound':
-      return MODEL_INPUTS[key]
-        ? `Geschat door het model uit ${MODEL_INPUTS[key]}, begrensd door verlopen onderzoek aan dit pand.`
+      return inputs
+        ? `Geschat door het model uit ${inputs}, begrensd door verlopen onderzoek aan dit pand.`
         : 'Een ondergrens uit verlopen onderzoek aan dit pand.';
     case 'skew_signal':
-      return MODEL_INPUTS[key]
-        ? `Geschat door het model uit ${MODEL_INPUTS[key]}, verhoogd door de gemeten scheefstand van dit pand.`
+      return inputs
+        ? `Geschat door het model uit ${inputs}, verhoogd door de gemeten scheefstand van dit pand.`
         : 'Verhoogd door de gemeten scheefstand van dit pand.';
     case 'quickscan': return 'Overgenomen uit het Verkennend Funderingsonderzoek van dit pand.';
     case 'research': return 'Uit onderzoek aan dit pand zelf.';
     case 'herstel': return 'Dit pand heeft funderingsherstel.';
     case 'cluster': return 'Uit onderzoek of herstel in hetzelfde bouwblok.';
-    case 'model': return `Geschat door het model uit ${MODEL_INPUTS[key] ?? 'de gegevens van het pand'}.`;
+    case 'model': return `Geschat door het model uit ${inputs ?? 'de gegevens van het pand'}.`;
     case 'build_year': return 'Geen andere gegevens: afgeleid van het bouwjaar.';
     case null: return 'Niet van toepassing op dit pand.';
     default: return 'De herkomst is niet vastgelegd.';
@@ -73,7 +77,7 @@ export function explanationOf(analysis: Row | null): Explanation | null {
   const behind: Explanation['behind'] = {};
   for (const r of e.risks) {
     if (r.key === 'drystandRisk' || r.key === 'dewateringDepthRisk' || r.key === 'bioInfectionRisk' || r.key === 'unclassifiedRisk') {
-      why[r.key] = sourceLine(r.key, r.source ?? null);
+      why[r.key] = sourceLine(r.key, r.source ?? null, modelVersionOf(analysis));
       if ((r.source === 'research' || r.source === 'research_bound') && leading !== null) behind[r.key] = { kind: 'inquiry', id: leading };
       else if (r.source === 'herstel') behind[r.key] = { kind: 'recovery' };
     }
