@@ -122,7 +122,7 @@ Never point these checks at the live tile server: it limits every caller.
   exists only for work on the layers (`pnpm dev`, or a build with `VITE_ALL_LAYERS=1`).
 - **Login:** the session is the API's cookie (Better Auth), nothing of it is kept here. `src/api/session.ts` asks
   `/api/user/me` once; without a session the visitor is a guest. The login pages are the earlier map app's:
-  `/login`, `/forgot-password`, `/reset-password`, `/account` (passkeys, sign-out), plus the profile and password
+  `/login`, `/forgot-password`, `/reset-password`, `/account` (sign-out), plus the profile and password
   dialogs behind the user menu (`src/pages/AuthPages.vue`, `src/api/auth.ts`). The cookie belongs to the login host's
   site, so on any other host name the map stays a guest's map and the login pages forward to `VITE_LOGIN_HOST`.
   Logging in through the user's organisation (SSO, OpenID Connect): once the e-mail address is filled in, the login
