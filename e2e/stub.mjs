@@ -79,6 +79,12 @@ const WIDE = { id: 'breed-1', name: 'Alle onderwerpen', slug: 'alle-onderwerpen'
   { id: 'incident-neighborhood', name: 'Per buurt', order: 6, fields: [] },
 ] }
 let wide = false
+/** a mapset with the layer "Uitvoerder" (POST /__mapsets {contractor: true}); its legend lacks a class the map draws */
+const CONTRACTOR = { id: 'uitvoerder-1', name: 'Uitvoerders', slug: 'uitvoerders', public: false, consent: null, layerset: [
+  { id: 'contractor', name: 'Uitvoerder', order: 1, fields: [{ name: 'KCAF', color: '85DBBE' }, { name: 'Gemeente Rotterdam', color: '7EDF9A' }, { name: 'Overig', color: '6A6C70' }] },
+] }
+const CONTRACTORS = ['KCAF', 'Gemeente Rotterdam', 'Ingenieursbureau Rotterdam', 'Voorbeeld B.V.']
+let contractor = false
 /** what POST /__panel puts over the building panel's answers, for its summary */
 const PLAIN = { analysis: {}, report: {}, delay: 0, fail: false, assessments: null }
 let panel = PLAIN
@@ -134,10 +140,10 @@ function historyTile(z, x, y) {
 }
 function buildingsTile(z, x, y) {
   const features = []
-  for (const b of BUILDINGS) {
+  for (const [n, b] of BUILDINGS.entries()) {
     const [x0, y1] = toTile(b.box[0], b.box[1], z, x, y), [x1, y0] = toTile(b.box[2], b.box[3], z, x, y)
     if (x1 < 0 || y1 < 0 || x0 > 4096 || y0 > 4096) continue
-    features.push({ rings: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], props: Object.fromEntries(Object.entries(b.props).filter(([, v]) => v !== null)) })
+    features.push({ rings: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], props: Object.fromEntries(Object.entries(contractor ? { ...b.props, contractor: CONTRACTORS[n % 4] } : b.props).filter(([, v]) => v !== null)) })
   }
   return features.length ? encodeTile({ buildings: features }) : null
 }
@@ -291,14 +297,14 @@ http.createServer(async (req, res) => {
   const user = /(^|;\s*)stub=1/.test(req.headers.cookie ?? '')
   if (p === '/__now') { now = Number(body.now); return send(res, 200, { now }) }
   if (p === '/__refuse') { refuseAll = !!body.all; return send(res, 200, { refuseAll }) }
-  if (p === '/__mapsets') { wide = !!body?.wide; return send(res, 200, { wide }) }
+  if (p === '/__mapsets') { wide = !!body?.wide; contractor = !!body?.contractor; return send(res, 200, { wide, contractor }) }
   if (p === '/__src') { namedSrc = typeof body?.src === 'string' ? body.src : null; return send(res, 200, { namedSrc }) }
   if (p === '/__stats') { statsPortfolio = body?.portfolio !== false; statsFeedback = body?.feedback !== false; return send(res, 200, { statsPortfolio, statsFeedback }) }
   if (p === '/__actions') { follow = { write: body?.write !== false, fail: body?.fail ?? null, off: !!body?.off, organizations: body?.organizations ?? 1 }; return send(res, 200, follow) }
   if (p === '/__sso') { ssoFail = typeof body?.error === 'string' ? body.error : null; ssoBusy = Number(body?.busy ?? 0); return send(res, 200, { ssoFail, ssoBusy }) }
   if (p === '/__reset') {
     log.mapsetCalls = 0; for (const k of ['issued', 'tiles', 'api', 'ask', 'ssoLookup', 'ssoStart', 'stats', 'actions']) log[k].length = 0
-    refuseAll = false; namedSrc = null; wide = false; panel = PLAIN; ssoFail = null; ssoBusy = 0; statsPortfolio = true; statsFeedback = true; follow = { write: true, fail: null, off: false, organizations: 1 }; now = Date.now(); resetFollowUps(); return send(res, 200, {})
+    refuseAll = false; namedSrc = null; wide = false; contractor = false; panel = PLAIN; ssoFail = null; ssoBusy = 0; statsPortfolio = true; statsFeedback = true; follow = { write: true, fail: null, off: false, organizations: 1 }; now = Date.now(); resetFollowUps(); return send(res, 200, {})
   }
   if (p === '/__panel') { panel = { ...PLAIN, ...body }; return send(res, 200, panel) }
   if (p === '/__log') return send(res, 200, log)
@@ -437,10 +443,10 @@ http.createServer(async (req, res) => {
       if (follow.off) return send(res, 404, { message: 'Not Found' })
       return followRoute(req, url, body, (status, answer) => send(res, status, answer))
     }
-    if (p === '/api/mapset') return user ? send(res, 200, [mapset(MAPSETS.public), mapset(MAPSETS.own), ...(wide ? [mapset(WIDE)] : [])]) : send(res, 401, { message: 'Unauthorized' })
+    if (p === '/api/mapset') return user ? send(res, 200, [mapset(MAPSETS.public), mapset(MAPSETS.own), ...(wide ? [mapset(WIDE)] : []), ...(contractor ? [mapset(CONTRACTOR)] : [])]) : send(res, 401, { message: 'Unauthorized' })
     const m = /^\/api\/mapset\/([^/]+)$/.exec(p)
     if (m) {
-      const found = [...Object.values(MAPSETS), ...(wide ? [WIDE] : [])].find((x) => x.slug === m[1] || x.id === m[1])
+      const found = [...Object.values(MAPSETS), ...(wide ? [WIDE] : []), ...(contractor ? [CONTRACTOR] : [])].find((x) => x.slug === m[1] || x.id === m[1])
       if (!found || (!found.public && !user)) return send(res, found ? 401 : 404, { message: found ? 'Unauthorized' : 'Not Found' })
       return send(res, 200, mapset(found))
     }

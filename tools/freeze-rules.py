@@ -36,6 +36,14 @@ for layer, names in RENAMED_ROWS.items():
     for field in legends.get(layer, {}).get('fields', []):
         field['name'] = names.get(field['name'], field['name'])
 
+# rows this map has and the earlier one does not: layer -> [(value and name, colour)], put before the last row ("Overig")
+ADDED_ROWS = {'contractor': [('Ingenieursbureau Rotterdam', '3B6FB5')]}
+for layer, added in ADDED_ROWS.items():
+    for name, color in added:
+        if all(field['name'] != name for field in legends[layer]['fields']):
+            legends[layer]['fields'].insert(-1, {'name': name, 'color': color})
+            rules[layer]['color'][-1:-1] = [[name], '#' + color.lower()]
+
 (root / 'src/engine/rules.json').write_text(json.dumps(rules, indent=1, ensure_ascii=False) + '\n')
 (root / 'src/engine/legends.json').write_text(json.dumps(legends, indent=1, ensure_ascii=False) + '\n')
 (root / 'src/config').mkdir(exist_ok=True)
