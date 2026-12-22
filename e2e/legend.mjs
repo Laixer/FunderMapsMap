@@ -1,7 +1,47 @@
 // The legend's rows are switches: one off hides its buildings, "Alles tonen" brings them back; another layer starts with
 // every row on. A row under a pointer that moved there shows only its buildings; one that slid under a still pointer
 // does not.   node e2e/legend.mjs (map + stub running)
+import { Color, expression, featureFilter, latest } from '@maplibre/maplibre-gl-style-spec'
+import RULES from '../src/engine/rules.json' with { type: 'json' }
+import { evaluate } from '../src/engine/expression.ts'
 import { MAP, accept, browser, done, ok, page, post, started } from './lib.mjs'
+
+// ---- the drawing rules without a browser: our own evaluator (src/engine/expression.ts) against the style specification's,
+// for every value a rule names, values it does not, and none ----
+{
+  const mix = (from, to, t) => ({ from, to, t })
+  const spec = latest['paint_fill-extrusion']['fill-extrusion-color']
+  const byte = (c) => [c.r, c.g, c.b].map((v) => Math.round((v / (c.a || 1)) * 255))
+  const colour = (text) => byte(Color.parse(text))
+  /** per property the values this expression compares it with; around each stop of a gradient a few */
+  const named = (e, out = {}) => {
+    if (!Array.isArray(e)) return out
+    if (e[0] === 'get' || e[0] === 'has') out[e[1]] ??= new Set()
+    if (e[0] === 'match') for (let i = 2; i < e.length - 1; i += 2) for (const v of [e[i]].flat()) (out[e[1][1]] ??= new Set()).add(v)
+    if (e[0] === '==' || e[0] === '!=') (out[e[1][1]] ??= new Set()).add(e[2])
+    if (e[0] === 'interpolate') for (let i = 3; i < e.length; i += 2) for (const d of [-0.4, 0, 0.3, 7]) (out[e[2][1]] ??= new Set()).add(e[i] + d)
+    for (const x of e) named(x, out)
+    return out
+  }
+  let seen = 0
+  const wrong = []
+  for (const [id, rule] of Object.entries(RULES)) {
+    const theirs = expression.createPropertyExpression(rule.color, 'fill-extrusion-color', spec).value, passes = featureFilter(rule.filter, 'filter').filter
+    // every combination of the first property's values with each value of the others
+    let all = [{}]
+    for (const [k, values] of Object.entries(named(['all', rule.filter, rule.color]))) all = all.flatMap((p) => [p, ...[...values, ...(rule.color[0] === 'interpolate' ? [] : ['onbekend'])].map((v) => ({ ...p, [k]: v }))])
+    for (const p of all) {
+      seen++
+      const feature = { type: 'Polygon', properties: p }, drawn = passes({ zoom: 16 }, feature)
+      if (drawn !== (evaluate(rule.filter, p, mix) === true)) { wrong.push([id, p, 'filter']); continue }
+      if (!drawn) continue
+      const c = evaluate(rule.color, p, mix), want = byte(theirs.evaluate({ zoom: 16 }, feature))
+      const got = c?.from ? colour(c.from).map((v, i) => Math.round(v + (colour(c.to)[i] - v) * c.t)) : colour(c)
+      if (got.some((v, i) => Math.abs(v - want[i]) > 1)) wrong.push([id, p, got, want])
+    }
+  }
+  ok(seen > 1000 && !wrong.length, `every drawing rule gives the style specification's own answer (${seen} cases)`, wrong.slice(0, 3))
+}
 
 const b = await browser()
 const p = await page(b)
