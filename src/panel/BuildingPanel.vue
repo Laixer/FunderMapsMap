@@ -8,6 +8,7 @@ import { copyText } from '@/ui/toast';
 import type { UiState } from '@/map/controller';
 import { parseRoute, writeRoute } from '@/map/route';
 import { addressLabel, documentLink, loadPanel, meldenLink, pdfReport, save, type PanelData } from './data';
+import { whyLabel } from './basis';
 import { explanationOf } from './explanation';
 import { NO_DATA, RECOVERY_SAMPLE_FIELDS, SAMPLE_GROUPS, enumLabel, raw, rows, show, type Row } from './fields';
 import OwnAssessment from './OwnAssessment.vue';
@@ -132,6 +133,8 @@ const RISKS = [
 ];
 // why each letter is what it is: the model's own record, worded (FunderMapsStudio #87)
 const explanation = computed(() => explanationOf(a.value));
+// "Waarom dit label?": which risk decides, on which data, and the least reliable of it (FunderMapsStudio #432)
+const label = computed(() => whyLabel(a.value));
 // from a letter to the record it rests on (FunderMapsStudio #168): only a record this panel shows anyway, so the
 // button never promises a page that is not there
 function behindOf(b: import('./explanation').Behind | undefined): { label: string; what: string; open: () => void } | null {
@@ -147,7 +150,7 @@ const riskGroups = computed(() => RISKS.map((g) => {
   const letter = raw(a.value, g.risk);
   const key = g.risk as keyof NonNullable<typeof explanation.value>['why'];
   return { title: g.title, letter: typeof letter === 'string' ? letter : null, risk: rows('analysis', a.value, [g.risk])[0], more: rows('analysis', a.value, g.more),
-    why: explanation.value?.why[key] ?? null, behind: behindOf(explanation.value?.behind[key]) };
+    why: explanation.value?.why[key] ?? null, behind: behindOf(explanation.value?.behind[key]), inputs: label.value?.inputs[key] ?? null };
 }));
 
 // an organisation's own assessment of the building, beside the model's letters (FunderMapsStudio #169): what the block
@@ -320,6 +323,7 @@ const ICON = {
           <p class="section">In het kort</p>
           <p v-if="words?.text" class="words" :class="{ wait: !words.ready }" :aria-hidden="!words.ready || undefined"><span>{{ words.text }}</span></p>
         </template>
+        <button v-if="label" class="text whylink" @click="go('foundation-risk')">Waarom dit label?</button>
         <nav aria-label="Over het pand">
           <p class="section">Over het pand</p>
           <div class="ways">
@@ -367,6 +371,13 @@ const ICON = {
       <template v-else-if="view === 'foundation-risk'">
         <h3 tabindex="-1">Funderingsrisico</h3>
         <p v-if="explanation?.gate" class="gate">{{ explanation.gate }}</p>
+        <section v-if="label" class="label" aria-label="Waarom dit label?">
+          <p class="section">Waarom dit label?</p>
+          <div class="letter-row"><span class="letter" :class="`r-${label.letter}`">{{ label.letter.toUpperCase() }}</span><p class="words">{{ label.sentences[0] }}</p></div>
+          <p v-for="s in label.sentences.slice(1)" :key="s" class="weak">{{ s }}</p>
+          <p v-if="label.other" class="why"><b>Wat verandert deze letter?</b> {{ label.other }}</p>
+          <p v-if="label.model" class="stamp">{{ label.model }}</p>
+        </section>
         <OwnAssessment v-if="own && data.assessments.length" :pand="pand" :analysis="a" :entries="data.assessments" :write="own.write" :refresh="own.refresh" />
         <section v-for="g in riskGroups" :key="g.title" class="risk">
           <p class="section">{{ g.title }}</p>
@@ -374,6 +385,15 @@ const ICON = {
           <dl v-if="g.more.length" class="wide"><template v-for="r in g.more" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
           <p v-if="g.why" class="why"><b>Waarom deze risico-indicatie?</b> {{ g.why }}</p>
           <p v-if="g.behind" class="behind"><button class="text" @click="g.behind.open()">{{ g.behind.label }}</button><span v-if="g.behind.what">{{ g.behind.what }}</span></p>
+          <details v-if="g.inputs" class="inputs">
+            <summary>Waar rust dit op?</summary>
+            <ul>
+              <li v-for="i in g.inputs" :key="i.key">
+                <span class="what">{{ i.label }}</span><strong v-if="i.value">{{ i.value }}</strong>
+                <small>{{ i.from }}<span v-if="i.reliability" class="tag">{{ i.reliability }}</span><span v-if="i.weakest" class="tag weakest">Zwakste gegeven</span></small>
+              </li>
+            </ul>
+          </details>
         </section>
       </template>
 
@@ -554,6 +574,25 @@ a.way::after { transform: rotate(-135deg); }
 .why { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
 .behind { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 12.5px; color: var(--muted); }
 .why b { display: block; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.whylink { margin-top: -4px; min-height: 28px; }
+.label { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.label .section { margin-top: 0; }
+.label .words { margin: 0; }
+.weak { padding: 10px 12px; border-radius: 12px; background: var(--warn-soft); font-size: 13.5px; line-height: 1.5; }
+.stamp { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* what a letter was calculated from: closed until asked for */
+.inputs summary { display: flex; align-items: center; min-height: 36px; font-size: 13px; font-weight: 600; color: var(--accent-text); cursor: pointer; list-style: none; }
+.inputs summary::-webkit-details-marker { display: none; }
+.inputs summary::after { content: ""; width: 16px; height: 16px; margin-left: 4px; background: var(--chevron) center / contain no-repeat; transition: rotate var(--fast) ease-out; }
+.inputs[open] summary::after { rotate: 180deg; }
+.inputs ul { margin: 0; padding: 0; list-style: none; }
+.inputs li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 2px 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.4; }
+.inputs .what { color: var(--ink-2); }
+.inputs strong { font-weight: 600; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.inputs small { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; color: var(--muted); }
+.tag { padding: 1px 8px; border-radius: 99px; background: var(--raise-2); color: var(--ink-2); font-weight: 550; white-space: nowrap; }
+.tag.weakest { background: var(--warn-soft); color: var(--ink); }
+@media (pointer: coarse) { .inputs summary, .whylink { min-height: 44px; } }
 .gate { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--raise); font-size: 13px; line-height: 1.5; color: var(--ink-2); }
 .note { font-size: 13px; line-height: 1.5; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
 .text { justify-self: start; }

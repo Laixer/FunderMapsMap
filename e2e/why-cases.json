@@ -1,0 +1,911 @@
+{
+ "predicted": {
+  "construction_year": 1910,
+  "construction_year_reliability": "indicative",
+  "foundation_type": "wood",
+  "foundation_type_reliability": "indicative",
+  "ground_water_level": 1.8,
+  "velocity": null,
+  "recovery_type": null,
+  "drystand_risk": "c",
+  "dewatering_depth_risk": null,
+  "bio_infection_risk": "d",
+  "unclassified_risk": null,
+  "explanation": {
+   "quickscanGate": null,
+   "leading": null,
+   "risks": [
+    {
+     "key": "drystandRisk",
+     "risk": "c",
+     "reliability": null,
+     "source": "model"
+    },
+    {
+     "key": "dewateringDepthRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    },
+    {
+     "key": "bioInfectionRisk",
+     "risk": "d",
+     "reliability": null,
+     "source": "model"
+    },
+    {
+     "key": "unclassifiedRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    }
+   ],
+   "basis": {
+    "modelVersion": "2026.3",
+    "calculatedAt": "2026-12-22T11:40:00+00:00",
+    "letter": "d",
+    "deciding": [
+     "bioInfectionRisk"
+    ],
+    "weakest": "foundationType",
+    "risks": [
+     {
+      "key": "bioInfectionRisk",
+      "letter": "d",
+      "source": "model",
+      "inputs": [
+       {
+        "key": "foundationType",
+        "value": "wood",
+        "source": "model",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "pileLength",
+        "value": null,
+        "source": "soil_map",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "subsidence",
+        "value": null,
+        "source": null,
+        "report": null,
+        "reliability": null
+       }
+      ]
+     },
+     {
+      "key": "drystandRisk",
+      "letter": "c",
+      "source": "model",
+      "inputs": [
+       {
+        "key": "foundationType",
+        "value": "wood",
+        "source": "model",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "groundwater",
+        "value": 1.8,
+        "source": "map",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "woodLevel",
+        "value": 1.5,
+        "source": "assumption",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "subsidence",
+        "value": null,
+        "source": null,
+        "report": null,
+        "reliability": null
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "drystand_risk_reliability": "indicative",
+  "dewatering_depth_risk_reliability": null,
+  "bio_infection_risk_reliability": "indicative",
+  "drystand": 0.3,
+  "dewatering_depth": null,
+  "damage_cause": null
+ },
+ "drawing": {
+  "construction_year": 1910,
+  "construction_year_reliability": "indicative",
+  "foundation_type": "wood",
+  "foundation_type_reliability": "established",
+  "ground_water_level": 1.8,
+  "velocity": null,
+  "recovery_type": null,
+  "drystand_risk": "c",
+  "dewatering_depth_risk": null,
+  "bio_infection_risk": "c",
+  "unclassified_risk": null,
+  "explanation": {
+   "quickscanGate": null,
+   "leading": {
+    "id": 120154,
+    "type": "archive_research"
+   },
+   "risks": [
+    {
+     "key": "drystandRisk",
+     "risk": "c",
+     "reliability": null,
+     "source": "model"
+    },
+    {
+     "key": "dewateringDepthRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    },
+    {
+     "key": "bioInfectionRisk",
+     "risk": "c",
+     "reliability": null,
+     "source": "model"
+    },
+    {
+     "key": "unclassifiedRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    }
+   ],
+   "basis": {
+    "modelVersion": "2026.3",
+    "calculatedAt": "2026-12-22T11:40:00+00:00",
+    "letter": "c",
+    "deciding": [
+     "drystandRisk",
+     "bioInfectionRisk"
+    ],
+    "weakest": "groundwater",
+    "risks": [
+     {
+      "key": "drystandRisk",
+      "letter": "c",
+      "source": "model",
+      "inputs": [
+       {
+        "key": "foundationType",
+        "value": "wood",
+        "source": "report",
+        "report": {
+         "type": "archive_research",
+         "date": "2026-12-01"
+        },
+        "reliability": "established"
+       },
+       {
+        "key": "groundwater",
+        "value": 1.8,
+        "source": "map",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "woodLevel",
+        "value": 1.5,
+        "source": "assumption",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "subsidence",
+        "value": null,
+        "source": null,
+        "report": null,
+        "reliability": null
+       }
+      ]
+     },
+     {
+      "key": "bioInfectionRisk",
+      "letter": "c",
+      "source": "model",
+      "inputs": [
+       {
+        "key": "foundationType",
+        "value": "wood",
+        "source": "report",
+        "report": {
+         "type": "archive_research",
+         "date": "2026-12-01"
+        },
+        "reliability": "established"
+       },
+       {
+        "key": "pileLength",
+        "value": null,
+        "source": "soil_map",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "subsidence",
+        "value": null,
+        "source": null,
+        "report": null,
+        "reliability": null
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "drystand_risk_reliability": "indicative",
+  "dewatering_depth_risk_reliability": null,
+  "bio_infection_risk_reliability": "indicative",
+  "drystand": 0.3,
+  "dewatering_depth": null,
+  "damage_cause": null
+ },
+ "safe": {
+  "construction_year": 1910,
+  "construction_year_reliability": "indicative",
+  "foundation_type": "concrete",
+  "foundation_type_reliability": "indicative",
+  "ground_water_level": 1.8,
+  "velocity": null,
+  "recovery_type": null,
+  "drystand_risk": "a",
+  "dewatering_depth_risk": "a",
+  "bio_infection_risk": null,
+  "unclassified_risk": null,
+  "explanation": {
+   "quickscanGate": null,
+   "leading": null,
+   "risks": [
+    {
+     "key": "drystandRisk",
+     "risk": "a",
+     "reliability": null,
+     "source": "model"
+    },
+    {
+     "key": "dewateringDepthRisk",
+     "risk": "a",
+     "reliability": null,
+     "source": "model"
+    },
+    {
+     "key": "bioInfectionRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    },
+    {
+     "key": "unclassifiedRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    }
+   ],
+   "basis": {
+    "modelVersion": "2026.3",
+    "calculatedAt": "2026-12-22T11:40:00+00:00",
+    "letter": "a",
+    "deciding": [
+     "drystandRisk",
+     "dewateringDepthRisk"
+    ],
+    "weakest": "foundationType",
+    "risks": [
+     {
+      "key": "drystandRisk",
+      "letter": "a",
+      "source": "model",
+      "inputs": [
+       {
+        "key": "foundationType",
+        "value": "concrete",
+        "source": "model",
+        "report": null,
+        "reliability": "indicative"
+       }
+      ]
+     },
+     {
+      "key": "dewateringDepthRisk",
+      "letter": "a",
+      "source": "model",
+      "inputs": [
+       {
+        "key": "foundationType",
+        "value": "concrete",
+        "source": "model",
+        "report": null,
+        "reliability": "indicative"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "drystand_risk_reliability": "indicative",
+  "dewatering_depth_risk_reliability": "indicative",
+  "bio_infection_risk_reliability": null,
+  "drystand": null,
+  "dewatering_depth": null,
+  "damage_cause": null
+ },
+ "vfo": {
+  "construction_year": 1910,
+  "construction_year_reliability": "indicative",
+  "foundation_type": "wood",
+  "foundation_type_reliability": "established",
+  "ground_water_level": 1.8,
+  "velocity": null,
+  "recovery_type": null,
+  "drystand_risk": "e",
+  "dewatering_depth_risk": "e",
+  "bio_infection_risk": "e",
+  "unclassified_risk": "e",
+  "explanation": {
+   "quickscanGate": "qs_valid",
+   "leading": {
+    "id": 120154,
+    "type": "facade_scan"
+   },
+   "risks": [
+    {
+     "key": "drystandRisk",
+     "risk": "e",
+     "reliability": null,
+     "source": "quickscan"
+    },
+    {
+     "key": "dewateringDepthRisk",
+     "risk": "e",
+     "reliability": null,
+     "source": "quickscan"
+    },
+    {
+     "key": "bioInfectionRisk",
+     "risk": "e",
+     "reliability": null,
+     "source": "quickscan"
+    },
+    {
+     "key": "unclassifiedRisk",
+     "risk": "e",
+     "reliability": null,
+     "source": "quickscan"
+    }
+   ],
+   "basis": {
+    "modelVersion": "2026.3",
+    "calculatedAt": "2026-12-22T11:40:00+00:00",
+    "letter": "e",
+    "deciding": [
+     "drystandRisk",
+     "dewateringDepthRisk",
+     "bioInfectionRisk",
+     "unclassifiedRisk"
+    ],
+    "weakest": null,
+    "risks": [
+     {
+      "key": "drystandRisk",
+      "letter": "e",
+      "source": "quickscan",
+      "inputs": [
+       {
+        "key": "verdict",
+        "value": null,
+        "source": "report",
+        "report": {
+         "type": "facade_scan",
+         "date": "2026-12-01"
+        },
+        "reliability": "established"
+       }
+      ]
+     },
+     {
+      "key": "dewateringDepthRisk",
+      "letter": "e",
+      "source": "quickscan",
+      "inputs": [
+       {
+        "key": "verdict",
+        "value": null,
+        "source": "report",
+        "report": {
+         "type": "facade_scan",
+         "date": "2026-12-01"
+        },
+        "reliability": "established"
+       }
+      ]
+     },
+     {
+      "key": "bioInfectionRisk",
+      "letter": "e",
+      "source": "quickscan",
+      "inputs": [
+       {
+        "key": "verdict",
+        "value": null,
+        "source": "report",
+        "report": {
+         "type": "facade_scan",
+         "date": "2026-12-01"
+        },
+        "reliability": "established"
+       }
+      ]
+     },
+     {
+      "key": "unclassifiedRisk",
+      "letter": "e",
+      "source": "quickscan",
+      "inputs": [
+       {
+        "key": "verdict",
+        "value": null,
+        "source": "report",
+        "report": {
+         "type": "facade_scan",
+         "date": "2026-12-01"
+        },
+        "reliability": "established"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "drystand_risk_reliability": "established",
+  "dewatering_depth_risk_reliability": "established",
+  "bio_infection_risk_reliability": "established",
+  "drystand": 0.3,
+  "dewatering_depth": null,
+  "damage_cause": null
+ },
+ "hidden": {
+  "construction_year": 1910,
+  "construction_year_reliability": "indicative",
+  "foundation_type": "wood",
+  "foundation_type_reliability": "established",
+  "ground_water_level": 1.8,
+  "velocity": null,
+  "recovery_type": null,
+  "drystand_risk": "e",
+  "dewatering_depth_risk": null,
+  "bio_infection_risk": null,
+  "unclassified_risk": "e",
+  "explanation": {
+   "quickscanGate": null,
+   "leading": null,
+   "risks": [
+    {
+     "key": "drystandRisk",
+     "risk": "e",
+     "reliability": null,
+     "source": "research"
+    },
+    {
+     "key": "dewateringDepthRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    },
+    {
+     "key": "bioInfectionRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    },
+    {
+     "key": "unclassifiedRisk",
+     "risk": "e",
+     "reliability": null,
+     "source": "research"
+    }
+   ],
+   "basis": {
+    "modelVersion": "2026.3",
+    "calculatedAt": "2026-12-22T11:40:00+00:00",
+    "letter": "e",
+    "deciding": [
+     "drystandRisk",
+     "unclassifiedRisk"
+    ],
+    "weakest": null,
+    "risks": [
+     {
+      "key": "drystandRisk",
+      "letter": "e",
+      "source": "research",
+      "inputs": [
+       {
+        "key": "verdict",
+        "value": null,
+        "source": "report",
+        "report": null,
+        "reliability": "established"
+       }
+      ]
+     },
+     {
+      "key": "unclassifiedRisk",
+      "letter": "e",
+      "source": "research",
+      "inputs": [
+       {
+        "key": "verdict",
+        "value": null,
+        "source": "report",
+        "report": null,
+        "reliability": "established"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "drystand_risk_reliability": "established",
+  "dewatering_depth_risk_reliability": null,
+  "bio_infection_risk_reliability": null,
+  "drystand": 0.3,
+  "dewatering_depth": null,
+  "damage_cause": null
+ },
+ "year": {
+  "construction_year": 1910,
+  "construction_year_reliability": "indicative",
+  "foundation_type": "no_pile",
+  "foundation_type_reliability": "indicative",
+  "ground_water_level": null,
+  "velocity": null,
+  "recovery_type": null,
+  "drystand_risk": null,
+  "dewatering_depth_risk": "d",
+  "bio_infection_risk": null,
+  "unclassified_risk": null,
+  "explanation": {
+   "quickscanGate": null,
+   "leading": null,
+   "risks": [
+    {
+     "key": "drystandRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    },
+    {
+     "key": "dewateringDepthRisk",
+     "risk": "d",
+     "reliability": null,
+     "source": "build_year"
+    },
+    {
+     "key": "bioInfectionRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    },
+    {
+     "key": "unclassifiedRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    }
+   ],
+   "basis": {
+    "modelVersion": "2026.3",
+    "calculatedAt": "2026-12-22T11:40:00+00:00",
+    "letter": "d",
+    "deciding": [
+     "dewateringDepthRisk"
+    ],
+    "weakest": "constructionYear",
+    "risks": [
+     {
+      "key": "dewateringDepthRisk",
+      "letter": "d",
+      "source": "build_year",
+      "inputs": [
+       {
+        "key": "constructionYear",
+        "value": 1910,
+        "source": "bag",
+        "report": null,
+        "reliability": "indicative"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "drystand_risk_reliability": null,
+  "dewatering_depth_risk_reliability": "indicative",
+  "bio_infection_risk_reliability": null,
+  "drystand": null,
+  "dewatering_depth": null,
+  "damage_cause": null
+ },
+ "next": {
+  "construction_year": 1910,
+  "construction_year_reliability": "indicative",
+  "foundation_type": "wood",
+  "foundation_type_reliability": "indicative",
+  "ground_water_level": 1.8,
+  "velocity": null,
+  "recovery_type": null,
+  "drystand_risk": "c",
+  "dewatering_depth_risk": null,
+  "bio_infection_risk": "d",
+  "unclassified_risk": null,
+  "explanation": {
+   "quickscanGate": null,
+   "leading": null,
+   "risks": [
+    {
+     "key": "drystandRisk",
+     "risk": "c",
+     "reliability": null,
+     "source": "model"
+    },
+    {
+     "key": "dewateringDepthRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    },
+    {
+     "key": "bioInfectionRisk",
+     "risk": "d",
+     "reliability": null,
+     "source": "model"
+    },
+    {
+     "key": "unclassifiedRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    }
+   ],
+   "basis": {
+    "modelVersion": "2027.1",
+    "calculatedAt": "2027-01-13T05:20:00+00:00",
+    "letter": "d",
+    "deciding": [
+     "bioInfectionRisk"
+    ],
+    "weakest": "foundationType",
+    "risks": [
+     {
+      "key": "bioInfectionRisk",
+      "letter": "d",
+      "source": "model",
+      "inputs": [
+       {
+        "key": "foundationType",
+        "value": "wood",
+        "source": "model",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "pineShare",
+        "value": null,
+        "source": "municipality",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "constructionYear",
+        "value": 1910,
+        "source": "bag",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "subsidence",
+        "value": null,
+        "source": null,
+        "report": null,
+        "reliability": null
+       }
+      ]
+     },
+     {
+      "key": "drystandRisk",
+      "letter": "c",
+      "source": "model",
+      "inputs": [
+       {
+        "key": "foundationType",
+        "value": "wood",
+        "source": "model",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "groundwater",
+        "value": 1.8,
+        "source": "map",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "woodLevel",
+        "value": 1.5,
+        "source": "assumption",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "subsidence",
+        "value": null,
+        "source": null,
+        "report": null,
+        "reliability": null
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "drystand_risk_reliability": "indicative",
+  "dewatering_depth_risk_reliability": null,
+  "bio_infection_risk_reliability": "indicative",
+  "drystand": 0.3,
+  "dewatering_depth": null,
+  "damage_cause": null
+ },
+ "block": {
+  "construction_year": 1910,
+  "construction_year_reliability": "indicative",
+  "foundation_type": "wood",
+  "foundation_type_reliability": "indicative",
+  "ground_water_level": 1.8,
+  "velocity": null,
+  "recovery_type": null,
+  "drystand_risk": "c",
+  "dewatering_depth_risk": null,
+  "bio_infection_risk": "c",
+  "unclassified_risk": "d",
+  "explanation": {
+   "quickscanGate": null,
+   "leading": null,
+   "risks": [
+    {
+     "key": "drystandRisk",
+     "risk": "c",
+     "reliability": null,
+     "source": "model"
+    },
+    {
+     "key": "dewateringDepthRisk",
+     "risk": null,
+     "reliability": null,
+     "source": null
+    },
+    {
+     "key": "bioInfectionRisk",
+     "risk": "c",
+     "reliability": null,
+     "source": "model"
+    },
+    {
+     "key": "unclassifiedRisk",
+     "risk": "d",
+     "reliability": null,
+     "source": "cluster"
+    }
+   ],
+   "basis": {
+    "modelVersion": "2026.3",
+    "calculatedAt": "2026-12-22T11:40:00+00:00",
+    "letter": "d",
+    "deciding": [
+     "unclassifiedRisk"
+    ],
+    "weakest": "block",
+    "risks": [
+     {
+      "key": "unclassifiedRisk",
+      "letter": "d",
+      "source": "cluster",
+      "inputs": [
+       {
+        "key": "block",
+        "value": null,
+        "source": "block",
+        "report": null,
+        "reliability": "cluster"
+       }
+      ]
+     },
+     {
+      "key": "drystandRisk",
+      "letter": "c",
+      "source": "model",
+      "inputs": [
+       {
+        "key": "foundationType",
+        "value": "wood",
+        "source": "model",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "groundwater",
+        "value": 1.8,
+        "source": "map",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "woodLevel",
+        "value": 1.5,
+        "source": "assumption",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "subsidence",
+        "value": null,
+        "source": null,
+        "report": null,
+        "reliability": null
+       }
+      ]
+     },
+     {
+      "key": "bioInfectionRisk",
+      "letter": "c",
+      "source": "model",
+      "inputs": [
+       {
+        "key": "foundationType",
+        "value": "wood",
+        "source": "model",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "pileLength",
+        "value": null,
+        "source": "soil_map",
+        "report": null,
+        "reliability": "indicative"
+       },
+       {
+        "key": "subsidence",
+        "value": null,
+        "source": null,
+        "report": null,
+        "reliability": null
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "drystand_risk_reliability": "indicative",
+  "dewatering_depth_risk_reliability": null,
+  "bio_infection_risk_reliability": "indicative",
+  "drystand": 0.3,
+  "dewatering_depth": null,
+  "damage_cause": null
+ }
+}

@@ -169,12 +169,16 @@ const INPUTS: [string, RiskKey[]][] = [
   ['fundering', ['drystandRisk', 'dewateringDepthRisk', 'bioInfectionRisk']],
   ['grondwater', ['drystandRisk', 'dewateringDepthRisk']],
   ['paallengte', ['bioInfectionRisk']],
+  ['houtsoort', ['bioInfectionRisk']],
+  ['leeftijd', ['bioInfectionRisk']],
   ['zakking', ['drystandRisk', 'dewateringDepthRisk', 'bioInfectionRisk']],
 ];
 
 /** what letters with this source rest on, after the letter; '' when there is nothing to say to this user */
 function restsOn(source: string | null, keys: RiskKey[], i: SummaryInput, short: boolean): string {
-  const inputs = INPUTS.filter(([, of]) => keys.some((k) => of.includes(k))).map(([input]) => input);
+  // model-2027.1 reads the wood species and the age for bacterial decay, the models before it the pile length
+  const left = (i.analysis?.explanation as { basis?: { modelVersion?: unknown } | null } | null | undefined)?.basis?.modelVersion === '2027.1' ? ['paallengte'] : ['houtsoort', 'leeftijd'];
+  const inputs = INPUTS.filter(([input, of]) => !left.includes(input) && keys.some((k) => of.includes(k))).map(([input]) => input);
   const model = `geschat ${short || !inputs.length ? 'door het model' : `uit ${list(inputs)}`}`;
   const lead = leadingId(i.analysis);
   const own = lead === null ? i.inquiries.length > 0 : i.inquiries.some((r) => Number(r.id) === lead);
