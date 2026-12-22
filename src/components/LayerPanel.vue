@@ -159,6 +159,8 @@ const hint = computed(() => [
            the filter are said once, at the head of the block. -->
       <section class="legend-card" aria-labelledby="layers-cap">
         <div class="legend-head"><span id="layers-cap" class="cap">Kaartlagen</span><span class="muted" aria-live="polite">{{ ui.legend.total }}</span></div>
+        <!-- "Hoosbui" has five classes in the colours of a risk layer: which of the two the map shows is said here -->
+        <p v-if="ui.sim.mode === 'flood'" class="notice flood" role="note">Op de kaart staan nu de kleuren van <strong>Wat als, Hoosbui</strong>: kans op waterschade. De klassen hieronder horen bij de kaartlaag.</p>
         <!-- the counts are of the buildings loaded around the view: this draws where that is -->
         <button v-if="ui.legend.total" type="button" class="area" :aria-pressed="ui.countArea" @click="ctl.setCountArea(!ui.countArea)">{{ ui.countArea ? 'Telgebied verbergen' : 'Telgebied tonen op de kaart' }}</button>
         <!-- the filter "Vraag de kaart" set: its buildings are the ones counted in the classes below -->
@@ -278,7 +280,7 @@ h1 { margin: 0; font-size: 16px; font-weight: 680; letter-spacing: -0.015em; lin
 }
 .mapset:hover { background-color: var(--raise-2); }
 .notice { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--raise); font-size: 12.5px; color: var(--ink-2); }
-.notice.model strong { color: var(--ink); font-weight: 600; }
+.notice strong { color: var(--ink); font-weight: 600; }
 .about { border-radius: 12px; background: var(--raise); font-size: 13px; }
 .about summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 12px; cursor: pointer; font-weight: 600; color: var(--ink-2); list-style: none; transition: background var(--fast) ease-out; }
 .about summary::-webkit-details-marker { display: none; }

@@ -4,14 +4,17 @@
 //   &f=foundation:in:wood,wood_charger;construction_year:lt:1930   conditions (field:op[:value,value…]) split by ";"
 //   &match=any                                                any one condition (all of them when left out)
 //   &sim=under:-40 | sim=sink:2051 | sim=flood:30             "Wat als": its mode and its slider
+//   &sim=flood:t100                                           …or a rain event, by its return period in years (flood.ts)
 // A value is percent-encoded on its own, so ":", "," and ";" in it never split it. Whatever does not make sense is left
 // out on reading; reading never throws. A link without these parameters opens as before.
 import { FIELDS, isField, validConditions, type Condition, type Match } from '@/map/filter';
-import { LAST_YEAR, NOW_YEAR, type SimMode } from '@/map/sim';
+import { LAST_YEAR, NOW_YEAR, type SimMode, type SimUi } from '@/map/sim';
+import { everyYears, isRain, rainOf, type RainId } from '@/map/flood';
 import { readable } from '@/map/route';
 
 export type SimKey = 'water' | 'year' | 'flood';
-export interface LinkSim { mode: Exclude<SimMode, 'off'>; value: number | null }
+/** `rain`: the event a "Hoosbui" link names; its value is null then */
+export interface LinkSim { mode: Exclude<SimMode, 'off'>; value: number | null; rain: RainId | null }
 export interface Link {
   /** layer ids: the chosen one first, then the ones shown along with it; null = not in the address */
   layers: string[] | null;
@@ -28,9 +31,10 @@ export const SIM_SLIDER: Record<LinkSim['mode'], { key: SimKey; min: number; max
 };
 
 /** a mode with its slider in a few Dutch words: "Bodemdaling, 2051", "Grondwater, −40 cm" */
-export function simLabel(mode: LinkSim['mode'], value: number): string {
+export function simLabel(mode: LinkSim['mode'], sim: Pick<SimUi, SimKey | 'rain'>): string {
+  const value = sim[SIM_SLIDER[mode].key];
   if (mode === 'sink') return `Bodemdaling, ${value}`;
-  if (mode === 'flood') return `Hoosbui, ${value} cm water`;
+  if (mode === 'flood') { const r = rainOf(sim.rain); return `Hoosbui, ${r ? everyYears(r) : `${value} cm water`}`; }
   return `Grondwater, ${value === 0 ? 'zoals nu' : `${value > 0 ? '+' : '−'}${Math.abs(value)} cm`}`;
 }
 
@@ -80,10 +84,11 @@ export function parseSim(raw: string | null): LinkSim | null {
   if (!raw) return null;
   const [mode, v] = raw.split(':');
   if (!isSimMode(mode)) return null;
+  if (mode === 'flood' && isRain(v)) return { mode, value: null, rain: v };
   const s = SIM_SLIDER[mode];
   const n = v === undefined || v.trim() === '' ? NaN : Number(v);
   const value = Number.isFinite(n) ? Math.min(s.max, Math.max(s.min, Math.round(n / s.step) * s.step)) : null;
-  return { mode, value };
+  return { mode, value, rain: null };
 }
 
 /** what the address says (location.search) */
@@ -105,7 +110,7 @@ export function parseLink(search: string = location.search): Link {
 }
 
 /** the address with these parameters, in place (no history entry): the rest of the query, the path and the hash stay */
-export function writeLink(l: { layers: string[]; conditions: Condition[]; match: Match; sim: { mode: SimMode; value: number } | null }) {
+export function writeLink(l: { layers: string[]; conditions: Condition[]; match: Match; sim: { mode: SimMode; value: number | string } | null }) {
   const q = new URLSearchParams(location.search);
   const set = (k: string, v: string) => { if (v) q.set(k, v); else q.delete(k); };
   set('layer', l.layers.map(encodeURIComponent).join(','));

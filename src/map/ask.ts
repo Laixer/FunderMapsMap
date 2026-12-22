@@ -6,6 +6,8 @@ import { api, ApiError } from '@/api/client';
 import { bagId, resolve, resolveId, suggest } from '@/search/search';
 import { FIELDS, type Condition, type Field } from '@/map/filter';
 import { LAST_YEAR, NOW_YEAR, type SimMode } from '@/map/sim';
+import { rainIn, rainOf } from '@/map/flood';
+import { simLabel } from '@/map/link';
 import type { MapController, UiState } from '@/map/controller';
 
 export interface AskAction { name: string; args: Record<string, unknown> }
@@ -132,7 +134,7 @@ export async function ask(ctl: MapController, ui: UiState, question: string): Pr
   const reply = typeof res?.reply === 'string' ? res.reply.trim() : '';
   const answer: AskMessage = { id: nextId++, role: 'assistant', text: reply, answers: [], done: [], actions };
   try {
-    await run(ctl, ui, actions, answer);
+    await run(ctl, ui, actions, answer, q);
   } catch (e) {
     console.error(e);
     answer.done!.push('Niet alles kon op de kaart worden uitgevoerd.');
@@ -148,7 +150,7 @@ export async function ask(ctl: MapController, ui: UiState, question: string): Pr
 }
 
 /** the actions, one after the other; what each did goes into the answer */
-async function run(ctl: MapController, ui: UiState, actions: AskAction[], answer: AskMessage) {
+async function run(ctl: MapController, ui: UiState, actions: AskAction[], answer: AskMessage, question: string) {
   const done = answer.done!;
   for (const { name, args } of actions) {
     switch (name) {
@@ -206,9 +208,15 @@ async function run(ctl: MapController, ui: UiState, actions: AskAction[], answer
         }
         if (mode !== 'off' && ui.flat) { done.push('“Wat als” werkt in de 3D-weergave: zet 3D-panden aan.'); break; }
         if (mode !== 'off' && !(await ctl.ready3d())) { done.push('“Wat als” kon niet starten: de 3D-weergave is er nog niet.'); break; }
+        // a rain event the question names ("eens per 100 jaar") is chosen as it is: the answer knows centimetres only
+        const event = mode === 'flood' ? rainIn(question) : null;
+        if (event) {
+          ctl.setRain(event);
+          if (actions.every((a) => a.name === 'set_sim')) answer.text = '';
+        }
         ctl.setSim(mode);
-        let detail = '';
-        if (mode !== 'off' && typeof args.value === 'number' && Number.isFinite(args.value)) {
+        let detail = mode === 'flood' && rainOf(ui.sim.rain) ? `, ${simLabel('flood', ui.sim).replace('Hoosbui, ', '')}` : '';
+        if (mode !== 'off' && !event && typeof args.value === 'number' && Number.isFinite(args.value)) {
           const r = SIM_RANGE[mode];
           const v = Math.min(r.max, Math.max(r.min, Math.round(args.value / r.step) * r.step));
           ctl.setSimValue(r.key, v);

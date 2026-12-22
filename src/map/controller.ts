@@ -36,9 +36,10 @@ import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER } from '@/config';
 import { buildingsSource, modelOf, namedSources, setTileToken, tileBase, tokenIn, tokenScope, tokenSources, withTileToken } from '@/data/tile-token';
 import { CANDIDATE_SOURCE } from '@/engine/themes';
 import {
-  initialSim, simInput, dryness, dryColor, sunkCm, sinkColor, floodColor, legendFor, noteFor, gridFrom, fmtCount,
+  initialSim, simInput, dryness, dryColor, sunkCm, sinkColor, legendFor, noteFor, gridFrom, fmtCount,
   KIND_COLOR, HEAD_DEPTH, TIP_DEPTH, SINK_EXAGGERATION, NOW_YEAR, PILE_STRIDE, UNDER_EXAGGERATION, DRAWN_DEPTH, QUAY_DEPTH, type SimMode, type SimUi, type SimInput, type Sample,
 } from '@/map/sim';
+import { REACH, WATER_CLASSES, isRain, netMm, rainOf, waterAt, waterClass, waterWords, type Ground, type RainChoice } from '@/map/flood';
 
 setWorkerUrl(maplibreWorker);
 
@@ -237,25 +238,6 @@ function ramp(colors: number[]): string {
   return `linear-gradient(90deg, ${colors.map((c, i) => `${toHex(c)} ${(i * step).toFixed(1)}% ${((i + 1) * step).toFixed(1)}%`).join(', ')})`;
 }
 
-/** per sample the tenth percentile of the ground within `reach` metres: the neighbourhood's low spot */
-function localLows(samples: { x: number; y: number; g: number }[], reach: number): number[] {
-  const key = (x: number, y: number) => `${Math.floor(x / reach)},${Math.floor(y / reach)}`;
-  const buckets = new Map<string, number[]>();
-  samples.forEach((s, i) => { const k = key(s.x, s.y); const b = buckets.get(k); if (b) b.push(i); else buckets.set(k, [i]); });
-  return samples.map((s) => {
-    const bx = Math.floor(s.x / reach), by = Math.floor(s.y / reach);
-    const near: number[] = [];
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      for (const j of buckets.get(`${bx + dx},${by + dy}`) ?? []) {
-        const o = samples[j];
-        if ((o.x - s.x) ** 2 + (o.y - s.y) ** 2 <= reach * reach) near.push(o.g);
-      }
-    }
-    near.sort((a, b) => a - b);
-    return near[Math.floor(near.length * 0.1)] ?? s.g;
-  });
-}
-
 function hexRgb(hex: string): [number, number, number] {
   const v = parseInt(hex.slice(1), 16);
   return [(v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
@@ -266,6 +248,9 @@ function fmt(value: unknown, labels?: Record<string, string>): string | null {
   if (labels) return labels[String(value)] ?? String(value);
   return String(value);
 }
+
+/** "Hoosbui" works out the water at the buildings this far around the middle of the view, metres */
+const FLOOD_RADIUS = 560;
 
 // ---- the controller --------------------------------------------------------------------------------------------------
 export class MapController {
@@ -365,7 +350,7 @@ export class MapController {
   /** the simulation's inputs per pand number, made once per data change (map/sim.ts) */
   private simInputs = new Map<string, SimInput>();
   /** "Hoosbui": the water depth at each building's foot (metres), by pand number */
-  private floodDepth = new Map<string, number>();
+  private water = new Map<string, number>();
   private simGeoTimer = 0;
   private simColorTimer = 0;
   /** the legend row under the pointer: while set, only its buildings keep their colour */
@@ -522,9 +507,10 @@ export class MapController {
     // a public mapset has no "Wat als": its link opens the map as it is now, and the address loses the simulation
     if (link.sim && !mapset?.public) {
       if (link.sim.value !== null) ui.sim[SIM_SLIDER[link.sim.mode].key] = link.sim.value;
+      if (link.sim.mode === 'flood') ui.sim.rain = link.sim.rain ?? (link.sim.value !== null ? 'own' : ui.sim.rain);
       this.linkSim = link.sim;
       // in 2D it waits, and says so as "Vraag de kaart" does
-      if (flat) ui.notice = [ui.notice, (this.simNotice = `“Wat als” (${simLabel(link.sim.mode, ui.sim[SIM_SLIDER[link.sim.mode].key])}) werkt in de 3D-weergave: zet 3D-panden aan.`)].filter(Boolean).join(' ');
+      if (flat) ui.notice = [ui.notice, (this.simNotice = `“Wat als” (${simLabel(link.sim.mode, ui.sim)}) werkt in de 3D-weergave: zet 3D-panden aan.`)].filter(Boolean).join(' ');
     }
     if (mapset) this.setMapset(mapset);
     else { ui.simHere = true; this.restoreTheme(); ui.group = this.chosen.group; ui.themeId = this.chosen.id; this.renderLayers(); this.renderLegend(); }
@@ -908,6 +894,8 @@ export class MapController {
           this.linkFeatures(entry);
           layer.setColors(entry.view, this.tileColors(entry), false);
           if (this.ui.sim.mode === 'sink') layer.setSink(entry.view, this.sinkRates(entry));
+          // the water and the piles know this tile's buildings too, once no more tiles come in
+          else if (this.ui.sim.mode !== 'off') this.scheduleSimGeometry();
           this.trySelectPending(entry);
         })
         .catch((err) => {
@@ -1936,7 +1924,7 @@ export class MapController {
       const mode = this.linkSim?.mode ?? this.ui.sim.mode;
       writeLink({
         layers: [this.chosen.id, ...also], conditions: this.filter.conditions, match: this.filter.match,
-        sim: mode === 'off' ? null : { mode, value: this.ui.sim[SIM_SLIDER[mode].key] },
+        sim: mode === 'off' ? null : { mode, value: mode === 'flood' && isRain(this.ui.sim.rain) ? this.ui.sim.rain : this.ui.sim[SIM_SLIDER[mode].key] },
       });
     }, 150);
   }
@@ -2092,7 +2080,7 @@ export class MapController {
     const was = sim.mode;
     sim.mode = mode;
     sim.legend = legendFor(mode);
-    sim.note = noteFor(mode, sim.demo);
+    sim.note = noteFor(mode, sim.demo, sim.rain);
     const layer = this.layer;
     if (layer) {
       layer.setGlass(mode === 'under' ? 0.8 : 0, mode === 'sink');
@@ -2117,10 +2105,20 @@ export class MapController {
     }
   }
 
-  /** move one of the simulation's sliders */
+  /** "Hoosbui": a rain event, or 'own' for the slider's water level */
+  setRain(rain: RainChoice) {
+    const sim = this.ui.sim;
+    if (sim.rain === rain) return;
+    sim.rain = rain;
+    if (sim.mode === 'flood') { sim.note = noteFor('flood', sim.demo, rain); this.scheduleSimGeometry(0); }
+    this.scheduleLink();
+  }
+
+  /** move one of the simulation's sliders; the one of "Hoosbui" chooses its own water level instead of an event */
   setSimValue(key: 'year' | 'water' | 'flood', value: number) {
     const sim = this.ui.sim;
     sim[key] = value;
+    if (key === 'flood') this.setRain('own');
     if (key === 'year') this.layer?.setSinkScale((value - NOW_YEAR) * SINK_EXAGGERATION);
     // colours and geometry follow at most a few times a second while the slider moves
     if (!this.simColorTimer) this.simColorTimer = window.setTimeout(() => {
@@ -2180,8 +2178,8 @@ export class MapController {
         }
       } else if (sim.mode === 'under') solid = false;
       if (sim.mode === 'flood' && kept) {
-        const d = this.floodDepth.get(features[i].id) ?? 0;
-        if (d > 0.01) c = parseInt(floodColor(d).slice(1), 16);
+        const w = this.water.get(features[i].id);
+        if (w !== undefined) c = parseInt(WATER_CLASSES[waterClass(w)].color.slice(1), 16);
       }
       out[i * 4] = c >> 16;
       out[i * 4 + 1] = (c >> 8) & 255;
@@ -2276,26 +2274,35 @@ export class MapController {
       layer.sim.setTable(samples.length > 3 ? gridFrom(samples, centre, 360, 6, 48) : null);
       layer.sim.setSoil(centre, 460);
     } else if (sim.mode === 'flood') {
-      const near = this.featuresNear(560);
-      const grounds: { x: number; y: number; g: number; id: string }[] = [];
-      for (const { entry, f, x, y } of near) {
-        const ft = entry.view!.tile.features[f];
-        const g = ft.groundLevel;
-        if (g !== null && Number.isFinite(g) && g > -8 && g < 60) grounds.push({ x, y, g, id: ft.id });
+      // each building once (a tile holds it more than once), nearest first; the ones past the edge only as neighbours
+      const grounds: Ground[] = [];
+      const ids: string[] = [];
+      const seen = new Set<string>();
+      let count = 0;
+      for (const { entry, f, x, y, d } of this.featuresNear(FLOOD_RADIUS + REACH)) {
+        const { id, groundLevel: g } = entry.view!.tile.features[f];
+        if (seen.has(id) || g === null || !Number.isFinite(g) || g < -8 || g > 330) continue;
+        seen.add(id);
+        grounds.push({ x, y, g });
+        ids.push(id);
+        if (d <= FLOOD_RADIUS) count++;
       }
+      this.water.clear();
+      const event = rainOf(sim.rain);
       if (grounds.length > 10) {
-        // the water finds the low spots of each neighbourhood: at most the slider's depth where the ground is lowest
-        // within some 120 m (its tenth percentile), less where it is higher, none 1 cm above that
-        const lows = localLows(grounds, 120);
-        const rise = sim.flood / 100;
-        const depth = new Map<string, number>();
-        const samples: Sample[] = grounds.map((s, i) => ({ x: s.x, y: s.y, v: Math.min(rise, rise - (s.g - lows[i])) }));
-        grounds.forEach((s, i) => { if (samples[i].v > 0.01) depth.set(s.id, Math.max(depth.get(s.id) ?? 0, samples[i].v)); });
-        this.floodDepth = depth;
-        this.repaintAll(true);
-        layer.sim.setFlood(gridFrom(samples, centre, 540, 6, 38));
+        const water = waterAt(grounds, count, event ? { net: netMm(event) / 1000 } : { rise: sim.flood / 100 });
+        const samples: Sample[] = [];
+        let wet = false;
+        for (let i = 0; i < count; i++) {
+          this.water.set(ids[i], water[i]);
+          samples.push({ x: grounds[i].x, y: grounds[i].y, v: water[i] });
+          if (water[i] >= 0.001) wet = true;
+        }
+        layer.sim.setFlood(wet ? gridFrom(samples, centre, FLOOD_RADIUS - 20, 6, 38) : null);
       } else layer.sim.setFlood(null);
-      layer.sim.setRain(Math.min(1, sim.flood / 60), centre);
+      this.repaintAll(true);
+      // the harder it rains, the thicker the rain: 60 mm an hour and more is all of it
+      layer.sim.setRain(Math.min(1, event ? event.mm / event.minutes : sim.flood / 60), centre);
     }
     this.simStats();
     this.map.triggerRepaint();
@@ -2326,13 +2333,33 @@ export class MapController {
         stats.push({ value: fmtCount(deep), label: `panden ≥ 10 cm gezakt in ${sim.year}`, worse: sim.year > NOW_YEAR && deep > 0 });
         stats.push({ value: total ? `${(sum / total).toLocaleString('nl-NL', { maximumFractionDigits: 1 })} cm` : '–', label: 'gemiddeld gezakt', worse: false });
       }
-    } else if (sim.mode === 'flood' && this.layer) {
+    } else if (sim.mode === 'flood') {
+      // the buildings the classes colour: not those a filter takes out
+      const classes = [0, 0, 0, 0, 0];
       let deepest = 0;
-      for (const d of this.floodDepth.values()) deepest = Math.max(deepest, d);
-      stats.push({ value: fmtCount(this.floodDepth.size), label: 'panden met water aan de gevel', worse: this.floodDepth.size > 0 });
-      stats.push({ value: `${Math.round(deepest * 100)} cm`, label: 'diepste water op straat', worse: false });
+      for (const [id, w] of this.water) {
+        const b = this.data.index.get(id) ?? -1;
+        if (this.filteredOut(b) || (b < 0 && !this.ui.context)) continue;
+        classes[waterClass(w)]++;
+        deepest = Math.max(deepest, w);
+      }
+      sim.classes = classes;
+      stats.push({ value: fmtCount(classes[3] + classes[4]), label: 'panden met water aan de gevel', worse: classes[3] + classes[4] > 0 });
+      stats.push({ value: `${Math.round(deepest * 100)} cm`, label: 'diepste water aan de gevel', worse: false });
     }
+    this.renderSimBuilding();
     sim.stats = stats;
+  }
+
+  /** the class of the building's own water at a pand, while "Hoosbui" is on */
+  private waterOf(pand: string | null): { class: number; water: string } | null {
+    const w = this.ui.sim.mode === 'flood' && pand ? this.water.get(pand) : undefined;
+    return w === undefined ? null : { class: waterClass(w), water: waterWords(w) };
+  }
+
+  /** the chosen building's part of "Hoosbui", for its panel: none of it for a guest */
+  private renderSimBuilding() {
+    this.ui.sim.building = this.isUser ? this.waterOf(this.selected ? this.selected.view.tile.features[this.selected.feature].id : this.flatSelected?.id ?? null) : null;
   }
 
   // ---- UI state -------------------------------------------------------------------------------------------------------
@@ -2450,6 +2477,8 @@ export class MapController {
   /** f = the 3D BAG feature, null in flat mode */
   private tooltipFor(b: number, p: Props, f: TileFeature | null, x: number, y: number, pand: string) {
     const v = this.valueOf(b, pand);
+    // "Hoosbui" colours the buildings: the card says that class, and which risk the other letter is
+    const wet = this.waterOf(pand);
     const height = heightOf(f, p);
     const rel = p.foundation_type_reliability ? L.RELIABILITY[String(p.foundation_type_reliability)] ?? String(p.foundation_type_reliability) : null;
     const facts: [string, string | null][] = [
@@ -2458,7 +2487,8 @@ export class MapController {
       ['Fundering', p.foundation_type ? `${fmt(p.foundation_type, L.FOUNDATION_TYPE)}${rel ? ` (${rel})` : ''}` : null],
       ['Herstel', fmt(p.recovery_type, L.RECOVERY_TYPE)],
       ['Pandzakking', typeof p.velocity === 'number' ? `${nf1.format(p.velocity)} mm/jaar` : null],
-      ['Risico', p.unclassified_risk ? fmt(p.unclassified_risk, L.RISK) : p.drystand_risk ? `Droogstand ${String(p.drystand_risk).toUpperCase()}` : null],
+      ['Waterstand', wet && wet.water],
+      [wet ? 'Funderingsrisico' : 'Risico', p.unclassified_risk ? fmt(p.unclassified_risk, L.RISK) : p.drystand_risk ? `Droogstand ${String(p.drystand_risk).toUpperCase()}` : null],
       ['Oppervlak', f?.area ? `${nf.format(Math.round(f.area))} m²${f.roofType ? ` · ${(L.ROOF_TYPE[f.roofType] ?? f.roofType).toLowerCase()}` : ''}` : null],
     ];
     const count = typeof p.address_count === 'number' ? p.address_count : 0;
@@ -2466,7 +2496,8 @@ export class MapController {
       x, y,
       title: b >= 0 ? 'Pand' : 'Pand zonder FunderMaps-gegevens',
       more: count > 1 ? `${nf.format(count)} adressen` : count === 1 ? '1 adres' : '',
-      swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label, valueNone: v.none,
+      ...(wet ? { swatch: WATER_CLASSES[wet.class].color, valueTitle: 'Kans op waterschade', valueLabel: WATER_CLASSES[wet.class].name, valueNone: false }
+        : { swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label, valueNone: v.none }),
       facts: facts.filter((x): x is [string, string] => !!x[1]).slice(0, 6),
     };
   }
@@ -2490,6 +2521,7 @@ export class MapController {
   }
 
   private renderInfo() {
+    this.renderSimBuilding();
     // What we know of a building is for a logged-in user, in the building panel. A guest on a public map gets nothing
     // of it: the building is marked, and its login card (renderLoginCard) says logging in shows the rest.
     if (!this.isUser) { this.ui.info = null; return; }

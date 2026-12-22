@@ -18,11 +18,12 @@ import { shownOn } from './actions';
 import type { Kind, NewStatus } from '@/api/actions';
 import { reloadAssessments, saveAction, saveAssessment, saveStatus } from './data';
 import { placeholderOf, summaryOf } from './summary';
+import { WATER_CLASSES } from '@/map/flood';
 import StatisticsDialog from './StatisticsDialog.vue';
 import { openFigures } from '@/ui/figures';
 
 /** `model`: the model the map shows when that is another one than the one in use (which this panel always shows) */
-const props = defineProps<{ pand: string; info: NonNullable<UiState['info']>; orbiting?: boolean; model?: string }>();
+const props = defineProps<{ pand: string; info: NonNullable<UiState['info']>; orbiting?: boolean; model?: string; /** "Hoosbui" is on: this building's class and water */ water?: UiState['sim']['building'] }>();
 const emit = defineEmits<{ close: []; orbit: [] }>();
 // the address of this page as it stands (the building and where the map looks), for "Link kopiëren"
 const pageUrl = () => location.href;
@@ -298,6 +299,8 @@ const ICON = {
       <p class="pand" title="BAG Pand ID">{{ pand }}</p>
     </header>
     <p v-if="model" class="model-note" role="note">Dit paneel toont het huidige model. De kaart toont model {{ model }}.</p>
+    <!-- the building's colour on the map is the simulation's now, not a letter of this panel -->
+    <p v-if="water" class="model-note" role="note">Wat als, Hoosbui: kans op waterschade <strong>{{ WATER_CLASSES[water.class].name.toLowerCase() }}</strong> ({{ water.water }}). Een indicatie; staat los van het funderingsrisico.</p>
 
     <div v-if="!data?.ready" class="body" aria-busy="true">
       <div class="skeleton tall"></div>
