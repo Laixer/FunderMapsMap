@@ -1,5 +1,7 @@
 <script setup lang="ts">
 // The keys the map listens to, on one small card ("?" opens it, Esc closes it).
+import { vModal } from '@/ui/modal';
+
 defineProps<{ open: boolean }>();
 defineEmits<{ close: [] }>();
 
@@ -19,8 +21,8 @@ const KEYS: { keys: string[]; does: string }[] = [
 
 <template>
   <Transition name="fade">
-    <div v-if="open" class="backdrop" @click.self="$emit('close')">
-      <section class="card glass" role="dialog" aria-modal="true" aria-labelledby="shortcut-title">
+    <dialog v-if="open" v-modal class="backdrop" aria-labelledby="shortcut-title" @click.self="$emit('close')" @cancel.prevent="$emit('close')">
+      <section class="card glass">
         <header>
           <h2 id="shortcut-title">Sneltoetsen</h2>
           <button class="close" aria-label="Sluiten" @click="$emit('close')">
@@ -34,7 +36,7 @@ const KEYS: { keys: string[]; does: string }[] = [
           </template>
         </dl>
       </section>
-    </div>
+    </dialog>
   </Transition>
 </template>
 

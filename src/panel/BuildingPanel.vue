@@ -5,6 +5,7 @@
 // (/map/<mapset>/building/<pand>/<panel>).
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { copyText } from '@/ui/toast';
+import { vModal } from '@/ui/modal';
 import type { UiState } from '@/map/controller';
 import { parseRoute, writeRoute } from '@/map/route';
 import { addressLabel, documentLink, loadPanel, meldenLink, pdfReport, save, type PanelData } from './data';
@@ -64,8 +65,7 @@ const heading = ref<HTMLElement>();
 onMounted(() => heading.value?.focus({ preventScroll: true }));
 function onKey(e: KeyboardEvent) {
   if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return;
-  if (note.value) note.value = null;
-  else if (view.value !== 'main') go('main'); else emit('close');
+  if (view.value !== 'main') go('main'); else emit('close');
 }
 onMounted(() => document.addEventListener('keydown', onKey));
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
@@ -467,12 +467,9 @@ const ICON = {
         </section>
       </template>
     </dialog>
-    <!-- over the whole page, not inside the panel: the panel is a surface of its own that would keep it within its edges -->
-    <Teleport to="body">
-      <div v-if="note" class="backdrop" @click.self="note = null">
-        <section class="glass notebox" role="dialog" aria-modal="true" aria-label="Opmerking"><p>{{ note }}</p><button class="btn secondary" @click="note = null">Sluiten</button></section>
-      </div>
-    </Teleport>
+    <dialog v-if="note" v-modal class="backdrop" aria-label="Opmerking" @click.self="note = null" @cancel.prevent="note = null">
+      <section class="glass notebox"><p>{{ note }}</p><button class="btn secondary" @click="note = null">Sluiten</button></section>
+    </dialog>
     <StatisticsDialog v-if="statistics && data?.statistics" :statistics="data.statistics" :subsidence="data.subsidence" @close="statistics = false" />
   </aside>
 </template>
