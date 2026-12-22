@@ -1,5 +1,5 @@
 // First-time hints (ui/hints.ts, components/Hint.vue): one short line beside a new feature, once per browser and one at
-// a time. "Vraag de kaart" for a user, "Wat als" in the 3D view for everyone; not for a guest's chat, not in 2D, not
+// a time. "Vraag de kaart" for a user, "Wat als" in the 3D view of a mapset that is not public; not for a guest, not in 2D, not
 // while the map loads, never over a dialog or the building panel; gone for good on "Begrepen", Esc or using the feature.
 // The stub's 3D view has no 3D models (their host is refused): the map draws blocks, but "Wat als" is there, as in 3D:
 // in the layer panel, under "Tijdlijn", with its hint right of the panel.
@@ -63,15 +63,40 @@ async function audit(p, name) {
   await p.context().close()
 }
 
-// a guest in 3D, light and dark: the "Wat als" hint, not over the disclaimer, right of the layer panel, pointing at its modes
-for (const mode of ['light', 'dark']) {
-  const p = await fresh(mode)
+// a guest in 3D on a public map: no "Wat als" there, so no hint
+{
+  const p = await fresh()
   await p.goto(`${MAP}/map/voorbeeld-publiek?view=3d&debug`)
+  await accept(p, 15000)
+  await started(p)
+  await p.waitForTimeout(QUIET)
+  ok((await p.locator('[data-for]').count()) === 0 && (await p.locator('[data-hint="sim"]').count()) === 0, 'a guest in 3D: no hint')
+  await p.context().close()
+}
+
+// a user on a public map: no hint over the disclaimer; after it the chat's, and no "Wat als" hint after that
+{
+  const p = await fresh()
+  await login(p, '/map/voorbeeld-publiek?view=3d&debug')
   await p.getByRole('button', { name: 'Akkoord' }).first().waitFor({ timeout: 15000 }).catch(() => {})
   await p.waitForTimeout(QUIET)
-  ok((await p.locator('[data-for]').count()) === 0, `${mode}: no hint while the disclaimer is open`)
+  ok((await p.locator('[data-for]').count()) === 0, 'no hint while the disclaimer is open')
   await accept(p)
-  ok(await shows(p, 'sim'), `${mode}: a guest in 3D gets the "Wat als" hint`)
+  ok(await shows(p, 'ask'), 'a user on a public map in 3D: the chat hint')
+  await hint(p, 'ask').getByRole('button', { name: 'Begrepen' }).click()
+  await p.waitForTimeout(QUIET)
+  ok((await p.locator('[data-for]').count()) === 0 && (await stored(p, 'sim')) === null, '…and no "Wat als" hint after it; it is kept for another mapset')
+  await p.context().close()
+}
+
+// a user in 3D, light and dark (the chat hint seen before, a window high enough for the whole panel): the "Wat als" hint,
+// right of the layer panel, pointing at its modes
+for (const mode of ['light', 'dark']) {
+  const p = await fresh(mode, { viewport: { width: 1280, height: 1300 } })
+  await p.addInitScript(() => localStorage.setItem('fm-hint-ask', '2026-12-01'))
+  await login(p, '/map/eigen-kaart?view=3d&debug')
+  await accept(p, 3000)
+  ok(await shows(p, 'sim'), `${mode}: a user in 3D gets the "Wat als" hint`)
   ok((await hint(p, 'ask').count()) === 0, `${mode}: …and no chat hint`)
   ok((await p.locator('aside.panel section.sim [role="radiogroup"][data-hint="sim"]').count()) === 1 && (await p.getByRole('radio', { name: 'Nu', exact: true, checked: true }).count()) === 1,
     `${mode}: "Wat als" is in the layer panel, its modes a radio group with "Nu" chosen`)

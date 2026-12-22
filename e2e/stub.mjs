@@ -410,6 +410,7 @@ http.createServer(async (req, res) => {
       if (/risico droogstand/.test(l)) return answer([{ name: 'set_filter', args: { conditions: [{ field: 'risk_drystand', op: 'gte', value: 'D' }] } }])
       if (/ga naar/.test(l)) return answer([{ name: 'go_to', args: { query: '0344100000000210', select: true } }])
       if (/wis het filter/.test(l)) return answer([{ name: 'clear_filter', args: {} }])
+      if (/hoosbui/.test(l)) return answer([{ name: 'set_sim', args: { mode: 'flood', value: 30 } }], 'Ik zet de hoosbui aan.')
       if (/welke kant/.test(l)) return answer([{ name: 'ask_back', args: { question: 'Bedoel je de panden in beeld, of een andere plaats?' } }])
       return answer([], 'Dat kan ik niet op de kaart laten zien.')
     }

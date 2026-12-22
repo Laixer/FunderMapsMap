@@ -198,6 +198,12 @@ async function run(ctl: MapController, ui: UiState, actions: AskAction[], answer
       case 'set_sim': {
         const mode = (['off', 'under', 'sink', 'flood'] as const).find((m) => m === args.mode);
         if (!mode) break;
+        if (mode !== 'off' && !ui.simHere) {
+          done.push('“Wat als” is er niet in een openbare kaartbundel.');
+          // the reply announced only this: it would say the opposite of the line under it
+          if (actions.every((a) => a.name === 'set_sim')) answer.text = '';
+          break;
+        }
         if (mode !== 'off' && ui.flat) { done.push('“Wat als” werkt in de 3D-weergave: zet 3D-panden aan.'); break; }
         if (mode !== 'off' && !(await ctl.ready3d())) { done.push('“Wat als” kon niet starten: de 3D-weergave is er nog niet.'); break; }
         ctl.setSim(mode);

@@ -41,6 +41,8 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
   after it, a computer and a phone;
 - `bundles.mjs`: "Kaartbundel" as one choice with every mapset, and under it the subjects of the open mapset's own
   layers as tabs that stay inside it (none for a mapset of one subject, none of it for a guest), a computer and a phone;
+- `sim.mjs`: "Wat als" is not in a public mapset: not in the panel, not from a link, not from the chat, no hint, and
+  a simulation that is on ends when a public mapset opens; in the user's own mapset it is there;
 - `axe.mjs`: axe-core (WCAG 2.x A and AA) over the main states, light and dark; a broken rule fails the check unless
   it is on the short `KNOWN` list at the top of the file (each with the reason it is still open);
 - `token.mjs`: the tile token after a sleep, with a fake clock: a fresh one on waking, one renewal for refused tiles,
@@ -205,6 +207,9 @@ Never point these checks at the live tile server: it limits every caller.
   per point with instancing (`BuildingLayer.setTrees`), lit like the buildings and casting shadows. The BGT says where a
   tree stands, not how tall it is: the height drawn (6 to 15 m) is made up from the position, the same on every visit.
   A "Bomen" switch turns them off. Nothing is done with them yet beyond showing them.
+- **"Wat als"** (the simulation: `src/map/sim.ts`, `src/engine/sim.ts`, `src/components/SimCard.vue`) is in the 3D view of
+  every mapset but a public one, for a logged-in user too (`simHere` in `src/map/controller.ts`): there is no panel for
+  it there, a link's `sim=` is dropped, the chat does not switch it on, and opening a public mapset ends one that is on.
 - **Look:** dark unless the visitor chose light. Shadows, the surroundings and the 2026 colours are simply on. The page
   itself never scrolls (it is clipped): panels and the login pages scroll inside themselves.
 - **Phone:** below 640 px the layer panel folds (and folds again when a building opens), the building's panel is a
