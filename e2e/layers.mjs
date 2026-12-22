@@ -123,6 +123,24 @@ await post('/__mapsets', { wide: true })
 }
 await post('/__mapsets', { wide: false })
 
+// ---- "Uitvoerder": a class the map draws and the mapset's own legend lacks has its row, its buildings and its colour ----
+await post('/__mapsets', { contractor: true })
+{
+  const p = await page(b)
+  await login(p, '/map/uitvoerders?view=flat&debug')
+  await accept(p, 3000)
+  await started(p)
+  await ready(p)
+  const rows = await p.evaluate(() => window.__ctl.ui.legend.sections.flatMap((s) => s.rows).map((r) => ({ name: r.name, color: r.color, count: r.count })))
+  const of = (name) => rows.filter((r) => r.name === name)
+  const [gemeente, bureau, rest] = ['Gemeente Rotterdam', 'Ingenieursbureau Rotterdam', 'Overig'].map(of)
+  ok(bureau.length === 1 && gemeente.length === 1 && rest.length === 1 && [bureau, gemeente, rest].every(([r]) => r.count && String(r.count) !== '0'), 'a contractor the mapset\'s legend lacks has one row with its buildings, and "Overig" is there once', rows)
+  ok(new Set(rows.map((r) => r.color)).size === rows.length, '…every class in a colour of its own', rows)
+  ok(p.errors.length === 0, 'no script errors', p.errors)
+  await p.context().close()
+}
+await post('/__mapsets', { contractor: false })
+
 // ---- a phone: the chosen layer's classes under its name, in the panel's own view ----
 {
   const p = await page(b, PHONE)

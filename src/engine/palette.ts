@@ -35,7 +35,14 @@ const P2026: Record<string, Record<string, string> | string[]> = {
   'enforcement-term': ['#0F7B5F', '#1F9573', '#36AE86', '#62C49B', '#97D8B5', '#CBEBD3', '#FBE3C2', '#F6C08E', '#EF9A62',
     '#E2713F', '#C64B31', '#9C2B26'],
   monitoring: ['#D6409F'],
-  contractor: CATEGORICAL,
+  // By name, so a new row leaves the others their colour. The last one but "Overig" was picked against all the others
+  // and the greys of both looks: an OKLab distance (x 100) of at least 9 with protanopia and deuteranopia, 15 without.
+  contractor: {
+    KCAF: '#3E63DD', 'FunderMaps B.V.': '#12A594', 'Gemeente Haarlem': '#F76B15', 'Gemeente Rotterdam': '#D6409F',
+    Perfectkeur: '#8E4EC6', Funderingsloket: '#30A46C', Elkien: '#E5484D', 'Gemeente Dordrecht': '#0090FF',
+    Wareco: '#FFC53D', 'Gemeente Schiedam': '#AB4ABA', VastgoedNED: '#99D52A', 'Gemeente Zaanstad': '#E54666',
+    'Ingenieursbureau Rotterdam': '#9C480C', Overig: '#00A2C7',
+  },
   // facade scan: rows run from good to bad, like the risk classes
   'facade-risk': RISK,
   'facade-risk-established': [RISK[0], RISK[2], RISK[4]],

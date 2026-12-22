@@ -161,9 +161,15 @@ const dynamic = new Map<string, { rule: Rule; legend: Legend; strip: number[] }>
 const ruleOf = (id: string): any => dynamic.get(id)?.rule ?? (RULES as Record<string, any>)[id];
 const legendOf = (id: string): Legend => dynamic.get(id)?.legend ?? runtimeLegends.get(id) ?? (LEGENDS as Record<string, Legend>)[id];
 
+/**
+ * Layers whose rows are this map's own, under the name the mapset gives the layer: the rule has a row the database
+ * legend does not, and its buildings would be counted in no class.
+ */
+const OWN_ROWS = new Set(['contractor']);
+
 /** use these legends (a mapset's layer set) over the frozen ones; [] goes back to the frozen ones */
 export function setLegends(layers: { id: string; name: string; fields: { name: string; color: string }[] }[]) {
-  runtimeLegends = new Map(layers.filter((l) => l.fields?.length).map((l) => [l.id, { name: l.name, fields: l.fields }]));
+  runtimeLegends = new Map(layers.filter((l) => l.fields?.length).map((l) => [l.id, { name: l.name, fields: OWN_ROWS.has(l.id) ? (LEGENDS as Record<string, Legend>)[l.id].fields : l.fields }]));
   // the candidate layer keeps its own rows, under the name the mapset gives the layer
   dynamic.get(CANDIDATE)!.legend.name = layers.find((l) => l.id === CANDIDATE)?.name || CANDIDATE_NAME;
   compiled.clear();

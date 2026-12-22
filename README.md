@@ -72,7 +72,8 @@ Never point these checks at the live tile server: it limits every caller.
   drawn on the ground with the earlier map app's own layer specs (`src/config/area-layers.json`).
 - **Colours** are the earlier map app's own layer rules and the database legends (`src/engine/rules.json`,
   `legends.json`, frozen by `tools/freeze-rules.py`), evaluated with MapLibre's style-spec engine, optionally in the
-  2026 palette. An open mapset brings its own legends at runtime.
+  2026 palette. An open mapset brings its own legends at runtime; the layer "Uitvoerder" keeps
+  the rows of `legends.json` (`OWN_ROWS` in `src/engine/themes.ts`).
 - **Several layers at once:** a layer's name shows that layer by itself; the box beside it shows it together with
   the others that are on (`stackThemes` in `src/engine/themes.ts`). Where a building is in more than one of them, the
   layer highest in the list colours it, and each layer keeps its own legend. A layer that is a part of one that is on
