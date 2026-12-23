@@ -1,8 +1,7 @@
 // Quay walls and bridges of the BGT (Basisregistratie Grootschalige Topografie, PDOK, open data, CC0), from our tile
 // server (source `public_space`, open like the trees): layer `quay_wall` (mostly thin areas along the canal edge, some
-// lines) and layer `bridge` (its parts: deck, piers, abutments). Asked per map cell around the view, one tile per cell,
-// and kept while it is near, as the trees are. The 3D engine raises them (engine/public-space.ts); this module only
-// reads the tiles into plain arrays, so the map's own bundle needs no three.js.
+// lines) and layer `bridge` (its parts: deck, piers, abutments), per map cell (cells.ts). The 3D engine raises them
+// (engine/public-space.ts); this module only reads the tiles into plain arrays, so the map's own bundle needs no three.js.
 //
 // A third layer, `water`, holds the BGT's water near the quay walls. It is not drawn: it says which side of each wall
 // is water (markWater). Older tiles have no such layer; then the base map's water decides, as before.
@@ -11,23 +10,11 @@
 // is where it was cut, not where a wall is: it is marked a seam and gets no wall, or every cut would show as one.
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
-import { TILESERVER } from '@/config';
+import { cellX, cellY, latOf, lonOf } from './cells';
 
-/**
- * Web-mercator zoom of the cells (about 380 m across here), as for the trees. One step coarser would halve the requests,
- * but a tile's grid (4096 across) would then be some 18 cm, against quay areas that are often only 30 to 50 cm wide.
- */
-const Z = 16;
-/** at most this many cells are asked for per view, the nearest first, and this many are kept */
-const MAX_WANTED = 20;
-const MAX_KEPT = 60;
 /** a quay wall given as a line is drawn this wide, metres */
 const LINE_WIDTH = 0.4;
 
-const tileX = (lon: number) => ((lon + 180) / 360) * 2 ** Z;
-const tileY = (lat: number) => ((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** Z;
-const lonOf = (x: number) => (x / 2 ** Z) * 360 - 180;
-const latOf = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** Z))) * 180) / Math.PI;
 /** metres per degree of latitude; of longitude it is this times cos(latitude) */
 const M_PER_DEG = 111320;
 
@@ -62,8 +49,6 @@ export interface PublicSpaceCell {
   /** the BGT's water in the cell, or null when the tile has no water layer (none near a quay wall, or an older tile) */
   water: WaterArea[] | null;
 }
-
-interface Cell { key: string; x: number; y: number; state: 'loading' | 'ready' | 'error'; abort: AbortController; quays: number; bridges: number }
 
 function partOf(v: unknown): BridgePart {
   const s = typeof v === 'string' ? v.toLowerCase() : '';
@@ -265,7 +250,7 @@ export function waterTest(features: { geometry: { type: string; coordinates?: un
  */
 export function bgtWaterTest(cells: Map<string, PublicSpaceCell>, served: boolean): WaterTest {
   return (lon, lat) => {
-    const cell = cells.get(`${Math.floor(tileX(lon))}/${Math.floor(tileY(lat))}`);
+    const cell = cells.get(`${Math.floor(cellX(lon))}/${Math.floor(cellY(lat))}`);
     if (!cell) return null;
     if (cell.water) return inWaterAreas(cell.water, lon, lat);
     return served ? false : null;
@@ -354,78 +339,4 @@ export function markWater(cell: PublicSpaceCell, bgt: WaterTest | null, base: Wa
     }));
   }
   return unsure;
-}
-
-export class PublicSpaceData {
-  private cells = new Map<string, Cell>();
-  loading = 0;
-  /** quay walls and bridge parts in the cells that are loaded now */
-  quays = 0;
-  bridges = 0;
-  /** some tile had a water layer: the tile server gives the BGT's water (a cell without it has none near a quay) */
-  water = false;
-
-  /** onCell(key, cell) when a cell arrives; onCell(key, null) when it is dropped */
-  constructor(private onCell: (key: string, cell: PublicSpaceCell | null) => void) {}
-
-  /** ask for the cells that touch [west, south, east, north], the nearest to the centre first */
-  update(view: [number, number, number, number], centre: [number, number]) {
-    const x0 = Math.floor(tileX(view[0])), x1 = Math.floor(tileX(view[2]));
-    const y0 = Math.floor(tileY(view[3])), y1 = Math.floor(tileY(view[1]));
-    const cx = tileX(centre[0]), cy = tileY(centre[1]);
-    const wanted: { x: number; y: number; d: number }[] = [];
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) wanted.push({ x, y, d: Math.hypot(x + 0.5 - cx, y + 0.5 - cy) });
-    wanted.sort((a, b) => a.d - b.d);
-    const keep = new Set<string>();
-    for (const t of wanted.slice(0, MAX_WANTED)) {
-      const key = `${t.x}/${t.y}`;
-      keep.add(key);
-      if (!this.cells.has(key)) void this.load(key, t.x, t.y);
-    }
-    if (this.cells.size > MAX_KEPT) {
-      const spare = [...this.cells.values()].filter((c) => !keep.has(c.key)).sort((a, b) => Math.hypot(b.x - cx, b.y - cy) - Math.hypot(a.x - cx, a.y - cy));
-      for (const c of spare.slice(0, this.cells.size - MAX_KEPT)) this.drop(c);
-    }
-  }
-
-  /** forget everything (switched off) */
-  clear() {
-    for (const c of [...this.cells.values()]) this.drop(c);
-  }
-
-  private drop(c: Cell) {
-    c.abort.abort();
-    this.quays -= c.quays;
-    this.bridges -= c.bridges;
-    this.cells.delete(c.key);
-    this.onCell(c.key, null);
-  }
-
-  private async load(key: string, x: number, y: number) {
-    const cell: Cell = { key, x, y, state: 'loading', abort: new AbortController(), quays: 0, bridges: 0 };
-    this.cells.set(key, cell);
-    this.loading++;
-    try {
-      // the plain address: open data, the tile server asks no token for it
-      const res = await fetch(`${TILESERVER}/public_space/${Z}/${x}/${y}`, { signal: cell.abort.signal });
-      if (!res.ok) throw new Error(`public_space ${res.status}`);
-      const shapes = publicSpaceOfTile(new Uint8Array(await res.arrayBuffer()), x, y);
-      if (this.cells.get(key) !== cell) return;
-      cell.state = 'ready';
-      if (shapes.water) this.water = true;
-      cell.quays = shapes.quays.length;
-      cell.bridges = shapes.bridges.length;
-      this.quays += cell.quays;
-      this.bridges += cell.bridges;
-      this.onCell(key, shapes);
-    } catch (err) {
-      if (this.cells.get(key) !== cell) return;
-      if (!String(err).includes('abort')) console.error(err);
-      cell.state = 'error';
-      // asked for again on a later view change
-      setTimeout(() => { if (this.cells.get(key) === cell) this.cells.delete(key); }, 8000);
-    } finally {
-      this.loading--;
-    }
-  }
 }

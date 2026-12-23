@@ -201,9 +201,8 @@ export class SimScene {
   private rain: THREE.LineSegments;
   private rainMaterial: THREE.ShaderMaterial;
   private time = { value: 0 };
-  private mode: Mode = 'light';
 
-  constructor(private shared: Record<string, THREE.IUniform>) {
+  constructor(shared: Record<string, THREE.IUniform>) {
     const soilColor = { value: new THREE.Vector3() };
     this.pileMaterial = new THREE.ShaderMaterial({
       vertexShader: PILE_VERTEX, fragmentShader: PILE_FRAGMENT,
@@ -258,7 +257,6 @@ export class SimScene {
   }
 
   setMode(mode: Mode) {
-    this.mode = mode;
     const l = LOOK[mode];
     this.pileMaterial.uniforms.uSoil.value.copy(colorVec(l.soil));
     this.soilMaterial.uniforms.uAlpha.value = l.soilAlpha;
