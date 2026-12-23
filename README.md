@@ -151,9 +151,9 @@ Never point these checks at the live tile server: it limits every caller.
 - **Building panel** (`src/panel/`): for a logged-in user, everything the earlier map app shows for a building, from
   the API's customer part: key facts, Pand, Locatie, Fundering, Funderingsrisico, Onderzoek and Herstel (with their
   samples and documents), Incidenten, the statistics of the neighbourhood (six charts, drawn as SVG by our own
-  `StatChart.vue`) and the PDF report. The view is in the address (`…/building/<pand>/<panel>`). Labels and enum texts are frozen from the
-  earlier map app (`tools/freeze-labels.py` → `src/panel/labels.json`); enum values are matched by name. The research
-  types carry their current names, here and in the frozen legend (`RENAMED`, `RENAMED_ROWS` in the freeze tools). A guest
+  `StatChart.vue`) and the PDF report. The view is in the address (`…/building/<pand>/<panel>`). Labels and enum texts came from the
+  earlier map app and live in `src/panel/labels.json` (edit them there); enum values are matched by name. The research
+  types carry their current names, here and in the frozen legend (`RENAMED_ROWS` in `tools/freeze-rules.py`). A guest
   gets no panel and no card (see "Who sees what"). The analysis and statistics calls are the billed
   ones, as today. Under each risk the Funderingsrisico view says "Waarom deze risico-indicatie?": what the letter rests
   on, as the model recorded it and the analysis sends it (`explanation`), worded in `src/panel/explanation.ts`.
