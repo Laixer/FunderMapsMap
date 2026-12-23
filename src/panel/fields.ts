@@ -1,5 +1,5 @@
 // How a field of the building panel is shown: its Dutch label, its value translated (enum values by their wire name,
-// never by position), and its unit. Labels and enum texts are the current map app's (labels.json, tools/freeze-labels.py).
+// never by position), and its unit. Labels and enum texts are in labels.json.
 import frozen from './labels.json';
 
 const ENUMS = frozen.enums as Record<string, Record<string, string>>;
