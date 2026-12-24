@@ -1,6 +1,6 @@
 # The browser checks split over parallel CI jobs, one line per job (balanced by run time on GitHub's runners, ~2.5 min
 # each). Every check in run.sh's default list must be on exactly one line: the build job in ci.yml fails otherwise.
-hints token guest login report sim
+hints token guest login report sim models
 axe sso bundles keys summary why hand
-ask actions history legend panel
+settings ask actions history legend panel
 select links area layers stats

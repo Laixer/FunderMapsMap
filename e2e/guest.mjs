@@ -50,7 +50,7 @@ const drawn = await p.evaluate(() => {
 })
 ok(drawn > 0, 'the made-up buildings are drawn in the layer\'s colours (2D)', drawn)
 
-ok((await p.locator('.settings .hint').innerText()).startsWith('Log in om de gegevens per pand te zien · rechtermuisknop'), 'the panel\'s hint tells a guest what logging in gives', await p.locator('.settings .hint').innerText())
+ok((await p.locator('.settings .hint.first').innerText()).startsWith('Log in om de gegevens per pand te zien · rechtermuisknop'), 'the panel\'s hint tells a guest what logging in gives', await p.locator('.settings .hint.first').innerText())
 const c = await centre(p, PAND)
 await p.mouse.click(c.x, c.y)
 const card = p.locator('.login-card')

@@ -2,13 +2,8 @@
 // and turns it into plain typed arrays in a local frame that MapLibre can draw: x = east and y = south in metres from
 // the frame origin (Web Mercator orientation), z = metres above the building's own ground level.
 // Runs in a Web Worker (tile-worker.ts): everything it returns is transferable.
-import * as THREE from 'three';
-import { GLTFLoader, type GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { Glb, type Primitive, type Values } from './glb';
 import { mercatorX, mercatorY, type Frame } from './frame';
-
-const loader = new GLTFLoader();
-loader.setMeshoptDecoder(MeshoptDecoder);
 
 export interface TileFeature {
   /** 16-digit BAG pand number */
@@ -36,9 +31,6 @@ export interface TilePart {
   /** triangles per feature: featureTris[featureTriStart[f] .. featureTriStart[f + 1]) are triangle numbers */
   featureTriStart: Uint32Array;
   featureTris: Uint32Array;
-  /** crease and outline edges as line segments, with their feature */
-  edgePosition: Float32Array;
-  edgeFeature: Float32Array;
   /** minX, minY, minZ, maxX, maxY, maxZ of the whole part */
   bounds: number[];
 }
@@ -62,7 +54,7 @@ export interface LoadedTile {
 const MAX_HEIGHT = 3000;
 
 export function transferables(tile: LoadedTile): ArrayBuffer[] {
-  return tile.parts.flatMap((p) => [p.position, p.normal, p.feature, p.index, p.featureBoxes, p.featureTriStart, p.featureTris, p.edgePosition, p.edgeFeature]
+  return tile.parts.flatMap((p) => [p.position, p.normal, p.feature, p.index, p.featureBoxes, p.featureTriStart, p.featureTris]
     .map((a) => a.buffer as ArrayBuffer));
 }
 
@@ -71,8 +63,6 @@ const E2 = 6.69437999014e-3;
 const B = A * Math.sqrt(1 - E2);
 const EP2 = (A * A - B * B) / (B * B);
 const DEG = 180 / Math.PI;
-/** faces meeting at a sharper angle than this get a line (cos 20°) */
-const CREASE = Math.cos((20 * Math.PI) / 180);
 
 /** ECEF -> [lon, lat, ellipsoidal height] (Bowring, mm-level for buildings) */
 function geodetic(x: number, y: number, z: number, out: number[]): void {
@@ -93,26 +83,20 @@ const SCALARS: Record<string, new (b: ArrayBuffer) => ScalarArray> = {
   INT32: Int32Array, UINT32: Uint32Array, FLOAT32: Float32Array, FLOAT64: Float64Array,
 };
 
-async function bufferView(parser: GLTFParser, index: number): Promise<ArrayBuffer> {
-  const view = (await parser.getDependency('bufferView', index)) as ArrayBuffer;
-  // Typed arrays need an aligned, exactly sized buffer
-  return view.slice(0);
-}
-
-async function readProperty(parser: GLTFParser, schema: any, table: any, name: string, count: number): Promise<(string | number | null)[]> {
+function readProperty(glb: Glb, schema: any, table: any, name: string, count: number): (string | number | null)[] {
   const def = schema.properties[name];
   const col = table.properties[name];
   const out: (string | number | null)[] = new Array(count).fill(null);
   if (!def || !col) return out;
   if (def.type === 'STRING') {
-    const bytes = new Uint8Array(await bufferView(parser, col.values));
-    const offsets = new SCALARS[col.stringOffsetType ?? 'UINT32'](await bufferView(parser, col.stringOffsets));
+    const bytes = glb.bytes(col.values);
+    const offsets = new SCALARS[col.stringOffsetType ?? 'UINT32'](glb.bytes(col.stringOffsets).buffer);
     const decoder = new TextDecoder();
     for (let i = 0; i < count; i++) out[i] = decoder.decode(bytes.subarray(Number(offsets[i]), Number(offsets[i + 1]))) || null;
     return out;
   }
   if (def.type === 'SCALAR') {
-    const values = new SCALARS[def.componentType](await bufferView(parser, col.values));
+    const values = new SCALARS[def.componentType](glb.bytes(col.values).buffer);
     for (let i = 0; i < count; i++) out[i] = values[i] === def.noData || (def.componentType === 'FLOAT32' && values[i] > 3e38) ? null : values[i];
   }
   return out;
@@ -139,20 +123,18 @@ export async function loadTile(url: string, frame: Frame, signal?: AbortSignal, 
   const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   const buffer = await res.arrayBuffer();
-  const gltf = await loader.parseAsync(buffer, '');
-  const parser = gltf.parser;
-  const metadata = parser.json.extensions?.EXT_structural_metadata;
+  const glb = await Glb.parse(buffer);
+  const metadata = glb.json.extensions?.EXT_structural_metadata;
   const table = metadata?.propertyTables?.[0];
   if (!table) throw new Error(`no property table in ${url}`);
   const schema = metadata.schema.classes[table.class];
   const count: number = table.count;
-  const column = async (names: string[]) => {
+  const column = (names: string[]) => {
     const name = names.find((n) => schema.properties[n] && table.properties[n]);
-    return name ? readProperty(parser, schema, table, name, count) : new Array(count).fill(null);
+    return name ? readProperty(glb, schema, table, name, count) : new Array(count).fill(null);
   };
-  const [ids, roof, storeys, ridge, ground, year, area, volume, status] = await Promise.all(
-    [NAMES.id, NAMES.roof, NAMES.storeys, NAMES.ridge, NAMES.ground, NAMES.year, NAMES.area, NAMES.volume, NAMES.status].map(column),
-  );
+  const [ids, roof, storeys, ridge, ground, year, area, volume, status] =
+    [NAMES.id, NAMES.roof, NAMES.storeys, NAMES.ridge, NAMES.ground, NAMES.year, NAMES.area, NAMES.volume, NAMES.status].map(column);
   const features: TileFeature[] = [];
   for (let i = 0; i < count; i++) {
     features.push({
@@ -168,41 +150,34 @@ export async function loadTile(url: string, frame: Frame, signal?: AbortSignal, 
     });
   }
 
-  gltf.scene.updateMatrixWorld(true);
-  const meshes: THREE.Mesh[] = [];
-  gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
-
-  const parts = meshes.map((mesh) => buildPart(mesh, frame, count, transform));
-  for (const mesh of meshes) mesh.geometry.dispose();
+  const parts = glb.primitives().map((p) => buildPart(p, frame, count, transform));
   const broken = parts.some((p) => !(p.bounds[5] - p.bounds[2] < MAX_HEIGHT));
   return { features, buildings: new Set(features.map((f) => f.id)).size, parts: broken ? [] : parts, bytes: buffer.byteLength, broken };
 }
 
 /** an exact key per source vertex position: the quantized int16 triple when there is one, else the float text */
-function positionKeys(pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): (number | string)[] {
-  const array = (pos as THREE.InterleavedBufferAttribute).data?.array ?? (pos as THREE.BufferAttribute).array;
-  const keys = new Array<number | string>(pos.count);
-  if (pos.normalized && array instanceof Int16Array) {
-    for (let i = 0; i < pos.count; i++) {
-      const x = Math.round(pos.getX(i) * 32767) + 32768;
-      const y = Math.round(pos.getY(i) * 32767) + 32768;
-      const z = Math.round(pos.getZ(i) * 32767) + 32768;
-      keys[i] = (x * 65536 + y) * 65536 + z;
-    }
-  } else {
-    for (let i = 0; i < pos.count; i++) keys[i] = `${pos.getX(i)},${pos.getY(i)},${pos.getZ(i)}`;
+function positionKeys({ array, stride, count }: Values): (number | string)[] {
+  const keys = new Array<number | string>(count);
+  const int16 = array instanceof Int16Array;
+  for (let i = 0; i < count; i++) {
+    const x = array[i * stride], y = array[i * stride + 1], z = array[i * stride + 2];
+    keys[i] = int16 ? ((x + 32768) * 65536 + y + 32768) * 65536 + z + 32768 : `${x},${y},${z}`;
   }
   return keys;
 }
 
-function buildPart(mesh: THREE.Mesh, frame: Frame, featureCount: number, t: number[] | null): TilePart {
-  const src = mesh.geometry;
-  const pos = src.attributes.position;
-  const nrm = src.attributes.normal;
-  const fid = src.attributes._feature_id_0;
+function buildPart(src: Primitive, frame: Frame, featureCount: number, t: number[] | null): TilePart {
+  const pos = src.attributes.POSITION;
+  const nrm = src.attributes.NORMAL;
+  const fid = src.attributes._FEATURE_ID_0;
   const n = pos.count;
-  const m = mesh.matrixWorld.elements;
-  const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld).elements;
+  const m = src.matrix;
+  // the matrix for normals: the inverse transpose of the upper 3×3 (its cofactors), whose length does not matter
+  const nm = [
+    m[5] * m[10] - m[6] * m[9], m[6] * m[8] - m[4] * m[10], m[4] * m[9] - m[5] * m[8],
+    m[9] * m[2] - m[10] * m[1], m[10] * m[0] - m[8] * m[2], m[8] * m[1] - m[9] * m[0],
+    m[1] * m[6] - m[2] * m[5], m[2] * m[4] - m[0] * m[6], m[0] * m[5] - m[1] * m[4],
+  ];
   const r = frame.enu;
 
   const position = new Float32Array(n * 3);
@@ -213,7 +188,8 @@ function buildPart(mesh: THREE.Mesh, frame: Frame, featureCount: number, t: numb
   const g = [0, 0, 0];
 
   for (let i = 0; i < n; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const p = i * pos.stride;
+    const x = pos.array[p] * pos.unit, y = pos.array[p + 1] * pos.unit, z = pos.array[p + 2] * pos.unit;
     // node matrix -> glTF world (y-up); 3D Tiles: glTF y-up -> ECEF z-up is (x, -z, y)
     const gx = m[0] * x + m[4] * y + m[8] * z + m[12];
     const gy = m[1] * x + m[5] * y + m[9] * z + m[13];
@@ -225,14 +201,15 @@ function buildPart(mesh: THREE.Mesh, frame: Frame, featureCount: number, t: numb
     position[i * 3] = (mercatorX(g[0]) - frame.mx) / frame.scale;
     position[i * 3 + 1] = (mercatorY(g[1]) - frame.my) / frame.scale;
     position[i * 3 + 2] = g[2];
-    const f = fid ? Math.round(fid.getX(i)) : 0;
+    const f = fid ? Math.round(fid.array[i * fid.stride]) : 0;
     feature[i] = f;
     vertexFeature[i] = f;
     if (g[2] < ground[f]) ground[f] = g[2];
 
     let nx = 0, ny = 0, nz = 1;
     if (nrm) {
-      const a = nrm.getX(i), b = nrm.getY(i), c = nrm.getZ(i);
+      const q = i * nrm.stride;
+      const a = nrm.array[q], b = nrm.array[q + 1], c = nrm.array[q + 2];
       const wx = nm[0] * a + nm[3] * b + nm[6] * c;
       const wy = nm[1] * a + nm[4] * b + nm[7] * c;
       const wz = nm[2] * a + nm[5] * b + nm[8] * c;
@@ -275,10 +252,8 @@ function buildPart(mesh: THREE.Mesh, frame: Frame, featureCount: number, t: numb
   const fill = featureTriStart.slice(0, featureCount);
   for (let t = 0; t < triangles; t++) featureTris[fill[vertexFeature[index[t * 3]]]++] = t;
 
-  const keys = positionKeys(pos);
-  if (!(globalThis as { __keepWinding?: boolean }).__keepWinding) orientOutward(position, normal, index, keys, featureTriStart, featureTris);
-  const { edgePosition, edgeFeature } = buildEdges(position, index, keys, featureTriStart, featureTris);
-  return { position, normal, feature, index, featureBoxes, featureTriStart, featureTris, edgePosition, edgeFeature, bounds };
+  if (!(globalThis as { __keepWinding?: boolean }).__keepWinding) orientOutward(position, normal, index, positionKeys(pos), featureTriStart, featureTris);
+  return { position, normal, feature, index, featureBoxes, featureTriStart, featureTris, bounds };
 }
 
 /**
@@ -381,64 +356,4 @@ function orientOutward(position: Float32Array, normal: Int8Array, index: Uint32A
       }
     }
   }
-}
-
-/**
- * Architectural lines: per building, every edge where two faces meet at more than 20°, plus open edges.
- * Vertices are split per face in the glb (flat normals), so edges are matched on the exact source position.
- */
-function buildEdges(position: Float32Array, index: Uint32Array, keys: (number | string)[],
-  featureTriStart: Uint32Array, featureTris: Uint32Array): { edgePosition: Float32Array; edgeFeature: Float32Array } {
-  const ids = new Uint32Array(keys.length);
-  const seen = new Map<number | string, number>();
-  for (let i = 0; i < keys.length; i++) {
-    let id = seen.get(keys[i]);
-    if (id === undefined) { id = seen.size; seen.set(keys[i], id); }
-    ids[i] = id;
-  }
-  const out: number[] = [];
-  const outFeature: number[] = [];
-  const edges = new Map<number, number>();
-  const nrm: number[] = [];
-  const cnt: number[] = [];
-  const sharp: boolean[] = [];
-  const ends: number[] = [];
-  const features = featureTriStart.length - 1;
-  for (let f = 0; f < features; f++) {
-    edges.clear();
-    nrm.length = cnt.length = sharp.length = ends.length = 0;
-    for (let k = featureTriStart[f]; k < featureTriStart[f + 1]; k++) {
-      const t = featureTris[k] * 3;
-      const a = index[t], b = index[t + 1], c = index[t + 2];
-      const ux = position[b * 3] - position[a * 3], uy = position[b * 3 + 1] - position[a * 3 + 1], uz = position[b * 3 + 2] - position[a * 3 + 2];
-      const vx = position[c * 3] - position[a * 3], vy = position[c * 3 + 1] - position[a * 3 + 1], vz = position[c * 3 + 2] - position[a * 3 + 2];
-      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      const len = Math.hypot(nx, ny, nz);
-      if (len < 1e-9) continue;
-      nx /= len; ny /= len; nz /= len;
-      for (const [p, q] of [[a, b], [b, c], [c, a]]) {
-        const ip = ids[p], iq = ids[q];
-        if (ip === iq) continue;
-        const key = ip < iq ? ip * 1048576 + iq : iq * 1048576 + ip;
-        const slot = edges.get(key);
-        if (slot === undefined) {
-          edges.set(key, cnt.length);
-          nrm.push(nx, ny, nz);
-          cnt.push(1);
-          sharp.push(false);
-          ends.push(p, q);
-        } else {
-          cnt[slot]++;
-          if (nrm[slot * 3] * nx + nrm[slot * 3 + 1] * ny + nrm[slot * 3 + 2] * nz < CREASE) sharp[slot] = true;
-        }
-      }
-    }
-    for (let s = 0; s < cnt.length; s++) {
-      if (cnt[s] !== 1 && !sharp[s]) continue;
-      const p = ends[s * 2], q = ends[s * 2 + 1];
-      out.push(position[p * 3], position[p * 3 + 1], position[p * 3 + 2], position[q * 3], position[q * 3 + 1], position[q * 3 + 2]);
-      outFeature.push(f, f);
-    }
-  }
-  return { edgePosition: new Float32Array(out), edgeFeature: new Float32Array(outFeature) };
 }

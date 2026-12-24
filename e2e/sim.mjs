@@ -4,6 +4,7 @@
 // The stand-in has no 3D models, so a mode is set by hand where one has to be on.
 // First "Hoosbui"'s arithmetic (src/map/flood.ts) against examples worked out by hand; its panel comes last.
 import { MAP, accept, browser, done, login, ok, page, post, started } from './lib.mjs'
+import { city3d } from './city3d.mjs'
 import { RAIN, REACH, WATER_CLASSES, fillLevel, netMm, rainIn, sewerMm, waterAt, waterClass, waterWords } from '../src/map/flood.ts'
 
 const near = (a, b) => Math.abs(a - b) < 1e-9
@@ -204,5 +205,37 @@ for (const [name, opts] of [['a computer', { viewport: { width: 1280, height: 11
   await p.context().close()
 }
 
+// ---- the sun's shadows (a made-up 3D tile, e2e/city3d.mjs): made again when the map moves or a building changes, not
+// for a turn or a tilt ----
+{
+  const p = await page(b)
+  await city3d(p)
+  await p.goto(`${MAP}/map/voorbeeld-publiek?view=3d&shadows=on&debug`)
+  await accept(p, 15000)
+  await started(p)
+  await p.waitForFunction(() => window.__layer?.views.size && !window.__ctl.ui.status.busy, null, { timeout: 40000 }).catch(() => {})
+  // the opening sweep first
+  await p.evaluate(() => window.__ctl.settled(15000))
+  await p.waitForTimeout(1500)
+  const made = (run) => p.evaluate(async (run) => {
+    const c = window.__ctl, l = window.__layer, draw = l.renderer.render
+    let n = 0
+    const frame = () => { c.map.triggerRepaint(); return new Promise((r) => c.map.once('render', r)) }
+    const go = async () => { for (let i = 1; i <= 4; i++) { new Function('c', 'i', run)(c, i); await frame() } }
+    // once uncounted: what comes into view then has loaded, and faded in, before the count
+    await go()
+    await c.settled(15000)
+    await new Promise((r) => setTimeout(r, 1500))
+    await frame(); await frame()
+    l.renderer.render = function (scene, camera) { if (camera !== l.camera) n++; return draw.call(this, scene, camera) }
+    await go()
+    l.renderer.render = draw
+    return n
+  }, run)
+  const n = { turn: await made('c.map.jumpTo({ bearing: i * 5, pitch: 60 - i })'), move: await made('c.map.panBy([i * 40, 0], { duration: 0 })'), colour: await made('c.repaintAll(true)') }
+  ok(n.turn === 0 && n.move === 4 && n.colour >= 1, 'the shadows are made again for a move and a new colour, not for a turn or a tilt', n)
+  ok(p.errors.length === 0, 'no script errors', p.errors)
+  await p.context().close()
+}
 await b.close()
 done('sim')

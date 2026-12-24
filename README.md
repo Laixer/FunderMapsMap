@@ -41,6 +41,8 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
   parts of a combined layer under theirs), no layer name twice, the count and the filter once at its head, the closing
   rows under the classes, classes without buildings folded into one line, "Tijdlijn", "Wat als" and "Gebiedscijfers"
   after it, a computer and a phone;
+- `settings.mjs`: "Weergave" as one row that folds: by mouse and keyboard, remembered, the note of a changed switch,
+  the opened part in view without a jump, the help on a first visit, a computer and a phone, a guest and a user;
 - `bundles.mjs`: "Kaartbundel" as one choice with every mapset, and under it the subjects of the open mapset's own
   layers as tabs that stay inside it (none for a mapset of one subject, none of it for a guest), a computer and a phone;
 - `sim.mjs`: "Wat als" is not in a public mapset: not in the panel, not from a link, not from the chat, no hint, and
@@ -77,8 +79,8 @@ Never point these checks at the live tile server: it limits every caller.
   the 3D features on the 16-digit BAG pand number. Incidents per buurt, wijk and gemeente and the building blocks are
   drawn on the ground with the earlier map app's own layer specs (`src/config/area-layers.json`).
 - **Colours** are the earlier map app's own layer rules and the database legends (`src/engine/rules.json`,
-  `legends.json`, frozen by `tools/freeze-rules.py`), evaluated with MapLibre's style-spec engine, optionally in the
-  2026 palette. An open mapset brings its own legends at runtime; the layer "Uitvoerder" keeps
+  `legends.json`, frozen by `tools/freeze-rules.py`), evaluated per building by our own
+  `src/engine/expression.ts`, in our own colours (`src/engine/palette.ts`). An open mapset brings its own legends at runtime; the layer "Uitvoerder" keeps
   the rows of `legends.json` (`OWN_ROWS` in `src/engine/themes.ts`).
 - **Several layers at once:** a layer's name shows that layer by itself; the box beside it shows it together with
   the others that are on (`stackThemes` in `src/engine/themes.ts`). Where a building is in more than one of them, the
@@ -153,9 +155,9 @@ Never point these checks at the live tile server: it limits every caller.
 - **Building panel** (`src/panel/`): for a logged-in user, everything the earlier map app shows for a building, from
   the API's customer part: key facts, Pand, Locatie, Fundering, Funderingsrisico, Onderzoek and Herstel (with their
   samples and documents), Incidenten, the statistics of the neighbourhood (six charts, drawn as SVG by our own
-  `StatChart.vue`) and the PDF report. The view is in the address (`…/building/<pand>/<panel>`). Labels and enum texts are frozen from the
-  earlier map app (`tools/freeze-labels.py` → `src/panel/labels.json`); enum values are matched by name. The research
-  types carry their current names, here and in the frozen legend (`RENAMED`, `RENAMED_ROWS` in the freeze tools). A guest
+  `StatChart.vue`) and the PDF report. The view is in the address (`…/building/<pand>/<panel>`). Labels and enum texts came from the
+  earlier map app and live in `src/panel/labels.json` (edit them there); enum values are matched by name. The research
+  types carry their current names, here and in the frozen legend (`RENAMED_ROWS` in `tools/freeze-rules.py`). A guest
   gets no panel and no card (see "Who sees what"). The analysis and statistics calls are the billed
   ones, as today. Under each risk the Funderingsrisico view says "Waarom deze risico-indicatie?": what the letter rests
   on, as the model recorded it and the analysis sends it (`explanation`), worded in `src/panel/explanation.ts`.
@@ -205,6 +207,10 @@ Never point these checks at the live tile server: it limits every caller.
   buildings stand up as blocks from the same tiles, so the map still reads as the 3D one. The 3D engine (three.js, the
   scene, the tile workers and the tileset walk, behind `src/engine/engine3d.ts`) is a part of the build of its own,
   fetched the first time the 3D view is shown: a 2D map downloads none of it.
+- **"Weergave" folds:** the display switches at the foot of the panel are one row until opened; open or folded is
+  remembered in the browser (`fm-settings`). Folded, the row names a switch that stands otherwise than the device starts
+  with ("Filter op eigendom aan", "3D-panden uit"; with more than one, "· nog 2"). How to use the map (click, turn) is
+  under the row on a first visit, and in the part that folds after that.
 - **Trees (a prototype):** in the 3D view, from zoom 15, every tree the BGT has registered stands on the map: the
   BGT's standing trees from our tile server (source `trees`, one tile per map cell of ~600 m, `src/data/trees.ts`;
   the tile server keeps a copy of the BGT's trees from PDOK, refreshed monthly) drawn as one low-poly tree

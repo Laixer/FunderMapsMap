@@ -1,8 +1,8 @@
-// A small pool of tile workers (tile-worker.ts, bundled by Vite); one request per tile, cancellable.
+// A small pool of tile workers (tile-worker.ts, bundled by Vite); one request per tile.
 import type { Frame } from './frame';
 import type { LoadedTile } from './tiles';
 
-interface Pending { resolve: (t: LoadedTile) => void; reject: (e: Error) => void; worker: Worker }
+interface Pending { resolve: (t: LoadedTile) => void; reject: (e: Error) => void }
 
 export class TileWorkers {
   private workers: Worker[];
@@ -25,19 +25,11 @@ export class TileWorkers {
     });
   }
 
-  /** returns the request id (for cancel) and the promise */
-  request(url: string, frame: Frame, transform: number[] | null = null): { id: number; done: Promise<LoadedTile> } {
+  request(url: string, frame: Frame, transform: number[] | null = null): Promise<LoadedTile> {
     const id = this.next++;
     const i = this.load.indexOf(Math.min(...this.load));
-    const worker = this.workers[i];
     this.load[i]++;
-    const done = new Promise<LoadedTile>((resolve, reject) => this.pending.set(id, { resolve, reject, worker }));
-    worker.postMessage({ type: 'load', id, url, frame, transform });
-    return { id, done };
-  }
-
-  cancel(id: number) {
-    const p = this.pending.get(id);
-    if (p) p.worker.postMessage({ type: 'cancel', id });
+    this.workers[i].postMessage({ id, url, frame, transform });
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
   }
 }

@@ -138,7 +138,7 @@ const buildingIn = (p, x0, y0, x1, y1) => p.evaluate(({ x0, y0, x1, y1 }) => {
   await p.waitForTimeout(800)
   const moved = await centre(p, low.pand)
   ok(clear(moved, size, [await box(p, 'aside.panel'), await box(p, '.login-card')]), 'a tap on a building low on the screen: brought out from under the login card', { low, moved, card: await box(p, '.login-card') })
-  ok(!/muis/i.test(await p.locator('.settings .hint').textContent()), 'the hint on a phone speaks of fingers, not of a mouse', await p.locator('.settings .hint').textContent())
+  ok(!/muis/i.test(await p.locator('#settings-body .hint').textContent()), 'the hint on a phone speaks of fingers, not of a mouse', await p.locator('#settings-body .hint').textContent())
   ok(p.errors.length === 0, 'no script errors', p.errors)
   await p.context().close()
 }
@@ -194,6 +194,110 @@ const buildingIn = (p, x0, y0, x1, y1) => p.evaluate(({ x0, y0, x1, y1 }) => {
   ok(far - before.lng > 0.02 && Math.abs(now.lng - before.lng) < 1e-5 && Math.abs(now.lat - before.lat) < 1e-5 && Math.abs(now.zoom - before.zoom) < 0.01,
     '"Terug": the view from before the search, exactly', { before, far, now })
   ok((await p.locator('.away').count()) === 0 && (await p.locator('.login-card').count()) === 0, '…the notice gone, and the building out there no longer chosen')
+  ok(p.errors.length === 0, 'no script errors', p.errors)
+  await p.context().close()
+}
+
+// answers that come late: what the visitor did in the meantime stands
+{
+  const p = await page(b)
+  let wait = 0
+  const later = (ms) => new Promise((r) => setTimeout(r, ms))
+  await p.route(/api\.pdok\.nl.*suggest/, async (r) => {
+    await later(wait)
+    await r.fulfill({ json: { response: { docs: [{ id: 'adr-1', type: 'adres', weergavenaam: 'Voorbeeldstraat 12, 3511AB Voorbeeldstad' }] } } }).catch(() => {})
+  })
+  // a chosen address: the first one asked for is answered last
+  await p.route(/api\.pdok\.nl.*lookup/, async (r) => {
+    const first = r.request().url().includes('adr-1')
+    await later(first ? 1200 : 0)
+    await r.fulfill({ json: { response: { docs: [{ id: 'x', type: 'postcode', weergavenaam: 'x', centroide_ll: first ? 'POINT(5.13 52.09)' : 'POINT(5.12 52.09)' }] } } })
+  })
+  await login(p, '/map/eigen-kaart?view=flat&debug')
+  await started(p)
+  await p.waitForTimeout(2000)
+  const input = p.locator('.search input'), list = p.locator('#search-results')
+  wait = 700
+  await input.fill('Voorbeeldstraat')
+  await p.waitForTimeout(350)
+  await input.fill('')
+  await p.waitForTimeout(1000)
+  ok((await list.count()) === 0, 'the search field emptied while PDOK is answering: no list over the map')
+  await input.fill('Voorbeeldstraat')
+  await p.waitForTimeout(350)
+  await input.press('Escape')
+  await p.waitForTimeout(1000)
+  ok((await list.count()) === 0, '…nor after Escape')
+  await input.fill('Voorbeeldstraat')
+  await list.locator('li').first().waitFor()
+  await input.fill('Voorbeeldstraat 12')
+  await p.waitForTimeout(350)
+  await input.press('Enter')
+  await p.waitForTimeout(1000)
+  ok((await list.count()) === 0, 'a hit chosen while a next question is out: the list stays closed')
+  await p.waitForTimeout(1300)
+  await p.evaluate(() => { const c = window.__ctl, f = c.goTo; window.__went = []; c.goTo = function (t, o) { window.__went.push(t.lon); return f.call(this, t, o) } })
+  wait = 0
+  await input.fill('Voorbeeldstraat 1')
+  await list.locator('li').first().waitFor()
+  await input.press('Enter')
+  await p.route(/api\.pdok\.nl.*suggest/, (r) => r.fulfill({ json: { response: { docs: [{ id: 'pcd-2', type: 'postcode', weergavenaam: 'Elders, 3512XY Voorbeeldstad' }] } } }))
+  await input.fill('Elders')
+  await list.getByText('Elders').first().waitFor()
+  await input.press('Enter')
+  await p.waitForTimeout(1600)
+  const went = await p.evaluate(() => window.__went)
+  ok(went.join() === '5.12', 'two hits chosen quickly, the first looked up slowly: the map goes to the second only', went)
+  await settle(p)
+
+  // Back twice over two buildings: the first one's place comes in after the second Back
+  for (const pand of ['0344100000000205', '0344100000000206']) {
+    await p.evaluate((buildingId) => window.__ctl.goTo({ lon: 5.1214, lat: 52.0907, zoom: 17.4, buildingId }), pand)
+    await p.waitForFunction((x) => location.pathname.includes(x), pand, { timeout: 15000 }).catch(() => {})
+    await settle(p)
+  }
+  await p.route(/building-info/, async (r) => { await later(900); await r.continue() })
+  await p.goBack()
+  await p.goBack()
+  await p.waitForTimeout(2500)
+  await settle(p)
+  ok(new URL(p.url()).pathname === '/map/eigen-kaart' && (await p.locator('aside.bp').count()) === 0, 'Back twice: no building chosen, also when the first one\'s place comes in late', p.url())
+  await p.unroute(/building-info/)
+
+  // the pointer over a building and off the map within one frame
+  const at = await buildingIn(p, 500, 200, 900, 600)
+  const tip = await p.evaluate(async ({ x, y }) => {
+    const c = window.__ctl, el = c.map.getCanvasContainer(), r = el.getBoundingClientRect(), frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const fire = (type) => c.map.getCanvas().dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: r.left + x, clientY: r.top + y }))
+    fire('mousemove'); await frame()
+    const over = !!c.ui.tooltip
+    fire('mousemove'); fire('mouseout'); await frame()
+    return { over, after: !!c.ui.tooltip }
+  }, at)
+  ok(tip.over && !tip.after, 'the pointer leaves the map: the hover card goes, also when it left within a frame', tip)
+  ok(p.errors.length === 0, 'no script errors', p.errors)
+  await p.context().close()
+}
+
+// 2D chosen while the 3D models' list is still on its way: the map is 2D and stays so when the list comes in
+{
+  const p = await page(b)
+  let answer
+  const asked = new Promise((r) => { answer = r })
+  await p.route(/3d-basisvoorziening/, async (r) => { await asked; await r.fulfill({ json: { root: { boundingVolume: { region: [0, 0, 0.001, 0.001, 0, 10] } } } }) })
+  await p.goto(`${MAP}/map/voorbeeld-publiek?view=3d&debug`)
+  await accept(p, 15000)
+  await started(p)
+  await p.waitForFunction(() => window.__ctl.walking, null, { timeout: 15000 }).catch(() => {})
+  await p.getByRole('button', { name: /^Weergave/ }).click()
+  await p.locator('label.switch', { hasText: '3D-panden' }).click()
+  await p.waitForTimeout(2500)
+  const flat = () => p.evaluate(() => { const c = window.__ctl; return { layers: c.flatLayers.length, busy: c.ui.status.busy } })
+  const chosen = await flat()
+  answer()
+  await p.waitForTimeout(1500)
+  const after = await flat()
+  ok(chosen.layers > 0 && !chosen.busy && after.layers > 0 && !after.busy, '3D switched off while its models are on their way: the 2D buildings are there and stay, and nothing is "loading"', { chosen, after })
   ok(p.errors.length === 0, 'no script errors', p.errors)
   await p.context().close()
 }

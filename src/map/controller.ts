@@ -14,11 +14,12 @@ import type { BuildingLayer, Mode, TileView } from '@/engine/scene';
 import { prepareStyle, restyle, LOOKS } from '@/engine/basemap';
 import { GROUPS, THEMES, NONE, countLegend, evaluateTheme, layerStyle, legendColors, legendRows, legendTitle, mapsetThemes, offExpressions, setLegends, stackThemes, subjectsOf, updateOwners, type Theme, type ThemeResult } from '@/engine/themes';
 import AREA_LAYERS from '@/config/area-layers.json';
-import { toHex, type PaletteName } from '@/engine/palette';
+import { toHex } from '@/engine/palette';
 import * as L from '@/engine/labels';
 import { BuildingData, type Props } from '@/data/building-data';
-import { TreeData } from '@/data/trees';
-import { PublicSpaceData, bgtWaterTest, cellBox, markWater, neighbourKeys, waterTest, type BridgeShape, type PublicSpaceCell, type QuayShape } from '@/data/public-space';
+import { Cells } from '@/data/cells';
+import { treesOfTile } from '@/data/trees';
+import { bgtWaterTest, cellBox, markWater, neighbourKeys, publicSpaceOfTile, waterTest, type BridgeShape, type PublicSpaceCell, type QuayShape } from '@/data/public-space';
 import { bagId, buildingInfo, type BuildingInfo } from '@/search/search';
 import { fenceExpression, fenceHolds, fenceTest, findMapset, listMapsets, loadMapset, namesMapset, renewMapset, type AreaCodes, type Mapset } from '@/map/mapsets';
 import { loadPosition, savePosition, type Position } from '@/map/position';
@@ -53,7 +54,6 @@ export interface LegendRowView {
 export interface LegendSectionView { title: string; rows: LegendRowView[]; /** the id of the layer of the list it is shown under */ layer: string }
 export interface UiState {
   mode: Mode;
-  palette: PaletteName;
   groups: string[];
   group: string;
   themeId: string;
@@ -63,9 +63,7 @@ export interface UiState {
    * (the combined foundation layer brings its four).
    */
   layers: { id: string; name: string; ramp: string; on: boolean; stackable: boolean; fixed: null | 'last' | 'part' }[];
-  lines: boolean;
   shadows: boolean;
-  context: boolean;
   /** the building-block outlines ("Bouwkundige eenheid") on the ground */
   clusters: boolean;
   /** the open mapset (/map/<slug>): its name, note and disclaimer as HTML */
@@ -80,6 +78,12 @@ export interface UiState {
   countArea: boolean;
   /** buildings as plain blocks from our own tiles instead of 3D models: the visitor's choice, or the device's default */
   flat: boolean;
+  /** what `flat` is on this device when the visitor chose nothing: 2D on a phone and without a GPU */
+  flatDefault: boolean;
+  /** "Weergave", the switches at the foot of the layer panel, is open */
+  settingsOpen: boolean;
+  /** nobody looked at a map in this browser before this page was opened */
+  firstVisit: boolean;
   /** the organisation whose buildings "Filter op eigendom" keeps, and whether it is on */
   owner: string | null;
   ownerOnly: boolean;
@@ -118,7 +122,7 @@ export interface UiState {
   tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean; facts: [string, string][] };
   info: null | {
     eyebrow: string; title: string; sub: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean;
-    stats: [string, string][]; rows: [string, string][]; bag: [string, string][]; id: string; hasData: boolean;
+    id: string;
     /** what the map knows of the building, and the layer whose class it is shown in (null: none): the panel's text must not deny it */
     tile: Props; layer: string | null;
   };
@@ -131,12 +135,12 @@ export interface UiState {
 export function initialUi(): UiState {
   return {
     mode: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
-    // shadows, the surroundings and the 2026 colours are simply on (Yorick 2026-11-12): no switches for them
-    palette: '2026',
+    // shadows, the surroundings and our own colours are simply on (Yorick 2026-11-12): no switches for them
     groups: GROUPS, group: THEMES[0].group, themeId: THEMES[0].id, layers: [],
-    // building outlines: off (Yorick 2026-10-22: "remove the outline on the 3d buildings, its convoluted"); the selected
-    // and hovered building keep theirs
-    lines: false, shadows: true, context: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', quays: store.get('fm-quays') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
+    // no building outlines (Yorick 2026-10-22: "remove the outline on the 3d buildings, its convoluted") but those of the
+    // selected and the hovered building
+    shadows: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, flatDefault: false,
+    settingsOpen: store.get('fm-settings') === 'open', firstVisit: store.get('fm-last-mapset') === null, trees: store.get('fm-trees') !== 'off', quays: store.get('fm-quays') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
     status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(), simHere: false,
     filter: { conditions: [], match: 'all', chips: [], summary: '' },
@@ -270,7 +274,6 @@ export class MapController {
   /** the 3D BAG leaf tiles of the last walk, by uri */
   private leaves = new Map<string, LeafTile>();
   private walkSeq = 0;
-  private walkError = false;
   private walking = false;
   private entries = new Map<string, TileEntry>();
   private entryOfView = new Map<TileView, TileEntry>();
@@ -319,13 +322,15 @@ export class MapController {
    * Flat mode: our own `buildings` tiles drawn as blocks with the live map's rules (MapLibre fill-extrusion), when 3D
    * BAG cannot be reached (on 2026-10-21 it could not, from anywhere we tested). Back to 3D as soon as it answers.
    */
-  private trees: TreeData;
+  private trees: Cells<Float64Array>;
   private treeCells = new Map<string, Float64Array>();
   /**
    * quay walls and bridges, per map cell as the trees; a cell without the BGT's water in its tile waits for the base
    * map's water before it is drawn
    */
-  private publicSpace: PublicSpaceData;
+  private publicSpace: Cells<PublicSpaceCell>;
+  /** some tile had a water layer: the tile server gives the BGT's water (a cell without it has none near a quay) */
+  private bgtWater = false;
   private spaceCells = new Map<string, PublicSpaceCell>();
   /** cells that wait for the water, with how often they were tried */
   private spaceWaiting = new Map<string, number>();
@@ -395,7 +400,8 @@ export class MapController {
     // looked up, as it did when it was part of the page's script.
     const software = softwareDevice();
     const asked = new URLSearchParams(location.search).get('view') ?? store.get('fm-view');
-    const flat = asked === 'flat' || (asked !== '3d' && (software || matchMedia('(max-width: 640px)').matches));
+    ui.flatDefault = software || matchMedia('(max-width: 640px)').matches;
+    const flat = asked === 'flat' || (asked !== '3d' && ui.flatDefault);
     if (!flat) void import('@/engine/engine3d').catch(() => undefined);
     // Who is looking decides which mapsets there are: a user has their organisation's, and any public one by its
     // link; a guest only public ones. Every view is a mapset's view, as on the current map: its layers, inside its
@@ -457,14 +463,15 @@ export class MapController {
     this.data = new BuildingData(tileBase, () => this.onData(), () => this.dataSources(), (url) => this.onTileRefused(url));
     // the trees of each cell go to whichever scene is current (the scene starts over far across the country); a scene
     // that comes later gets the cells kept here
-    this.trees = new TreeData((key, lonLat) => {
+    this.trees = new Cells('trees', treesOfTile, (key, lonLat) => {
       if (lonLat) this.treeCells.set(key, lonLat); else this.treeCells.delete(key);
       this.layer?.setTrees(key, lonLat);
       this.renderStatus();
     });
-    this.publicSpace = new PublicSpaceData((key, cell) => {
+    this.publicSpace = new Cells('public_space', publicSpaceOfTile, (key, cell) => {
       if (cell) {
         this.spaceCells.set(key, cell);
+        if (cell.water) this.bgtWater = true;
         // an empty cell has nothing to draw and no water to wait for
         if (cell.quays.length || cell.bridges.length) this.spaceWaiting.set(key, 0);
         // the neighbours that looked for water in this cell before it was there
@@ -581,7 +588,7 @@ export class MapController {
           this.tooltipFor(b, b >= 0 ? this.data.buildings[b] : this.data.outside.has(id) ? {} : p, null, e.point.x, e.point.y, id);
           return;
         }
-        const building = this.layer?.pick(e.point.x, e.point.y, this.visible) ?? null;
+        const building = this.layer?.pick(e.point.x, e.point.y) ?? null;
         // a quay wall or a bridge in front of the building (or with none behind it): only what it is
         const found = this.ui.quays ? this.layer?.pickPublicSpace(e.point.x, e.point.y) ?? null : null;
         const space = found && (!building || found.distance < building.distance) ? found : null;
@@ -600,14 +607,16 @@ export class MapController {
         this.renderTooltip(hit, e.point.x, e.point.y);
       });
     });
-    this.map.on('mouseout', () => { this.setHover(null); this.renderTooltip(null, 0, 0); });
-    this.map.on('movestart', () => this.renderTooltip(null, 0, 0));
+    // (the frame that would still draw the last hover is dropped too)
+    const noTip = () => { cancelAnimationFrame(this.hoverFrame); this.hoverFrame = 0; this.renderTooltip(null, 0, 0); };
+    this.map.on('mouseout', () => { this.setHover(null); noTip(); });
+    this.map.on('movestart', noTip);
     this.map.on('click', (e) => {
       // A user's click opens the building's panel. A guest's marks the building and opens the card that says logging in
       // shows its data (renderLoginCard); a click beside the buildings takes the mark away.
       const at: [number, number] = [e.lngLat.lng, e.lngLat.lat];
       if (!this.flat) {
-        const hit = this.layer?.pick(e.point.x, e.point.y, this.visible) ?? null;
+        const hit = this.layer?.pick(e.point.x, e.point.y) ?? null;
         const block = !hit && this.blockIds.size ? this.flatAt(e.point.x, e.point.y) : null;
         if (block) return this.selectFlat({ id: String(block.building_id).slice(-16), props: block, at });
         return this.select(hit);
@@ -616,7 +625,7 @@ export class MapController {
       this.selectFlat(p ? { id: String(p.building_id).slice(-16), props: p, at } : null);
     });
     if (location.search.includes('debug')) {
-      Object.assign(window as any, { __pick: (x: number, y: number) => this.layer?.pick(x, y, this.visible) ?? null, __ctl: this });
+      Object.assign(window as any, { __pick: (x: number, y: number) => this.layer?.pick(x, y) ?? null, __ctl: this });
       // the 3D layer comes later, and another one when the scene starts over: always the one there is now (or null)
       Object.defineProperty(window, '__layer', { get: () => this.layer, configurable: true });
     }
@@ -678,7 +687,6 @@ export class MapController {
   /** a new 3D layer around the frame origin, in its place in the style, set as the map is now */
   private addLayer3d(engine: Engine3d) {
     const layer = (this.layer = engine.makeLayer(this.frame));
-    layer.lines = this.ui.lines;
     layer.shadows = this.ui.shadows;
     this.map.addLayer(layer, SLOT_3D);
     // while our own tiles draw the buildings (2D, or blocks when the 3D models cannot be reached) it is hidden: setFlat
@@ -728,7 +736,7 @@ export class MapController {
       const features = source ? this.map.querySourceFeatures(source, { sourceLayer: water.sourceLayer }) : [];
       const settled = !source || this.map.isSourceLoaded(source);
       // older tiles have no water layer: then only the base map knows
-      const bgt = this.publicSpace.water ? bgtWaterTest(this.spaceCells, true) : null;
+      const bgt = this.bgtWater ? bgtWaterTest(this.spaceCells, true) : null;
       let later = false;
       for (const [key, tries] of this.spaceWaiting) {
         const cell = this.spaceCells.get(key);
@@ -772,6 +780,12 @@ export class MapController {
     this.renderCountArea();
   }
 
+  /** "Weergave" open or folded; remembered in this browser */
+  setSettingsOpen(on: boolean) {
+    this.ui.settingsOpen = on;
+    store.set('fm-settings', on ? 'open' : 'closed');
+  }
+
   setTrees(on: boolean) {
     this.ui.trees = on;
     store.set('fm-trees', on ? 'on' : 'off');
@@ -810,18 +824,17 @@ export class MapController {
     this.renderStatus();
     try {
       found = await engine.tileset.leaves([view.getWest(), view.getSouth(), view.getEast(), view.getNorth()]);
-      this.walkError = false;
-      if (this.flat) this.setFlat(false);
     } catch (err) {
       console.error(err);
-      this.walkError = true;
+      if (seq !== this.walkSeq) return;
+      this.walking = false;
       if (!this.flat) this.setFlat(true);
       return this.renderStatus();
-    } finally {
-      if (seq === this.walkSeq) this.walking = false;
     }
-    // a newer view change already asked again
+    // a newer view change already asked again, or 2D was chosen meanwhile
     if (seq !== this.walkSeq) return;
+    this.walking = false;
+    if (this.flat) this.setFlat(false);
     for (const t of found) this.leaves.set(t.uri, t);
     const c = this.map.getCenter();
     const limit = tileDistance(this.map.getZoom());
@@ -873,12 +886,12 @@ export class MapController {
       const uri = this.queue.shift()!;
       const t = this.leaves.get(uri);
       if (this.entries.has(uri) || !t) continue;
-      const { done } = engine.workers.request(engine.tileset.base + uri, this.frame, t.transform);
+      const loaded = engine.workers.request(engine.tileset.base + uri, this.frame, t.transform);
       const entry: TileEntry = { uri, bounds: t.bounds, state: 'loading' };
       const layer = this.layer;
       this.entries.set(uri, entry);
       this.active++;
-      done
+      loaded
         .then((tile) => {
           if (this.entries.get(uri) !== entry || layer !== this.layer || !layer) return;
           entry.state = 'ready';
@@ -899,7 +912,6 @@ export class MapController {
           this.trySelectPending(entry);
         })
         .catch((err) => {
-          if (String(err).includes('aborted')) return;
           console.error(err);
           entry.state = 'error';
           // a tile that failed (a hiccup at the 3D server) left a hole for the rest of the visit: forget it after a
@@ -932,7 +944,7 @@ export class MapController {
       out[i * 4] = c >> 16;
       out[i * 4 + 1] = (c >> 8) & 255;
       out[i * 4 + 2] = c & 255;
-      out[i * 4 + 3] = b >= 0 || this.ui.context ? 255 : 0;
+      out[i * 4 + 3] = 255;
     }
     return out;
   }
@@ -970,7 +982,7 @@ export class MapController {
     // an area theme colours no buildings (they stay neutral) and draws its layer on the ground. With the Tijdlijn on, the
     // buildings as they were in its month.
     const then = this.historyView();
-    this.raw = this.data.buildings.length && !this.theme.area ? evaluateTheme(this.theme, then?.buildings ?? this.data.buildings, this.ui.palette) : null;
+    this.raw = this.data.buildings.length && !this.theme.area ? evaluateTheme(this.theme, then?.buildings ?? this.data.buildings) : null;
     this.result = this.filtered();
     this.renderHistory();
     this.renderLayers();
@@ -1169,6 +1181,7 @@ export class MapController {
     if (flat) {
       // the 3D models go: nothing of them is kept in memory while the blocks are shown
       this.walkSeq++;
+      this.walking = false;
       this.queue.length = 0;
       this.setHover(null);
       for (const e of this.entries.values()) if (e.view) this.layer?.removeTile(e.view);
@@ -1212,11 +1225,11 @@ export class MapController {
     // drawn on their own tiles, so the grey cannot exclude their buildings: there the coloured blocks sit just above it.
     // A legend row that is switched off: its buildings are not drawn by the layer whose row it is, nor by the layers
     // under it (in 3D the first layer that draws a building decides, and there it turns grey).
-    const offs = offExpressions(this.theme, this.rowsOff(), this.ui.palette);
+    const offs = offExpressions(this.theme, this.rowsOff());
     const offAbove: unknown[] = [];
     const kept = this.flatFilter();
     const styles = this.theme.layers.map((rule) => {
-      const style = layerStyle(rule, this.ui.palette);
+      const style = layerStyle(rule);
       const hide = style.source === 'buildings' ? offs.get(rule) : undefined;
       const parts: unknown[] = [];
       if (style.filter) parts.push(style.filter);
@@ -1232,7 +1245,7 @@ export class MapController {
     });
     const filters = styles.filter((s) => s.source === 'buildings').map((s) => s.filter ?? true);
     // between the 3D models a building no layer draws stands there in grey, as its neighbours do
-    if ((this.ui.context || some) && !filters.includes(true)) {
+    if (!filters.includes(true)) {
       const rest = within(filters.length ? ['!', ['any', ...filters]] : null);
       this.map.addLayer({
         id: name('context'), type, source: 'fm', 'source-layer': 'buildings', minzoom: 13,
@@ -1300,7 +1313,7 @@ export class MapController {
     this.historyNow = null;
     this.ui.history.line = '';
     if (!this.historyAt || !this.result) return;
-    const now = evaluateTheme(this.theme, this.data.buildings, this.ui.palette);
+    const now = evaluateTheme(this.theme, this.data.buildings);
     if (this.pass) for (let i = 0; i < this.pass.length; i++) if (!this.pass[i]) { now.rows[i] = -1; now.colors[i] = NONE; }
     this.historyNow = now;
     this.ui.history.line = changedLine(changedCount(now, this.result, this.historyAt.absent), this.historyAt.absentCount, this.historyAt.month);
@@ -1406,9 +1419,6 @@ export class MapController {
   }
 
   // ---- picking --------------------------------------------------------------------------------------------------------
-  private visible = (view: TileView, feature: number) =>
-    this.ui.context || (this.entryOfView.get(view)?.featureBuilding?.[feature] ?? -1) >= 0;
-
   private same(a: Hit | null, b: Hit | null) {
     return a?.view === b?.view && a?.feature === b?.feature;
   }
@@ -1861,7 +1871,8 @@ export class MapController {
     const current = this.selected ? this.selected.view.tile.features[this.selected.feature].id : this.flatSelected?.id ?? null;
     if (r.building === current) return;
     if (!r.building) { this.pendingSelect = null; this.select(null); return; }
-    locate(r.building).then((t) => { if (t) this.goTo({ lon: t.lon, lat: t.lat, zoom: 17.4, buildingId: t.pand }); });
+    // (another Back or Forward may have come before the place)
+    locate(r.building).then((t) => { if (t && this.route.building === r.building) this.goTo({ lon: t.lon, lat: t.lat, zoom: 17.4, buildingId: t.pand }); });
   }
 
   /** flat mode: select the building from the address or a search once its data is there */
@@ -2032,24 +2043,6 @@ export class MapController {
     this.applyTheme();
   }
 
-  setShadows(on: boolean) {
-    this.ui.shadows = on;
-    if (this.layer) this.layer.shadows = on;
-    this.map.triggerRepaint();
-  }
-
-  setContext(on: boolean) {
-    this.ui.context = on;
-    this.repaintAll(false);
-    this.renderFlat();
-  }
-
-  setPalette(p: PaletteName) {
-    this.ui.palette = p;
-    store.set('fm-palette', p);
-    this.applyTheme();
-  }
-
   toggleMode() {
     this.ui.mode = this.ui.mode === 'dark' ? 'light' : 'dark';
     store.set('fm-mode', this.ui.mode);
@@ -2166,17 +2159,17 @@ export class MapController {
       const kept = !this.filteredOut(b);
       const known = (b >= 0 || sim.demo) && kept;
       let c = known || b >= 0 ? neutral.noData : neutral.context;
-      let solid = true, half = false;
+      let half = false;
       if (known) {
         const s = this.simIn(features[i].id, b);
         if (sim.mode === 'under') {
           const d = dryness(s, sim.water);
           if (d > 0) { c = parseInt(dryColor(d).slice(1), 16); half = true; }
-          else { solid = false; if (s.kind) c = parseInt(KIND_COLOR[s.kind].slice(1), 16); }
+          else if (s.kind) c = parseInt(KIND_COLOR[s.kind].slice(1), 16);
         } else if (sim.mode === 'sink') {
           if (s.velocity !== null) c = parseInt(sinkColor(sunkCm(s, sim.year)).slice(1), 16);
         }
-      } else if (sim.mode === 'under') solid = false;
+      }
       if (sim.mode === 'flood' && kept) {
         const w = this.water.get(features[i].id);
         if (w !== undefined) c = parseInt(WATER_CLASSES[waterClass(w)].color.slice(1), 16);
@@ -2185,7 +2178,7 @@ export class MapController {
       out[i * 4 + 1] = (c >> 8) & 255;
       out[i * 4 + 2] = c & 255;
       // underground: a building with dry wood stays half there, the rest turns to glass
-      out[i * 4 + 3] = known || b >= 0 || this.ui.context ? (sim.mode === 'under' ? (half ? 222 : 180) : solid ? 255 : 180) : 0;
+      out[i * 4 + 3] = sim.mode !== 'under' ? 255 : half ? 222 : 180;
     }
     return out;
   }
@@ -2249,7 +2242,7 @@ export class MapController {
         const wet = hexRgb(s.kind === 'concrete' ? KIND_COLOR.concrete : s.kind === 'shallow' ? '#B9A48F' : KIND_COLOR.wood);
         const dryRgb = dry > 0 ? hexRgb(dryColor(dry)) : wet;
         const spacing = s.kind === 'shallow' ? 0.9 : 1.7;
-        const { segments } = layer.footprint(view, f);
+        const segments = layer.footprint(view, f);
         for (let k = 0; k < segments.length; k += 4) {
           const [x1, y1, x2, y2] = [segments[k], segments[k + 1], segments[k + 2], segments[k + 3]];
           const len = Math.hypot(x2 - x1, y2 - y1);
@@ -2339,7 +2332,7 @@ export class MapController {
       let deepest = 0;
       for (const [id, w] of this.water) {
         const b = this.data.index.get(id) ?? -1;
-        if (this.filteredOut(b) || (b < 0 && !this.ui.context)) continue;
+        if (this.filteredOut(b)) continue;
         classes[waterClass(w)]++;
         deepest = Math.max(deepest, w);
       }
@@ -2369,7 +2362,7 @@ export class MapController {
     // on without being switched on itself: every layer it draws is drawn by a layer that is on
     const part = (t: Theme) => !own(t) && this.stackable(t) && t.layers.every((l) => this.theme.layers.includes(l));
     this.ui.layers = this.catalog.themes.filter((t) => t.group === this.ui.group).map((t) => ({
-      id: t.id, name: t.name, ramp: ramp(legendColors(t, this.ui.palette)),
+      id: t.id, name: t.name, ramp: ramp(legendColors(t)),
       on: own(t) || part(t), stackable: this.stackable(t), fixed: part(t) ? 'part' as const : own(t) && alone ? 'last' as const : null,
     }));
   }
@@ -2397,7 +2390,7 @@ export class MapController {
       return;
     }
     const n = this.data.buildings.length;
-    const legend = countLegend(this.result, 0, n);
+    const legend = countLegend(this.result);
     // the buildings the filter takes out are a row of their own, apart from those the layer does not draw
     let out = 0;
     if (this.pass) for (const v of this.pass) out += v ? 0 : 1;
@@ -2539,47 +2532,15 @@ export class MapController {
       return;
     }
     const v = this.valueOf(b, pandId);
-    const rel = (k: string) => (p[k] ? ` · ${L.RELIABILITY[String(p[k])] ?? String(p[k])}` : '');
-    const height = heightOf(f, p);
     const place = this.place;
     const address = place?.street ? `${place.street} ${place.building_number ?? ''}`.trim() : null;
     const count = typeof p.address_count === 'number' ? p.address_count : 0;
-    const keep = (list: [string, string | null][]) => list.filter((x): x is [string, string] => x[1] !== null);
     this.ui.info = {
       eyebrow: [place?.neighborhood_name, place?.municipality_name].filter(Boolean).join(' · '),
       title: address ?? (this.infoFor && !place ? 'Adres laden…' : 'Pand zonder adres'),
       sub: [place?.postal_code ? `${place.postal_code.slice(0, 4)} ${place.postal_code.slice(4)}` : null, count > 1 ? `en ${nf.format(count - 1)} ander${count > 2 ? 'e' : ''} adres${count > 2 ? 'sen' : ''}` : null].filter(Boolean).join(' · '),
       swatch: toHex(v.color), valueTitle: v.title, valueLabel: v.label, valueNone: v.none,
-      hasData: b >= 0, tile: { ...p }, layer: v.layer ?? null,
-      stats: [
-        ['Bouwjaar', String(p.construction_year ?? f?.builtYear ?? '–')],
-        ['Hoogte', height !== null ? `${nf1.format(height)} m` : '–'],
-        ['Pandzakking', typeof p.velocity === 'number' ? `${nf1.format(p.velocity)} mm/j` : '–'],
-        ['Funderingsrisico', p.unclassified_risk ? String(p.unclassified_risk).toUpperCase() : '–'],
-      ],
-      rows: keep([
-        ['Funderingstype', p.foundation_type ? `${fmt(p.foundation_type, L.FOUNDATION_TYPE)}${rel('foundation_type_reliability')}` : null],
-        ['Herstel', fmt(p.recovery_type, L.RECOVERY_TYPE)],
-        ['Droogstand', p.drystand_risk ? `${fmt(p.drystand_risk, L.RISK)}${rel('drystand_risk_reliability')}` : null],
-        ['Ontwateringsdiepte', p.dewatering_depth_risk ? `${fmt(p.dewatering_depth_risk, L.RISK)}${rel('dewatering_depth_risk_reliability')}` : null],
-        ['Bacteriële aantasting', p.bio_infection_risk ? `${fmt(p.bio_infection_risk, L.RISK)}${rel('bio_infection_risk_reliability')}` : null],
-        ['Herstelkosten', typeof p.restoration_costs === 'number' ? `€ ${nf.format(p.restoration_costs)}` : null],
-        ['Rapportage', fmt(p.inquiry_type, L.INQUIRY_TYPE)],
-        ['Schadeoorzaak', fmt(p.damage_cause, L.DAMAGE_CAUSE)],
-        ['Kwaliteit', fmt(p.overall_quality, L.OVERALL_QUALITY)],
-        ['Handhavingstermijn', typeof p.enforcement_term === 'number' ? `${nf.format(p.enforcement_term)} jaar` : null],
-        ['Monitoring', p.monitoring === true ? 'Ja' : null],
-      ]),
-      bag: f ? keep([
-        ['Status', f.status],
-        ['Daktype', fmt(f.roofType, L.ROOF_TYPE)],
-        ['Bouwlagen', f.storeys ? String(f.storeys) : null],
-        ['Nokhoogte', height !== null ? `${nf1.format(height)} m boven maaiveld` : null],
-        ['Grondoppervlak', f.area ? `${nf.format(Math.round(f.area))} m²` : null],
-        ['Volume', f.volume ? `${nf.format(Math.round(f.volume))} m³` : null],
-        ['Maaiveld', f.groundLevel !== null ? `${nf1.format(f.groundLevel)} m NAP` : null],
-        ['Bouwjaar (BAG)', f.builtYear ? String(f.builtYear) : null],
-      ]) : [],
+      tile: { ...p }, layer: v.layer ?? null,
       id: `NL.IMBAG.Pand.${pandId}`,
     };
   }

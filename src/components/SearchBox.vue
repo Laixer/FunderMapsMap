@@ -18,20 +18,28 @@ const notFound = ref(false);
 const placeholder = matchMedia('(max-width: 640px)').matches ? 'Zoek een adres of postcode' : 'Zoek een adres, postcode, plaats of BAG-nummer';
 let timer = 0;
 let abort: AbortController | null = null;
+/** the choices so far: a slow lookup of an earlier one no longer moves the map */
+let choices = 0;
+
+/** what is being asked no longer matters: its answer must not open the list again */
+function drop() {
+  clearTimeout(timer);
+  abort?.abort();
+}
 
 function onInput() {
-  clearTimeout(timer);
+  drop();
   const q = query.value.trim();
   if (q.length < 2) { hits.value = []; open.value = false; return; }
   timer = window.setTimeout(async () => {
-    abort?.abort();
-    abort = new AbortController();
+    const { signal } = (abort = new AbortController());
     searching.value = true;
     try {
       // a BAG number: the building itself, not an address search
       const id = bagId(q);
       if (id) {
-        const found = await resolveId(id, abort.signal);
+        const found = await resolveId(id, signal);
+        if (signal.aborted) return;
         hits.value = found ? mark([{ id: `bag:${id}`, label: found.label, sub: 'Pand', area: found.area }]) : [];
         notFound.value = !found;
         active.value = found ? 0 : -1;
@@ -39,10 +47,10 @@ function onInput() {
         return;
       }
       notFound.value = false;
-      hits.value = mark(await suggest(q, props.ctl.centre, abort.signal));
+      hits.value = mark(await suggest(q, props.ctl.centre, signal));
       active.value = hits.value.length ? 0 : -1;
       open.value = true;
-    } catch { /* aborted by the next keystroke */ } finally { searching.value = false; }
+    } catch { /* aborted by the next keystroke */ } finally { if (!signal.aborted) searching.value = false; }
   }, 160);
 }
 
@@ -53,12 +61,14 @@ function mark(list: Suggestion[]): Suggestion[] {
 }
 
 async function choose(h: Suggestion) {
+  drop();
+  const mine = ++choices;
   query.value = h.label;
   open.value = false;
   (document.activeElement as HTMLElement | null)?.blur();
   emit('picked');
   const target = h.id.startsWith('bag:') ? await resolveId(h.id.slice(4)) : await resolve(h.id);
-  if (target) props.ctl.goTo(target, { away: h.outside });
+  if (target && mine === choices) props.ctl.goTo(target, { away: h.outside });
 }
 
 function onKey(e: KeyboardEvent) {
@@ -71,8 +81,7 @@ function onKey(e: KeyboardEvent) {
     choose(hits.value[active.value]);
   } else if (e.key === 'Escape') {
     query.value = '';
-    hits.value = [];
-    open.value = false;
+    onInput();
   }
 }
 const onBlur = () => window.setTimeout(() => { open.value = false; }, 120);

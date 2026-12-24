@@ -3,7 +3,7 @@
 // (z/x/y of our `buildings` source) it first prints the legend those tiles give together, as a first view would.
 // Run: bun tools/check-owners.ts [z/x/y ...]     e.g. bun tools/check-owners.ts 14/8404/5425 14/8405/5425
 import { VectorTile } from '@mapbox/vector-tile';
-import Pbf from 'pbf';
+import { PbfReader } from 'pbf';
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { THEMES, countLegend, evaluateTheme, layerStyle, legendColors, legendRows, legendTitle, mapsetThemes, setLegends, updateOwners, type Props } from '../src/engine/themes';
 import { OWNER_COLORS, OWNER_OTHER, parseColor, toHex } from '../src/engine/palette';
@@ -22,8 +22,8 @@ const view = (owners: Record<string, number>): Props[] =>
 /** the legend of these buildings: rows with counts, the generic "Overig" count and the count not in the layer */
 function legend(buildings: Props[]) {
   const changed = updateOwners(buildings);
-  const result = evaluateTheme(theme, buildings, '2026');
-  const counted = countLegend(result, 0, buildings.length);
+  const result = evaluateTheme(theme, buildings);
+  const counted = countLegend(result);
   return { changed, rows: counted.sections[0].rows, other: counted.sections[0].other, none: counted.none, result };
 }
 const colorOf = (rows: { name: string; color: number }[], name: string) => rows.find((r) => r.name === name)?.color;
@@ -31,7 +31,7 @@ const colorOf = (rows: { name: string; color: number }[], name: string) => rows.
 // ---- the layer exists before any building is loaded ----
 check('THEMES has the layer in the group Pand', theme?.group === 'Pand' && theme.name === 'Eigendom');
 check('legend title', legendTitle('owner') === 'Eigendom');
-check('the colour strip is the palette', legendColors(theme, '2026').length === N + 1 && legendColors(theme, 'current').length === N + 1);
+check('the colour strip is the palette', legendColors(theme).length === N + 1);
 const fromMapset = mapsetThemes([{ id: 'owner', name: 'Eigendom' }, { id: 'retired-layer', name: 'Weg' }]);
 check('mapsetThemes keeps the layer and drops an unknown one', fromMapset.length === 1 && fromMapset[0].id === 'owner' && fromMapset[0].name === 'Eigendom' && fromMapset[0].group === 'Pand');
 // a mapset's own legend for the layer does not replace the runtime one
@@ -48,7 +48,7 @@ if (tiles.length) {
   for (const zxy of tiles) {
     const res = await fetch(`https://tiles.fundermaps.com/buildings/${zxy}`);
     const bytes = new Uint8Array(await res.arrayBuffer());
-    const layer = bytes.length ? new VectorTile(new Pbf(bytes)).layers.buildings : undefined;
+    const layer = bytes.length ? new VectorTile(new PbfReader(bytes)).layers.buildings : undefined;
     for (let i = 0; layer && i < layer.length; i++) {
       const p = layer.feature(i).properties as Props;
       byId.set(String(p.building_id), p);
@@ -111,7 +111,7 @@ check('owners coming back get a colour each', l.rows.length === 3 && new Set(['W
 
 // ---- the rule as MapLibre takes it (the 2D layers) ----
 l = legend(crowded);
-const style = layerStyle('owner', '2026');
+const style = layerStyle('owner');
 const fence = ['any', ['!', ['has', 'municipality_id']], ['in', ['get', 'municipality_id'], ['literal', ['GM0599']]]];
 const errors = validateStyleMin({
   version: 8,
@@ -123,9 +123,8 @@ const errors = validateStyleMin({
   ],
 } as any);
 check('the filter and the colour are a valid MapLibre layer', errors.length === 0 && style.source === 'buildings', errors.map((e) => e.message).join('; '));
-check('the same rule in both palettes', JSON.stringify(layerStyle('owner', 'current')) === JSON.stringify(style));
 const empty = legend([]);
-check('no buildings: no rows, and still a valid rule', empty.rows.length === 0 && typeof layerStyle('owner', '2026').color === 'string');
+check('no buildings: no rows, and still a valid rule', empty.rows.length === 0 && typeof layerStyle('owner').color === 'string');
 
 // ---- "Particulier" is not an owner by name: out of the layer, like a building without one ----
 {

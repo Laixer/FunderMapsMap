@@ -63,6 +63,38 @@ const small = (p, selectors) => p.evaluate(async (selectors) => {
   await p.context().close()
 }
 
+// the cards over the whole map keep the keyboard inside: the disclaimer until "Akkoord", the keys until Esc
+{
+  const p = await page(b)
+  await p.goto(`${MAP}/map/voorbeeld-publiek?view=flat&debug`)
+  await p.getByRole('button', { name: 'Akkoord' }).waitFor({ timeout: 20000 }).catch(() => {})
+  await started(p)
+  await p.waitForTimeout(600)
+  /** where the focus is on opening and after each of six Tabs: in the card, or out of the page (the browser's own bar) */
+  const walk = async (name) => {
+    const at = () => p.evaluate((name) => { const a = document.activeElement, card = a?.closest('dialog[open], [aria-modal="true"]'); return card ? card.textContent.includes(name) : a === document.body ? 'page' : a?.getAttribute('aria-label') ?? a?.tagName }, name)
+    const seen = [await at()]
+    for (let i = 0; i < 6; i++) { await p.keyboard.press('Tab'); seen.push(await at()) }
+    return seen
+  }
+  const consent = await walk('Disclaimer')
+  ok(consent[0] === true && consent.every((x) => x === true || x === 'page'), 'the disclaimer: the keyboard starts in it and stays in it', consent)
+  await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.waitForTimeout(300)
+  ok((await p.getByRole('button', { name: 'Akkoord' }).count()) === 1, '…and Esc does not close it')
+  await accept(p)
+  await p.locator('aside.panel .brand .icon').first().focus()
+  await p.keyboard.press('?')
+  await p.getByRole('dialog', { name: 'Sneltoetsen' }).waitFor({ timeout: 5000 }).catch(() => {})
+  await p.waitForTimeout(300)
+  const keys = await walk('Sneltoetsen')
+  ok(keys[0] === true && keys.every((x) => x === true || x === 'page'), 'the card with the keys ("?"): the same', keys)
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(500)
+  ok((await p.getByRole('dialog').count()) === 0 && (await p.evaluate(() => !!document.activeElement?.matches('aside.panel .brand .icon'))), '…Esc closes it, and the focus is back where it was')
+  ok(p.errors.length === 0, 'no script errors', p.errors)
+  await p.context().close()
+}
+
 // a phone, a guest: the panel open, then a building chosen (the login card)
 {
   const p = await page(b, PHONE)
@@ -73,10 +105,12 @@ const small = (p, selectors) => p.evaluate(async (selectors) => {
   ok(await p.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the phone has a coarse pointer (a finger)')
   await p.getByRole('button', { name: 'Paneel in- of uitklappen' }).click()
   await p.waitForTimeout(600)
+  await p.getByRole('button', { name: /^Weergave/ }).tap()
+  await p.waitForTimeout(600)
   const r = await small(p, [
     '.maplibregl-ctrl-zoom-in', '.maplibregl-ctrl-zoom-out', '.maplibregl-ctrl-compass', '.maplibregl-ctrl-geolocate', '.maplibregl-ctrl-attrib-button',
     'aside.panel .login', 'aside.panel .brand .icon', '.search input', 'aside.panel .layer', 'aside.panel label.also',
-    'aside.panel .legend-card .area', 'aside.panel .legend-card button.row', 'aside.panel label.switch',
+    'aside.panel .legend-card .area', 'aside.panel .legend-card button.row', 'aside.panel .settings-head', 'aside.panel label.switch',
   ])
   ok(r.out.length === 0 && r.seen >= 20, `a phone, a guest: every target in the panel and the map's controls is 44 px under a finger (${r.seen} measured)`, r.out)
   await p.getByRole('button', { name: 'Paneel in- of uitklappen' }).click()
