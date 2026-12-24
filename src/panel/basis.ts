@@ -4,6 +4,7 @@
 // makes a letter better, only what would change it; and it names a report only when the API did (one this user may read).
 import type { RiskKey } from './explanation';
 import { date, enumLabel, raw, show, type Row } from './fields';
+import { byHand } from './summary';
 
 interface Input { key: string; value: number | string | null; source: string | null; report: { type: string; date: string | null } | null; reliability: string | null }
 interface Basis {
@@ -69,6 +70,7 @@ function fromOf(i: Input): string {
 
 function otherLetter(b: Basis, analysis: Row): string | null {
   const from = (...sources: string[]) => b.risks.find((r) => b.deciding.includes(r.key) && sources.includes(r.source ?? ''));
+  if (from('override')) return 'Een nieuwe berekening van het model verandert deze letter niet. Dat kan alleen FunderMaps doen, bijvoorbeeld na nieuw onderzoek.';
   if (from('herstel')) return 'Nieuw onderzoek kan deze letter veranderen.';
   if (from('research', 'quickscan')) return 'Nieuw onderzoek of funderingsherstel kan deze letter veranderen, en ook het verlopen van dit onderzoek.';
   const c = from(...CALCULATED);
@@ -106,15 +108,21 @@ export function whyLabel(analysis: Row | null): WhyLabel | null {
   }
   const reliability = (raw(analysis, 'foundationTypeReliability') as string | null) ?? null;
   const weakest = !b.weakest ? null : b.weakest === 'foundationType' ? TYPE_WEAKEST(reliability) : WEAKEST[b.weakest] ?? null;
+  // set by hand in place of the model's letter: said here, and the model is not named as its maker
+  const byUs = b.risks.filter((r) => r.source === 'override').map((r) => r.key);
+  const decides = b.deciding.filter((k) => byUs.includes(k));
+  const words = byHand(analysis)?.words ?? 'met de hand vastgesteld door FunderMaps';
+  const hand = !decides.length ? null : decides.length === b.deciding.length ? `Deze letter is ${words} en komt niet uit het model.` : `Voor ${list(decides.map((k) => RISK[k]))} is de letter ${words}.`;
   const calculatedAt = b.calculatedAt ? date(b.calculatedAt) : null;
   return {
     letter: b.letter, name,
     sentences: [
       `De ${all ? '' : 'hoogste '}risico-indicatie is ${name.replace(/\((.)/, (_, c: string) => `(${c.toLowerCase()}`)}, ${b.letter === 'a' ? 'voor' : 'door'} ${list(named.map((k) => RISK[k]))}.`,
+      ...(hand ? [hand] : []),
       ...(weakest ? [weakest] : []),
     ],
     other: otherLetter(b, analysis),
-    model: b.modelVersion ? `Model ${b.modelVersion}${calculatedAt ? `, berekend op ${calculatedAt}` : ''}` : null,
+    model: b.modelVersion && byUs.length < b.risks.length ? `Model ${b.modelVersion}${calculatedAt ? `, berekend op ${calculatedAt}` : ''}` : null,
     inputs,
   };
 }
