@@ -138,7 +138,7 @@ const buildingIn = (p, x0, y0, x1, y1) => p.evaluate(({ x0, y0, x1, y1 }) => {
   await p.waitForTimeout(800)
   const moved = await centre(p, low.pand)
   ok(clear(moved, size, [await box(p, 'aside.panel'), await box(p, '.login-card')]), 'a tap on a building low on the screen: brought out from under the login card', { low, moved, card: await box(p, '.login-card') })
-  ok(!/muis/i.test(await p.locator('.settings .hint').textContent()), 'the hint on a phone speaks of fingers, not of a mouse', await p.locator('.settings .hint').textContent())
+  ok(!/muis/i.test(await p.locator('#settings-body .hint').textContent()), 'the hint on a phone speaks of fingers, not of a mouse', await p.locator('#settings-body .hint').textContent())
   ok(p.errors.length === 0, 'no script errors', p.errors)
   await p.context().close()
 }
@@ -289,6 +289,7 @@ const buildingIn = (p, x0, y0, x1, y1) => p.evaluate(({ x0, y0, x1, y1 }) => {
   await accept(p, 15000)
   await started(p)
   await p.waitForFunction(() => window.__ctl.walking, null, { timeout: 15000 }).catch(() => {})
+  await p.getByRole('button', { name: /^Weergave/ }).click()
   await p.locator('label.switch', { hasText: '3D-panden' }).click()
   await p.waitForTimeout(2500)
   const flat = () => p.evaluate(() => { const c = window.__ctl; return { layers: c.flatLayers.length, busy: c.ui.status.busy } })

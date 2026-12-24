@@ -105,10 +105,12 @@ const small = (p, selectors) => p.evaluate(async (selectors) => {
   ok(await p.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the phone has a coarse pointer (a finger)')
   await p.getByRole('button', { name: 'Paneel in- of uitklappen' }).click()
   await p.waitForTimeout(600)
+  await p.getByRole('button', { name: /^Weergave/ }).tap()
+  await p.waitForTimeout(600)
   const r = await small(p, [
     '.maplibregl-ctrl-zoom-in', '.maplibregl-ctrl-zoom-out', '.maplibregl-ctrl-compass', '.maplibregl-ctrl-geolocate', '.maplibregl-ctrl-attrib-button',
     'aside.panel .login', 'aside.panel .brand .icon', '.search input', 'aside.panel .layer', 'aside.panel label.also',
-    'aside.panel .legend-card .area', 'aside.panel .legend-card button.row', 'aside.panel label.switch',
+    'aside.panel .legend-card .area', 'aside.panel .legend-card button.row', 'aside.panel .settings-head', 'aside.panel label.switch',
   ])
   ok(r.out.length === 0 && r.seen >= 20, `a phone, a guest: every target in the panel and the map's controls is 44 px under a finger (${r.seen} measured)`, r.out)
   await p.getByRole('button', { name: 'Paneel in- of uitklappen' }).click()
