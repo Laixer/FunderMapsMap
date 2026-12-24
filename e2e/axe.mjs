@@ -42,6 +42,10 @@ for (const mode of ['light', 'dark']) {
   await accept(p)
   await p.waitForTimeout(3000)
   await audit(p, `guest · public map with its legend · ${mode}`)
+  await p.getByRole('button', { name: /^Weergave/ }).click()
+  await p.waitForTimeout(600)
+  await audit(p, `guest · Weergave open · ${mode}`)
+  await p.getByRole('button', { name: /^Weergave/ }).click()
   // a building chosen: the login card; then a search outside the map's area: the notice with the way back
   await p.locator('.search input').fill(PAND)
   await p.locator('#search-results li[role="option"]').first().waitFor({ timeout: 8000 }).catch(() => {})

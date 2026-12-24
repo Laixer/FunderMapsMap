@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Left panel: brand, address search, the mapset, its subject tabs, the layers with their classes and counts, "Tijdlijn",
 // "Wat als", "Gebiedscijfers", and the display switches.
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { LegendRowView, MapController, UiState } from '@/map/controller';
 import { session } from '@/api/session';
 import SearchBox from './SearchBox.vue';
@@ -108,6 +108,29 @@ const hint = computed(() => [
   session.user ? `${touch ? 'Tik' : 'Klik'} op een pand voor de gegevens` : 'Log in om de gegevens per pand te zien',
   touch ? 'draai en kantel de kaart met twee vingers.' : 'rechtermuisknop of Ctrl + slepen om te draaien.',
 ].join(' · '));
+// "Weergave" folds. Folded, its row says which switch stands otherwise than this device starts with, the ones that take
+// buildings off the map first; trees and quays only where they are drawn, in the 3D view.
+const changed = computed(() => {
+  const { ui } = props;
+  const list: string[] = [];
+  if (ui.ownerOnly) list.push('Filter op eigendom aan');
+  if (ui.flat !== ui.flatDefault) list.push(`3D-panden ${ui.flat ? 'uit' : 'aan'}`);
+  if (!ui.flat && !ui.trees) list.push('Bomen uit');
+  if (!ui.flat && !ui.quays) list.push('Kades en bruggen uit');
+  if (ui.clusters) list.push('Bouwkundige eenheid aan');
+  return list.length > 1 ? `${list[0]} · nog ${list.length - 1}` : list[0] ?? '';
+});
+const settingsEl = ref<HTMLElement | null>(null);
+async function toggleSettings() {
+  props.ctl.setSettingsOpen(!props.ui.settingsOpen);
+  if (!props.ui.settingsOpen) return;
+  await nextTick();
+  const body = bodyEl.value, el = settingsEl.value;
+  if (!body || !el) return;
+  // it is the last part of the list: on to the end, as far as its own heading stays in sight (a low window, a phone)
+  const by = Math.min(body.scrollHeight - body.clientHeight - body.scrollTop, el.getBoundingClientRect().top - body.getBoundingClientRect().top);
+  if (by > 0) body.scrollBy({ top: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
 </script>
 
 <template>
@@ -209,8 +232,13 @@ const hint = computed(() => [
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
         <span><strong>Gebiedscijfers</strong><small>Funderingen, risico en hotspots van uw gebied</small></span>
       </button>
-      <section class="settings">
-        <span class="cap">Weergave</span>
+      <section ref="settingsEl" class="settings">
+        <button type="button" class="settings-head" :aria-expanded="ui.settingsOpen" aria-controls="settings-body" @click="toggleSettings">
+          <span class="cap">Weergave</span><span v-if="!ui.settingsOpen && changed" class="changed">{{ changed }}</span>
+        </button>
+        <!-- how to use the map stays in sight on a first visit; after that it is in the part that folds -->
+        <p v-if="ui.firstVisit && !ui.settingsOpen" class="hint first">{{ hint }}</p>
+        <div v-show="ui.settingsOpen" id="settings-body">
         <div class="switches">
           <label class="switch">3D-panden<input type="checkbox" :checked="!ui.flat" @change="ctl.setView(!($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
           <label class="switch" :class="{ off: ui.flat }">Bomen<input type="checkbox" :checked="ui.trees" :disabled="ui.flat" @change="ctl.setTrees(($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
@@ -219,6 +247,7 @@ const hint = computed(() => [
           <label v-if="ui.owner" class="switch">Filter op eigendom<input type="checkbox" :checked="ui.ownerOnly" @change="ctl.setOwnerOnly(($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
         </div>
         <p class="hint">{{ hint }} Zonder 3D-panden is de kaart plat (2D) en lichter voor telefoon en oudere computers.</p>
+        </div>
       </section>
       <span ref="endEl" class="end" aria-hidden="true"></span>
     </div>
@@ -358,7 +387,16 @@ button.row.focus { background: var(--accent-soft); }
 .all:hover { background: var(--raise); color: var(--ink); }
 .note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
 /* ---- how the map is drawn ---- */
-.settings { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 4px; }
+.settings { border-top: 1px solid var(--line); padding-top: 16px; }
+.settings, #settings-body { display: grid; gap: 4px; }
+/* the heading is the button that folds the rest: its room to click lies in the space around it, so nothing moves */
+.settings-head { display: flex; align-items: center; gap: 12px; width: 100%; margin: -10px 0 -4px; padding: 10px 0 4px; border: 0; border-radius: 6px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.settings-head::after { content: ""; flex: none; width: 14px; height: 14px; margin-left: auto; background: var(--chevron) center / contain no-repeat; transition: transform var(--slow) var(--ease); }
+.settings-head[aria-expanded="true"]::after { transform: rotate(180deg); }
+.settings-head .cap { transition: color var(--fast) ease-out; }
+.settings-head:hover .cap { color: var(--ink); }
+/* folded: a switch that is not as it was, in words */
+.changed { flex: 1; min-width: 0; text-align: right; font-size: 12px; line-height: 16px; margin: -2px 0; color: var(--ink-2); }
 /* one switch to a line: the name left, the switch right, as a list of settings */
 .switches { display: grid; }
 .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; cursor: pointer; font-size: 13.5px; font-weight: 500; color: var(--ink); user-select: none; }
@@ -371,6 +409,7 @@ button.row.focus { background: var(--accent-soft); }
 .switch.off { color: var(--muted); cursor: default; }
 .switch.off .knob { opacity: 0.5; }
 .hint { font-size: 12px; line-height: 1.5; color: var(--muted); margin: 8px 0 0; }
+.hint.first { margin-top: 4px; }
 @media (max-width: 640px) {
   .panel { left: 8px; right: 54px; top: 8px; width: auto; max-height: 62%; }
   .brand { padding: 10px 8px 8px 12px; }
@@ -391,6 +430,7 @@ button.row.focus { background: var(--accent-soft); }
   button.row { align-content: center; }
   .also { min-width: 44px; }
   .area { display: flex; align-items: center; min-height: 44px; margin: -6px 0 2px; }
+  .settings-head { min-height: 44px; margin-top: -14px; padding: 0; }
   .all { position: relative; }
   .all::before { content: ""; position: absolute; inset: -8px 0; }
 }

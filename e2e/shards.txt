@@ -2,5 +2,5 @@
 # each). Every check in run.sh's default list must be on exactly one line: the build job in ci.yml fails otherwise.
 hints token guest login report sim models
 axe sso bundles keys summary why
-ask actions history legend panel
+settings ask actions history legend panel
 select links area layers stats

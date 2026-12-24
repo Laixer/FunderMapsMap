@@ -39,6 +39,8 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
   parts of a combined layer under theirs), no layer name twice, the count and the filter once at its head, the closing
   rows under the classes, classes without buildings folded into one line, "Tijdlijn", "Wat als" and "Gebiedscijfers"
   after it, a computer and a phone;
+- `settings.mjs`: "Weergave" as one row that folds: by mouse and keyboard, remembered, the note of a changed switch,
+  the opened part in view without a jump, the help on a first visit, a computer and a phone, a guest and a user;
 - `bundles.mjs`: "Kaartbundel" as one choice with every mapset, and under it the subjects of the open mapset's own
   layers as tabs that stay inside it (none for a mapset of one subject, none of it for a guest), a computer and a phone;
 - `sim.mjs`: "Wat als" is not in a public mapset: not in the panel, not from a link, not from the chat, no hint, and
@@ -203,6 +205,10 @@ Never point these checks at the live tile server: it limits every caller.
   buildings stand up as blocks from the same tiles, so the map still reads as the 3D one. The 3D engine (three.js, the
   scene, the tile workers and the tileset walk, behind `src/engine/engine3d.ts`) is a part of the build of its own,
   fetched the first time the 3D view is shown: a 2D map downloads none of it.
+- **"Weergave" folds:** the display switches at the foot of the panel are one row until opened; open or folded is
+  remembered in the browser (`fm-settings`). Folded, the row names a switch that stands otherwise than the device starts
+  with ("Filter op eigendom aan", "3D-panden uit"; with more than one, "· nog 2"). How to use the map (click, turn) is
+  under the row on a first visit, and in the part that folds after that.
 - **Trees (a prototype):** in the 3D view, from zoom 15, every tree the BGT has registered stands on the map: the
   BGT's standing trees from our tile server (source `trees`, one tile per map cell of ~600 m, `src/data/trees.ts`;
   the tile server keeps a copy of the BGT's trees from PDOK, refreshed monthly) drawn as one low-poly tree

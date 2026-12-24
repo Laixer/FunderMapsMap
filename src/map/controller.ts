@@ -78,6 +78,12 @@ export interface UiState {
   countArea: boolean;
   /** buildings as plain blocks from our own tiles instead of 3D models: the visitor's choice, or the device's default */
   flat: boolean;
+  /** what `flat` is on this device when the visitor chose nothing: 2D on a phone and without a GPU */
+  flatDefault: boolean;
+  /** "Weergave", the switches at the foot of the layer panel, is open */
+  settingsOpen: boolean;
+  /** nobody looked at a map in this browser before this page was opened */
+  firstVisit: boolean;
   /** the organisation whose buildings "Filter op eigendom" keeps, and whether it is on */
   owner: string | null;
   ownerOnly: boolean;
@@ -133,7 +139,8 @@ export function initialUi(): UiState {
     groups: GROUPS, group: THEMES[0].group, themeId: THEMES[0].id, layers: [],
     // no building outlines (Yorick 2026-10-22: "remove the outline on the 3d buildings, its convoluted") but those of the
     // selected and the hovered building
-    shadows: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', quays: store.get('fm-quays') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
+    shadows: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, flatDefault: false,
+    settingsOpen: store.get('fm-settings') === 'open', firstVisit: store.get('fm-last-mapset') === null, trees: store.get('fm-trees') !== 'off', quays: store.get('fm-quays') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
     status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(), simHere: false,
     filter: { conditions: [], match: 'all', chips: [], summary: '' },
@@ -393,7 +400,8 @@ export class MapController {
     // looked up, as it did when it was part of the page's script.
     const software = softwareDevice();
     const asked = new URLSearchParams(location.search).get('view') ?? store.get('fm-view');
-    const flat = asked === 'flat' || (asked !== '3d' && (software || matchMedia('(max-width: 640px)').matches));
+    ui.flatDefault = software || matchMedia('(max-width: 640px)').matches;
+    const flat = asked === 'flat' || (asked !== '3d' && ui.flatDefault);
     if (!flat) void import('@/engine/engine3d').catch(() => undefined);
     // Who is looking decides which mapsets there are: a user has their organisation's, and any public one by its
     // link; a guest only public ones. Every view is a mapset's view, as on the current map: its layers, inside its
@@ -770,6 +778,12 @@ export class MapController {
     this.ui.countArea = on;
     store.set('fm-count-area', on ? 'on' : 'off');
     this.renderCountArea();
+  }
+
+  /** "Weergave" open or folded; remembered in this browser */
+  setSettingsOpen(on: boolean) {
+    this.ui.settingsOpen = on;
+    store.set('fm-settings', on ? 'open' : 'closed');
   }
 
   setTrees(on: boolean) {

@@ -106,6 +106,8 @@ await p.context().close()
   await q.mouse.move(at.x, at.y, { steps: 4 })
   await q.waitForTimeout(600)
   ok((await focus()).row === null && !(await q.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.row'), at)), '…off the rows: every colour back')
+  // ("Weergave" open: the list is then longer than this window, so it can scroll below)
+  await q.evaluate(() => window.__ctl.setSettingsOpen(true))
   // a filter: its chips come over the layers, and a class slides under the still pointer
   await q.evaluate(() => window.__ctl.setFilter([{ field: 'construction_year', op: 'gte', value: 1900 }]))
   await q.locator('.legend-card .chip').first().waitFor({ timeout: 10000 }).catch(() => {})
