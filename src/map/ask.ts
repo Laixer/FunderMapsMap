@@ -46,7 +46,7 @@ let nextId = 1;
 function errorText(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 429) return 'Even geduld: je hebt het maximum aantal vragen per uur bereikt.';
-    if (e.status === 503) return 'De kaartassistent is nu niet beschikbaar.';
+    if (e.status === 503) return 'Vraag de kaart werkt op dit moment niet. De kaart zelf werkt gewoon.';
     if (e.status === 400) return 'Die vraag kon de kaart niet lezen. Maak hem korter of stel hem anders.';
     if (e.status === 401) return 'Je bent niet meer ingelogd.';
     return 'Er ging iets mis bij de kaartassistent. Probeer het zo nog eens.';
