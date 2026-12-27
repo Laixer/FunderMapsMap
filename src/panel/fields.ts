@@ -15,12 +15,17 @@ export const date = (v: unknown) => {
   return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'numeric', year: 'numeric' });
 };
 const NAP = unit('m t.o.v. NAP'), MM = unit('mm'), M = unit('m'), MM_YEAR = unit('mm/jaar');
+/** a depth below the surface: a negative one is water that stands above it, said in words and not as a minus below it */
+const DEPTH = (v: unknown) => {
+  const metres = nf2.format(Math.abs(num(v)));
+  return metres === nf2.format(0) ? 'Op maaiveldhoogte' : `${metres} m ${num(v) > 0 ? 'onder' : 'boven'} maaiveld`;
+};
 const scale = (v: unknown) => `1:${num(v).toFixed(0)}`;
 
 const FORMAT: Record<string, (v: unknown) => string> = {
   restorationCosts: (v) => euro.format(num(v)), velocity: MM_YEAR, settlementSpeed: MM_YEAR, surfaceArea: unit('m²'),
   height: M, drystand: M, dewateringDepth: M, pileDistanceLength: M, concreteChargerLength: M,
-  groundWaterLevel: unit('m beneden maaiveldniveau'),
+  groundWaterLevel: DEPTH,
   groundLevel: NAP, groundwaterLevelNet: NAP, groundwaterLevelTemp: NAP, pileHeadLevel: NAP, pileTipLevel: NAP, foundationDepth: NAP,
   constructionLevel: NAP, woodLevel: NAP, masonLevel: NAP, thresholdFrontLevel: NAP, thresholdBackLevel: NAP,
   pileDiameterTop: MM, pileDiameterBottom: MM, woodPenetrationDepth: MM, crackIndoorSize: MM, crackFacadeFrontSize: MM,
