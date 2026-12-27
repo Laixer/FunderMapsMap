@@ -8,6 +8,7 @@ import { MAP, accept, browser, done, login, ok, page, post } from './lib.mjs'
 const cases = JSON.parse(readFileSync(new URL('./why-cases.json', import.meta.url), 'utf8'))
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 const { whyLabel } = await vite.ssrLoadModule('/src/panel/basis.ts')
+const { show } = await vite.ssrLoadModule('/src/panel/fields.ts')
 const { summaryOf } = await vite.ssrLoadModule('/src/panel/summary.ts')
 const { explanationOf } = await vite.ssrLoadModule('/src/panel/explanation.ts')
 const short = (a) => summaryOf({ analysis: a, inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], reportsFailed: false, assessments: [] }, 2026).join(' ')
@@ -31,6 +32,15 @@ ok(w.vfo.sentences.length === 1 && w.vfo.inputs.drystandRisk[0].from === 'Verken
 ok(!/\d{4}|nderzoek,/.test(JSON.stringify(w.hidden.inputs)), 'a report the API does not name is not named here', w.hidden.inputs)
 ok(w.year.sentences[1].startsWith('Er is alleen een bouwjaar') && w.block.sentences[1].includes('bouwblok'), 'only a build year, and a letter from the block', [w.year.sentences, w.block.sentences])
 ok(w.next.inputs.bioInfectionRisk.some((i) => i.key === 'pineShare') && !JSON.stringify([w.next, explanationOf(cases.next), short(cases.next)]).includes('paallengte'), 'model-2027.1: wood species and age, nowhere the pile length', [w.next, explanationOf(cases.next), short(cases.next)])
+// the level is a depth: water above the surface is negative, and never shown as a minus below it
+is([0.62, '-0.62', 12.5, 0, '-0.004', null].map((v) => show('analysis', 'groundWaterLevel', v)), ['0,62 m onder maaiveld', '0,62 m boven maaiveld', '12,50 m onder maaiveld', 'Op maaiveldhoogte', 'Op maaiveldhoogte', 'Geen data'], 'the groundwater below, above and at the surface')
+// the groundwater as the weakest input: said to be from the map only when the API says so
+const water = (source) => { const a = structuredClone(cases.drawing); for (const r of a.explanation.basis.risks) for (const i of r.inputs) if (i.key === 'groundwater') i.source = source; return whyLabel(a).sentences[1] }
+is(['map', 'report_or_map', 'report'].map(water), [
+  'Het zwakste gegeven is het grondwater: dat komt van een landelijke kaart en is niet bij dit pand gemeten.',
+  'Het zwakste gegeven is het grondwater: dat komt van een landelijke kaart of uit een rapport over dit pand. Welke van de twee is hier niet bekend.',
+  'Het funderingstype en het grondwater komen uit een rapport over dit pand. Toch blijft de risico-indicatie een schatting.'], 'the groundwater: from the map, not known, or measured')
+ok(water('map') === w.drawing.sentences[1], 'model-2026.3 says what it said')
 ok(short(cases.predicted).includes('paallengte'), 'model-2026.3 keeps the pile length')
 // never another letter than "In het kort" and the tiles, and no promise of a better one
 for (const [k, a] of Object.entries(cases)) {

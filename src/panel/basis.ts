@@ -37,7 +37,6 @@ const FROM: Record<string, string> = {
   satellite: 'Satellietmeting', soil_map: 'Door het model bepaald, uit de diepte van de zandlaag', municipality: 'Door het model bepaald, uit onderzoek in de gemeente', bag: 'BAG', repair: 'Vastgelegd bij dit pand',
 };
 const WEAKEST: Record<string, string> = {
-  groundwater: 'Het zwakste gegeven is het grondwater: dat komt van een landelijke kaart en is niet bij dit pand gemeten.',
   pileLength: 'Het zwakste gegeven is de paallengte: die is afgeleid van de ondergrond, niet gemeten.',
   pineShare: 'Het zwakste gegeven is de houtsoort: die is afgeleid van onderzoek in de gemeente.',
   constructionYear: 'Er is alleen een bouwjaar: verder is er te weinig bekend om te rekenen.',
@@ -46,6 +45,12 @@ const WEAKEST: Record<string, string> = {
 const TYPE_WEAKEST = (reliability: string | null) => reliability === 'indicative'
   ? 'Het zwakste gegeven is het funderingstype: dat is geschat, niet vastgesteld.'
   : 'Het zwakste gegeven is het funderingstype: dat is afgeleid van onderzochte panden in de buurt.';
+/** The model of 2026 always reads the map; a later one also a level from a report, and the API says which, or that it does not know. */
+const WATER_WEAKEST = (source: string | null | undefined) => source === 'map'
+  ? 'Het zwakste gegeven is het grondwater: dat komt van een landelijke kaart en is niet bij dit pand gemeten.'
+  : source === 'report'
+    ? 'Het funderingstype en het grondwater komen uit een rapport over dit pand. Toch blijft de risico-indicatie een schatting.'
+    : 'Het zwakste gegeven is het grondwater: dat komt van een landelijke kaart of uit een rapport over dit pand. Welke van de twee is hier niet bekend.';
 const CALCULATED = ['model', 'research_bound', 'skew_signal'];
 const list = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} en ${items[items.length - 1]}`);
 
@@ -105,7 +110,8 @@ export function whyLabel(analysis: Row | null): WhyLabel | null {
     }));
   }
   const reliability = (raw(analysis, 'foundationTypeReliability') as string | null) ?? null;
-  const weakest = !b.weakest ? null : b.weakest === 'foundationType' ? TYPE_WEAKEST(reliability) : WEAKEST[b.weakest] ?? null;
+  const water = b.risks.find((r) => b.deciding.includes(r.key) && r.inputs.some((i) => i.key === 'groundwater'))?.inputs.find((i) => i.key === 'groundwater');
+  const weakest = !b.weakest ? null : b.weakest === 'foundationType' ? TYPE_WEAKEST(reliability) : b.weakest === 'groundwater' ? WATER_WEAKEST(water?.source) : WEAKEST[b.weakest] ?? null;
   const calculatedAt = b.calculatedAt ? date(b.calculatedAt) : null;
   return {
     letter: b.letter, name,
