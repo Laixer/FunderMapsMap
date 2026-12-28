@@ -5,6 +5,7 @@ import { reactive } from 'vue';
 import { loadAssessments, writeAssessment, type Letter, type OwnAssessment } from '@/api/assessment';
 import { addAction, addStatus, loadFollowUps, type FollowUps, type Kind, type NewStatus } from '@/api/actions';
 import { api, ApiError } from '@/api/client';
+import { loadEnergyLabel, type EnergyLabel } from '@/api/energy-label';
 import { API, MELDEN } from '@/config';
 import type { Row } from './fields';
 
@@ -46,6 +47,8 @@ export interface PanelData {
   assessmentsReady: boolean;
   /** what the user's organisations do about this building (FunderMapsStudio #230); [] when their map does not hold it */
   followUps: FollowUps[];
+  /** the registered energy label in words (FunderMapsStudio #265); null when the API does not give it */
+  energyLabel: EnergyLabel | null;
 }
 
 const isOutsideArea = (e: unknown) => e instanceof ApiError && e.status === 403 && (e.body as { code?: unknown } | null)?.code === 'outside_area';
@@ -55,7 +58,7 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   const id = `NL.IMBAG.PAND.${pand}`;
   const d = reactive<PanelData>({
     pand, ready: false, failed: false, outsideArea: false, place: null, analysis: null, statistics: undefined, subsidence: [], reportsReady: false, reportsFailed: false,
-    inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], incidents: [], assessments: [], assessmentsReady: false, followUps: [],
+    inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], incidents: [], assessments: [], assessmentsReady: false, followUps: [], energyLabel: null,
   });
   const alive = () => !signal.aborted;
   const first = Promise.allSettled([
@@ -68,6 +71,7 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   // not a billed call, and [] for most users (and for an API that does not have it yet)
   void loadAssessments(pand, signal).then((list) => { if (alive()) { d.assessments = list; d.assessmentsReady = true; } });
   void loadFollowUps(pand, signal).then((list) => { if (alive()) d.followUps = list; });
+  void loadEnergyLabel(pand, signal).then((e) => { if (alive()) d.energyLabel = e; });
   const byDate = (a: Row, b: Row) => String(b.create_date ?? '').localeCompare(String(a.create_date ?? ''));
   Promise.allSettled([
     api<{ incidents: Row[]; inquiries: Row[]; inquiry_samples: Row[]; recoveries: Row[]; recovery_samples: Row[] }>(`report/${id}`, { signal }),
