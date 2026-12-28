@@ -30,6 +30,7 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
 - `summary.mjs`: "In het kort" in the building panel: its sentences for every kind of answer, that they never
   contradict what stands beside them (all combinations), then its place, no
   jump while the reports load, reports that fail, a computer and a phone, light and dark;
+- `ground.mjs`: "Onder dit pand" is not in a build that does not ask for it, and its arithmetic (no browser);
 - `report.mjs`: the summary of a research report in the panel's research view, with its pages and its AI mark; nothing
   without an approved one.
 - `stats.mjs`: the building panel's statistics, drawn by our own code (`src/panel/StatChart.vue`, no chart library):
@@ -242,6 +243,13 @@ Never point these checks at the live tile server: it limits every caller.
 
 No private data lives in this repository or the bundle.
 
+## The ground under a building (a trial, off)
+
+"Onder dit pand" lifts a block of ground out of the 3D view with the houses on it, cut along the front of the chosen
+building (`src/ground/view.ts`, `src/engine/ground.ts`). The soil comes from TNO's GeoTOP (open data, CC0): a national
+model in blocks of 100 x 100 x 0.5 m, not a measurement at a building, and the texts say so. Piles are solid only when
+their depth was recorded; otherwise they are drawn as a possibility, and not at all when the foundation is unknown.
+
 ## Settings (build time)
 
 | Variable | Default |
@@ -252,6 +260,7 @@ No private data lives in this repository or the bundle.
 | `VITE_LOGIN_HOST` | `https://maps.fundermaps.com` |
 | `VITE_CONTACT_EMAIL` | `info@fundermaps.com` |
 | `VITE_ALL_LAYERS` | unset; `1` shows every layer without a mapset (never for production) |
+| `VITE_GROUND` | unset; the folder with ground files switches on the trial "Onder dit pand" (`src/ground/`, `tools/ground/make-tiles.py`). Unset, a build holds none of its code |
 | `VITE_PDOK_LOCATIONSERVICE` | `https://api.pdok.nl/bzk/locatieserver/search/v3_1` |
 | `VITE_3D_URL` | `https://api.pdok.nl/kadaster/3d-basisvoorziening/ogc/v1/collections/gebouwen/` |
 | `VITE_3D_ROOT` | `3dtiles?f=json` (3D BAG: `tileset.json`) |
