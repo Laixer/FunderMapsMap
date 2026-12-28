@@ -28,8 +28,9 @@
 //                           (default true), makes the next write answer this status, takes the routes away (an API
 //                           without them), and names how many organisations of the user hold the building (default 1);
 //                           POST /__mapsets {wide} gives the user a third mapset whose layers cover all six subjects;
-//                           POST /__panel {analysis, report, delay, fail, assessments} puts values over the panel's
-//                           analysis and reports, holds the reports back (ms) or fails them, gives own assessments;
+//                           POST /__panel {analysis, report, delay, fail, outside, assessments} puts values over the panel's
+//                           analysis and reports, holds the reports back (ms) or fails them, puts the building outside the
+//                           organisation's area, gives own assessments;
 //                           POST /__src {src} makes the tokens name these sources (null: none); POST /__sso {error,
 //                           busy} makes the next SSO start come back with ?sso_error=<error> and the next <busy>
 //                           lookups answer 429; GET /__log; POST /__reset.
@@ -86,7 +87,7 @@ const CONTRACTOR = { id: 'uitvoerder-1', name: 'Uitvoerders', slug: 'uitvoerders
 const CONTRACTORS = ['KCAF', 'Gemeente Rotterdam', 'Ingenieursbureau Rotterdam', 'Voorbeeld B.V.']
 let contractor = false
 /** what POST /__panel puts over the building panel's answers, for its summary */
-const PLAIN = { analysis: {}, report: {}, delay: 0, fail: false, assessments: null }
+const PLAIN = { analysis: {}, report: {}, delay: 0, fail: false, outside: false, assessments: null }
 let panel = PLAIN
 /** a building in another municipality, 3 km east of the grid: outside the public map's fence, no data tiles there */
 const ELSEWHERE = { id: '0599100000000001', lon: CENTER[0] + 0.044, lat: CENTER[1] + 0.002 }
@@ -360,6 +361,7 @@ http.createServer(async (req, res) => {
         municipality_name: 'Voorbeeldstad', municipality_external_id: 'GM0344', state_name: 'Utrecht', state_external_id: 'PV26' })
     }
     if (/^\/api\/(product|report|incident|assessment)\//.test(p) && !user) return send(res, 401, { message: 'Unauthorized' })
+    if (panel.outside && /^\/api\/(product|report|incident)\//.test(p)) return send(res, 403, { message: 'Dit pand ligt buiten het gebied van uw organisatie.', code: 'outside_area' })
     // as on the live map, where the tiles and the analysis come from the same table: type, build year, risks and herstel
     const tile = BUILDINGS.find((x) => x.props.building_id.endsWith(/(\d{16})/.exec(p)?.[1] ?? '-'))?.props ?? {}
     const tileOf = Object.fromEntries(['construction_year', 'foundation_type', 'foundation_type_reliability', 'recovery_type', 'drystand_risk', 'dewatering_depth_risk', 'bio_infection_risk', 'unclassified_risk'].filter((k) => k in tile).map((k) => [k, tile[k]]))

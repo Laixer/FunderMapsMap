@@ -22,6 +22,9 @@ import { placeholderOf, summaryOf } from './summary';
 import { WATER_CLASSES } from '@/map/flood';
 import StatisticsDialog from './StatisticsDialog.vue';
 import { openFigures } from '@/ui/figures';
+import { contactsOf } from '@/api/contacts';
+import { session } from '@/api/session';
+import { CONTACT_EMAIL } from '@/config';
 
 /** `model`: the model the map shows when that is another one than the one in use (which this panel always shows) */
 const props = defineProps<{ pand: string; info: NonNullable<UiState['info']>; orbiting?: boolean; model?: string; /** "Hoosbui" is on: this building's class and water */ water?: UiState['sim']['building'] }>();
@@ -85,6 +88,7 @@ watch(() => [data.value?.reportsReady, view.value], () => {
 });
 
 const place = computed(() => data.value?.place ?? null);
+const areaMail = computed(() => `mailto:${(session.user && contactsOf(session.user)[0]?.email) || CONTACT_EMAIL}?subject=${encodeURIComponent('Het gebied van onze organisatie in FunderMaps')}`);
 const a = computed(() => data.value?.analysis ?? null);
 const title = computed(() => (place.value?.street ? `${place.value.street} ${place.value.building_number ?? ''}`.trim() : props.info.title));
 const postal = computed(() => {
@@ -307,6 +311,10 @@ const ICON = {
       <div class="skeletons"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
       <div class="skeleton list"></div>
     </div>
+    <div v-else-if="data.outsideArea" class="body">
+      <h3>Buiten het gebied van uw organisatie</h3>
+      <p class="muted">Dit pand ligt buiten het gebied van de kaart van uw organisatie. Wilt u hier ook gegevens zien? <a :href="areaMail">Neem contact op</a>.</p>
+    </div>
     <div v-else-if="data.failed" class="body">
       <h3>Geen data beschikbaar</h3>
       <p class="muted">De informatie over dit pand kon niet geladen worden. Selecteer een ander pand op de kaart.</p>
@@ -475,6 +483,7 @@ const ICON = {
 </template>
 
 <style scoped>
+.muted a { color: var(--accent-text); }
 /* The building's card. 16 px to its edge, 16 px between its parts; beside MapLibre's buttons, above the scale. */
 .bp { position: absolute; z-index: 3; top: 16px; right: 64px; width: 384px; max-height: calc(100% - 72px); display: flex; flex-direction: column; overflow: hidden; }
 /* in from the side and out again (pages/MapView.vue) */
