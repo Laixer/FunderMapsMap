@@ -30,6 +30,8 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
 - `summary.mjs`: "In het kort" in the building panel: its sentences for every kind of answer, that they never
   contradict what stands beside them (all combinations), then its place, no
   jump while the reports load, reports that fail, a computer and a phone, light and dark;
+- `ground.mjs`: "Ondergrond" in the building panel: who gets it (the host's switch), its words for every kind of building
+  and of region, no second billed call, the drawing without 3D, and the block of ground in the 3D view and back;
 - `report.mjs`: the summary of a research report in the panel's research view, with its pages and its AI mark; nothing
   without an approved one.
 - `stats.mjs`: the building panel's statistics, drawn by our own code (`src/panel/StatChart.vue`, no chart library):
@@ -242,6 +244,31 @@ Never point these checks at the live tile server: it limits every caller.
 
 No private data lives in this repository or the bundle.
 
+## "Ondergrond": the ground under a building
+
+A view of the building panel, for logged-in users only: the layers of soil under the building, from where down there is
+firm sand, the groundwater and the piles. In the 3D view the ground itself comes up out of the map with the houses that
+stand on it, cut along the front of the building; the houses around it go down meanwhile.
+
+- **The soil** is TNO's GeoTOP (open data, CC0), a national model in blocks of 100 x 100 x 0.5 m: some 30,000 small files,
+  78 MB in all, beside this app on its host under `/ground/` and never in this repo or its build (FunderMapsWorker
+  `ops/ground/` makes them, checks them and puts them there; the format is at `parseTile`, `src/ground/tiles.ts`).
+- **Who sees it** is in `/ground/switch.json` there: `{"for": "off" | "staff" | "users", "release": "v…"}`. No file, or one that
+  makes no sense, is off. It hides a view, it protects nothing: the soil is public, and what is said of the building
+  comes from the API's own answers to this user.
+- **How sure**: the model says nothing certain about one building. Per region the files say in which range real soundings
+  found firm sand around the model's; the words follow that (`src/ground/facts.ts`): a depth with its range, only a range, or
+  that it cannot be said. Where the model has no data yet the view says so.
+- **The piles** are drawn as recorded only when a report this user may see gives their depth. Otherwise open and fading,
+  with "Zo zou het kunnen zijn"; not at all when the foundation is unknown, repaired, or not on piles.
+- **Nothing is asked twice**: it uses the answers the panel already has (the analysis is a billed call), also when a 2D map
+  borrows the 3D view for the block.
+- **Not on every device**: without a GPU, with very little memory or with "save data" the panel's drawing of the layers is all
+  there is, with a button to try. A device that turns out too slow while the block rises is remembered for a month
+  (`src/ground/device.ts`).
+- **Colours**: the soil is in greys and browns with hardly any colour, so nothing in it reads as a risk class; the piles
+  have the colours of the foundation types.
+
 ## Settings (build time)
 
 | Variable | Default |
@@ -252,6 +279,7 @@ No private data lives in this repository or the bundle.
 | `VITE_LOGIN_HOST` | `https://maps.fundermaps.com` |
 | `VITE_CONTACT_EMAIL` | `info@fundermaps.com` |
 | `VITE_ALL_LAYERS` | unset; `1` shows every layer without a mapset (never for production) |
+| `VITE_GROUND` | `/ground`, beside the map on its own host |
 | `VITE_PDOK_LOCATIONSERVICE` | `https://api.pdok.nl/bzk/locatieserver/search/v3_1` |
 | `VITE_3D_URL` | `https://api.pdok.nl/kadaster/3d-basisvoorziening/ogc/v1/collections/gebouwen/` |
 | `VITE_3D_ROOT` | `3dtiles?f=json` (3D BAG: `tileset.json`) |

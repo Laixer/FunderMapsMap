@@ -1,0 +1,22 @@
+/* The words on the block of ground (view.ts): the map's own type, with the light edge its street names have. */
+.ground-labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; --ground-ink: #2B313A; --ground-halo: rgba(255, 255, 255, 0.92); }
+:root[data-theme="dark"] .ground-labels { --ground-ink: #DDE3EA; --ground-halo: rgba(18, 22, 28, 0.92); }
+.gl {
+  position: absolute; top: 0; left: 0; contain: layout style; margin-top: -8px; white-space: nowrap; font-family: var(--font); font-size: 12px; font-weight: 500; line-height: 16px; color: var(--ground-ink);
+  -webkit-text-stroke: 3px var(--ground-halo); paint-order: stroke fill;
+}
+.gl b { font-weight: 650; }
+.gl.beside { padding-left: 18px; }
+/* the range the sand mostly lies in: a bracket as high as the range */
+.gl.range { margin-top: 0; height: var(--h, 0); display: flex; align-items: center; gap: 4px; }
+.gl.range::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 6px; border: 1.5px solid currentColor; border-left: 0; border-radius: 0 3px 3px 0; }
+.gl.water::before { content: ""; position: absolute; left: 4px; top: 7px; width: 10px; height: 2px; border-radius: 1px; background: #3D9BFF; }
+/* what must not be taken for a fact, in the panel's own quiet chip */
+.gl.piles { margin-top: -12px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 99px; translate: -50% 0; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-s); -webkit-text-stroke: 0; }
+@media (max-width: 640px) {
+  /* no room beside the cut: the words stand on it */
+  .gl.beside { padding: 0 16px 0 0; translate: -100% 0; }
+  .gl.range::before { left: auto; right: 4px; border: 1.5px solid currentColor; border-right: 0; border-radius: 3px 0 0 3px; }
+  .gl.water { margin-top: 3px; padding-right: 6px; }
+  .gl.water::before { display: none; }
+}
