@@ -74,8 +74,7 @@ export function parseTile(b: Uint8Array): GroundTile {
   return { top: (((b[4] | (b[5] << 8)) << 16) >> 16) / 2, layers, heads: b.slice(8, 308), soil };
 }
 
-async function gunzip(res: Response): Promise<Uint8Array> {
-  const raw = new Uint8Array(await res.arrayBuffer());
+async function gunzip(raw: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   // a server that names the encoding has it unpacked by the browser already
   if (raw[0] !== 0x1f || raw[1] !== 0x8b) return raw;
   return new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
@@ -87,7 +86,7 @@ const level = (t: GroundTile, v: number) => (v === NONE ? null : t.top - v * LAY
 export class GroundSource {
   private index: Promise<GroundIndex> | null = null;
   private tiles = new Map<string, Promise<GroundTile | null>>();
-  /** bytes received, for the status line and the measurements */
+  /** bytes of ground received */
   bytes = 0;
   private base: string;
 
@@ -114,8 +113,9 @@ export class GroundSource {
       t = fetch(`${this.base}/${key}.grd`)
         .then(async (r) => {
           if (!r.ok) throw new Error(`ground: ${r.status}`);
-          this.bytes += Number(r.headers.get('content-length') ?? 0);
-          return parseTile(await gunzip(r));
+          const raw = new Uint8Array(await r.arrayBuffer());
+          this.bytes += raw.length;
+          return parseTile(await gunzip(raw));
         })
         .catch((err) => { console.error(err); this.tiles.delete(key); return null; });
       this.tiles.set(key, t);

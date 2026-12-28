@@ -38,7 +38,7 @@ export class GroundView {
   private asked = 0;
   private pill: HTMLButtonElement;
   private labels: HTMLDivElement;
-  private anchors: { el: HTMLElement; at: [number, number, number]; to?: [number, number, number] }[] = [];
+  private anchors: { el: HTMLElement; beside: boolean; at: [number, number, number]; to?: [number, number, number] }[] = [];
   private pillAt: XY | null = null;
   private before: { center: [number, number]; zoom: number; pitch: number; bearing: number } | null = null;
   /** which buildings come up with the block, around where the others go down, and which way the cut faces */
@@ -150,7 +150,7 @@ export class GroundView {
   private async raise(view: TileView, feature: number, id: string, street: number, b: GroundBuilding, facts: GroundFacts) {
     const layer = this.host.layer()!, { map } = this.host;
     const { GroundScene } = await import('@/engine/ground');
-    const walls = layer.footprint(view, feature);
+    const model = this.modelOf(view, feature), walls = layer.footprint(view, model);
     if (!walls.length) return;
     const [a, m] = this.front(layer, walls, id, view);
     // the block: along the front, from just before it to behind the houses
@@ -195,6 +195,7 @@ export class GroundView {
     });
     const from = u0 - (mid - width / 2), len = u1 - u0;
     this.scene.setPiles(this.pilesFor(b, facts, from, len), facts.piles !== 'known', b.kind === 'concrete', small ? 0.34 : 0.42);
+    if (model !== feature) layer.setSelected(view, model);
     layer.setGuest(this.scene);
     this.host.quiet(true);
     this.lift = { inside, x: m[0], y: m[1], down, front: n };
@@ -203,6 +204,17 @@ export class GroundView {
     layer.setSinkScale(down, matchMedia('(prefers-reduced-motion: reduce)').matches);
     this.label(facts, b, at, mid, width, face, down, from, len);
     this.look(layer, at(mid, face), n, width, down, small);
+  }
+
+  /** the building's model: the 3D tiles hold a building twice, as its flat footprint and as its model, and either can be the chosen one */
+  private modelOf(view: TileView, feature: number): number {
+    const { id } = view.tile.features[feature];
+    let best = feature, high = -1;
+    for (const part of view.tile.parts) for (let f = 0; f < part.featureTriStart.length - 1; f++) {
+      if (view.tile.features[f].id !== id || part.featureTriStart[f + 1] <= part.featureTriStart[f]) continue;
+      if (part.featureBoxes[f * 6 + 5] > high) { high = part.featureBoxes[f * 6 + 5]; best = f; }
+    }
+    return best;
   }
 
   /**
@@ -259,16 +271,16 @@ export class GroundView {
   private label(facts: GroundFacts, b: GroundBuilding, at: (s: number, t: number) => XY, mid: number, width: number, face: number, down: number, from: number, len: number) {
     this.labels.replaceChildren();
     this.anchors = [];
+    // seen from the front, `along` runs from right to left (the frame is mirrored: y = south)
+    const left = width * 0.97, right = 0;
     const add = (cls: string, html: string, s: number, d: number, d2?: number) => {
       const el = document.createElement('span');
       el.className = `gl ${cls}`;
       el.innerHTML = html;
       this.labels.append(el);
       const p = at(mid - width / 2 + s, face), q: [number, number, number] = [p[0], p[1], -d];
-      this.anchors.push({ el, at: q, to: d2 === undefined ? undefined : [p[0], p[1], -d2] });
+      this.anchors.push({ el, beside: s === right, at: q, to: d2 === undefined ? undefined : [p[0], p[1], -d2] });
     };
-    // seen from the front, `along` runs from right to left (the frame is mirrored: y = south)
-    const left = width * 0.97, right = 0;
     for (const l of facts.layers) {
       const to = Math.min(down, l.to);
       if (to - l.from >= 1.4) add(`soil ${l.soil}`, SOIL[l.soil].name, left, (l.from + to) / 2);
@@ -297,7 +309,10 @@ export class GroundView {
     const { down, front } = this.lift!, look = (map.getBearing() * Math.PI) / 180;
     const seen = -Math.sin(look) * front[0] + Math.cos(look) * front[1];
     this.labels.style.opacity = String(Math.min(1, Math.max(0, up / down - 0.75) * 4) * Math.min(1, Math.max(0, (seen - 0.35) * 5)));
+    // turned so far that the block's own side comes behind them, the words beside the cut would stand on it
+    const beside = phone() ? 1 : 1 - Math.min(1, Math.max(0, (-Math.sin(look) * front[1] - Math.cos(look) * front[0]) * 8));
     for (const a of this.anchors) {
+      if (a.beside) a.el.style.opacity = String(beside);
       const p = layer.screenOf(a.at[0], a.at[1], a.at[2] + up);
       a.el.hidden = !p;
       if (!p) continue;
@@ -314,12 +329,12 @@ export class GroundView {
    * middle of the free part of the map, as large as fits. The map is moved by the point on the ground it looks at; the
    * block stands above the ground and in front of that point, so it is worked out from where the camera has to be.
    */
-  private look(layer: BuildingLayer, at: XY, n: XY, width: number, down: number, small: boolean) {
+  private look(layer: BuildingLayer, at: XY, n: XY, width: number, down: number, small: boolean, turn = small ? 12 : 20) {
     const { map } = this.host, c = map.getCenter(), w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
     this.before ??= { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
     // the card is on the right, or over the foot of a phone; the panels are away
     const f = small ? { x0: 6, x1: w - 6, y0: 14, y1: h * 0.58 } : { x0: 20, x1: w - 410, y0: 20, y1: h - 50 };
-    const pitch = 77, turn = small ? 12 : 20, bearing = (Math.atan2(-n[0], n[1]) * 180) / Math.PI + turn;
+    const pitch = 77, bearing = (Math.atan2(-n[0], n[1]) * 180) / Math.PI + turn;
     const t = (pitch * Math.PI) / 180, b = (bearing * Math.PI) / 180;
     const tall = down + 14, middle = tall / 2;
     // metres per pixel at the block; the near end and the words beside the cut need some room
