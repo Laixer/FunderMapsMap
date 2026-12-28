@@ -4,7 +4,7 @@
 import { reactive } from 'vue';
 import { loadAssessments, writeAssessment, type Letter, type OwnAssessment } from '@/api/assessment';
 import { addAction, addStatus, loadFollowUps, type FollowUps, type Kind, type NewStatus } from '@/api/actions';
-import { api } from '@/api/client';
+import { api, ApiError } from '@/api/client';
 import { API, MELDEN } from '@/config';
 import type { Row } from './fields';
 
@@ -27,6 +27,8 @@ export interface PanelData {
   /** the place and the analysis are in (or one of them failed) */
   ready: boolean;
   failed: boolean;
+  /** …because the building is not in the area of the user's organisation */
+  outsideArea: boolean;
   place: Place | null;
   analysis: Row | null;
   /** undefined while loading, null when it failed */
@@ -46,17 +48,19 @@ export interface PanelData {
   followUps: FollowUps[];
 }
 
+const isOutsideArea = (e: unknown) => e instanceof ApiError && e.status === 403 && (e.body as { code?: unknown } | null)?.code === 'outside_area';
+
 /** id = the 16-digit pand number */
 export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   const id = `NL.IMBAG.PAND.${pand}`;
   const d = reactive<PanelData>({
-    pand, ready: false, failed: false, place: null, analysis: null, statistics: undefined, subsidence: [], reportsReady: false, reportsFailed: false,
+    pand, ready: false, failed: false, outsideArea: false, place: null, analysis: null, statistics: undefined, subsidence: [], reportsReady: false, reportsFailed: false,
     inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], incidents: [], assessments: [], assessmentsReady: false, followUps: [],
   });
   const alive = () => !signal.aborted;
   const first = Promise.allSettled([
     api<Place>(`geocoder/building-info/${id}`, { signal }).then((p) => { d.place = p; }),
-    api<Row>(`product/${id}/analysis`, { signal }).then((a) => { d.analysis = a; }),
+    api<Row>(`product/${id}/analysis`, { signal }).then((a) => { d.analysis = a; }, (e) => { d.outsideArea = isOutsideArea(e); throw e; }),
   ]).then((r) => { if (alive()) { d.failed = r.some((x) => x.status === 'rejected'); d.ready = true; } });
   void first;
   api<Statistics>(`product/${id}/statistics`, { signal }).then((s) => { d.statistics = s; }, () => { if (alive()) d.statistics = null; });

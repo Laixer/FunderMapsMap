@@ -35,6 +35,18 @@ ok(main.includes('-2,31') && /mm\/jaar/.test(main), 'subsidence with its unit, t
 const api = (await stubLog()).api
 ok(api.some((c) => c.includes(`/product/NL.IMBAG.PAND.${PAND}/analysis`)) && api.some((c) => c.includes(`/report/NL.IMBAG.PAND.${PAND}`)), 'the panel asked the API for the analysis and the reports', api.filter((c) => /product|report/.test(c)))
 ok(p.errors.length === 0, 'no script errors', p.errors)
+// a building outside the organisation's area: its address, one sentence that says so with whom to ask, no facts and no PDF
+{
+  await post('/__panel', { outside: true })
+  await p.goto(`${MAP}${LINK}?view=flat`)
+  await p.getByText('Buiten het gebied van uw organisatie').waitFor({ timeout: 30000 }).catch(() => {})
+  const t = await text('aside.bp')
+  ok(t.includes('Voorbeeldstraat 12') && t.includes('Dit pand ligt buiten het gebied van de kaart van uw organisatie.') && !t.includes('Geen data beschikbaar'), 'a building outside the area: the address and a sentence that says so', t.slice(0, 300))
+  ok(/^mailto:.+@/.test((await p.getByRole('link', { name: 'Neem contact op' }).getAttribute('href').catch(() => '')) ?? '') && (await p.getByRole('button', { name: 'PDF downloaden' }).count()) === 0, '…with whom to ask, and no PDF button')
+  if (process.env.E2E_SHOT) await p.screenshot({ path: process.env.E2E_SHOT })
+  await post('/__panel', {})
+  ok(p.errors.length === 0, 'no script errors', p.errors)
+}
 // the 3D view (a made-up tile, e2e/city3d.mjs): the chosen building and the one under the pointer have lines along their
 // edges, no other building has, and they go with the choice
 {
