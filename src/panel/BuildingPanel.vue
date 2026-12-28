@@ -483,6 +483,7 @@ const ICON = {
 </template>
 
 <style scoped>
+.muted a { color: var(--accent-text); }
 /* The building's card. 16 px to its edge, 16 px between its parts; beside MapLibre's buttons, above the scale. */
 .bp { position: absolute; z-index: 3; top: 16px; right: 64px; width: 384px; max-height: calc(100% - 72px); display: flex; flex-direction: column; overflow: hidden; }
 /* in from the side and out again (pages/MapView.vue) */
