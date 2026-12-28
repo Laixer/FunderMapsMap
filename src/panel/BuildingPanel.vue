@@ -123,7 +123,9 @@ const words = computed(() => {
 });
 const buildingRows = computed(() => [
   { field: 'externalId', label: 'BAG Pand ID', value: props.pand, empty: false },
-  ...rows('analysis', a.value, ['constructionYear', 'surfaceArea', 'height', 'groundWaterLevel', 'groundLevel', 'soil']),
+  ...rows('analysis', a.value, ['constructionYear', 'surfaceArea', 'height', 'groundWaterLevel', 'groundLevel', 'soil'],
+    // a level set by hand is not the national water model's
+    byHand(a.value)?.fields.includes('ground_water_level') ? { groundWaterLevel: 'Grondwaterstand' } : {}),
 ]);
 const foundationRows = computed(() => rows('analysis', a.value, ['foundationTypeReliability', 'restorationCosts', 'velocity', 'recoveryType']));
 const RISKS = [

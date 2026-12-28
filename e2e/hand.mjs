@@ -74,7 +74,8 @@ for (const [mode, opts] of [['light', {}], ['dark', {}], ['dark phone', { viewpo
     ['all', '/foundation-risk', [BY, 'Toelichting:', REASON, 'komt niet uit het model'], 'gaat voor op de schatting'],
     ['all', '/foundation', [`Het funderingstype is ${BY}`, REASON], null],
     ['letter', '/foundation-risk', [BY, 'Geschat door het model'], 'Toelichting'],
-    ['values', '/building', ['Het bouwjaar en de grondwaterstand zijn', 'Toelichting:'], null],
+    ['values', '/building', ['Het bouwjaar en de grondwaterstand zijn', 'Toelichting:', 'Grondwaterstand'], 'landelijk watermodel'],
+    ['letter', '/building', ['Grondwaterstand volgens landelijk watermodel'], 'met de hand'],
   ]) {
     const name = `${mode}, ${kase}${view}`
     await post('/__panel', { analysis: cases[kase], report: NOTHING })
