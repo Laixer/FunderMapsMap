@@ -123,7 +123,7 @@ await askIt('Nog een vraag, te veel?')
 ok((await text('#ask-card .alert')) === 'Even geduld: je hebt het maximum aantal vragen per uur bereikt.', 'a 429 says so in Dutch', await text('#ask-card .alert'))
 ok((await input.inputValue()) === 'Nog een vraag, te veel?', '…and the question is back in the field to try again')
 await askIt('Is er een storing?')
-ok((await text('#ask-card .alert')) === 'De kaartassistent is nu niet beschikbaar.', 'a 503 says the assistant is not available', await text('#ask-card .alert'))
+ok((await text('#ask-card .alert')) === 'Vraag de kaart werkt op dit moment niet. De kaart zelf werkt gewoon.', 'a 503 says the chat does not work for the moment, and that the map does', await text('#ask-card .alert'))
 const history = (await stubLog()).ask.at(-1)?.context?.history ?? []
 ok(!history.some((h) => /te veel/.test(h.text)), 'a question without an answer is left out of the history', history)
 
