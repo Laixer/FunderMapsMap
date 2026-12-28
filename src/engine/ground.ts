@@ -102,7 +102,7 @@ const SOIL_FRAGMENT = /* glsl */ `
     // below the water the ground is wet: a little darker and cooler, with the level as one thin line
     if (uWater >= 0.0) {
       float under = q.y - uWater;
-      col = mix(col, col * vec3(0.87, 0.9, 0.94), smoothstep(-0.05, 0.25, under));
+      col = mix(col, col * vec3(0.92, 0.925, 0.94), smoothstep(-0.05, 0.25, under));
       float line = 1.0 - smoothstep(0.0, max(0.06, fwidth(q.y) * 1.3), abs(under));
       col = mix(col, uWaterColor, line);
     }

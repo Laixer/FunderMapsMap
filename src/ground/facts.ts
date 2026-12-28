@@ -57,8 +57,14 @@ export interface GroundFacts {
 const nf = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 1 });
 const whole = (m: number) => String(Math.max(0, Math.round(m)));
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
-/** a range wider than this (metres) is no answer: then only the range is said */
+/** a range wider than this (metres) is no depth any more: then only the range is said… */
 const WIDE = 9;
+/** …as with a range whose middle lies this far from the model's own depth… */
+const BESIDE = 3;
+/** …and wider than this it says nothing at all */
+const USELESS = 15;
+/** "ruim drie van de vier" for 77%: never more than was counted */
+const often = (percent: number) => (percent >= 80 ? 'vier van de vijf' : percent >= 75 ? 'ruim drie van de vier' : percent >= 66 ? 'twee van de drie' : `${percent}% van de`);
 
 /** the kinds of report that looked at the foundation itself; the others (archive, note) mostly hold the design */
 const LOOKED = new Set(['foundation_research', 'additional_research', 'inspectionpit', 'demolition_research', 'monitoring', 'second_opinion', 'soil_investigation']);
@@ -125,25 +131,31 @@ function pilesOf(b: GroundBuilding, foot: number | null, sand: number | null): P
 export function factsOf(c: Column, b: GroundBuilding, m: Margin | null): GroundFacts {
   const street = b.street ?? c.surface;
   // where nothing was checked: the rule for the sand that piles stand on in the west
-  const nap = c.sand[m?.rule ?? 1], sand = nap === null ? null : Math.max(0, street - nap);
-  const layers = layersOf(c, street, sand);
+  const nap = c.sand[m?.rule ?? 1], drawn = nap === null ? null : Math.max(0, street - nap);
+  const layers = layersOf(c, street, drawn);
   const thick = (...s: Soil[]) => layers.filter((l) => s.includes(l.soil)).reduce((n, l) => n + l.to - l.from, 0);
   const soft = thick('peat', 'clay', 'loam'), clay = thick('clay', 'loam') >= 1, peat = thick('peat') >= 1;
   const softName = peat && clay ? 'veen en klei' : peat ? 'veen' : 'klei';
+  const spread = m ? m.to - m.from : 0, useless = spread > USELESS;
+  // …and where they lie mostly deeper (or mostly shallower) than the model says, its own depth is not the one to name
+  const wide = spread > WIDE || (!!m && Math.abs(m.from + m.to) / 2 > BESIDE);
+  // where real soundings lay all over the place there is no depth to give: the layers are shown, the sand is not promised
+  const sand = useless ? null : drawn;
   const range: [number, number] | null = sand !== null && m ? [Math.max(0, sand + m.from), Math.max(0, sand + m.to)] : null;
-  const wide = !!range && range[1] - range[0] > WIDE;
   const foot = b.foot ? street - b.foot.nap : null;
-  const between = range ? `tussen ${whole(range[0])} en ${whole(range[1])} m` : '';
+  const between = range ? `tussen ${whole(range[0])} en ${whole(range[1])}` : '';
+  const national = 'Het is een landelijk model, geen meting bij dit pand.';
   return {
-    headline: sand === null ? 'Het model heeft hier geen dikke laag zand.'
-      : wide ? `Stevig zand begint hier ergens ${between.replace(' m', ' meter')} diep. Preciezer kan het model het hier niet zeggen.`
-      : sand < 3 ? 'Zand, bijna meteen onder de straat.'
-      : soft > sand * 0.6 ? `Eerst ongeveer ${whole(sand)} meter ${softName}, dan pas zand.` : `Een dikke laag zand vanaf ongeveer ${whole(sand)} meter.`,
+    headline: drawn === null ? 'Het model heeft hier geen dikke laag zand.'
+      : useless ? 'Waar stevig zand begint, kan het model hier niet zeggen.'
+      : wide ? `Stevig zand begint hier ergens ${between} meter diep. Preciezer kan het model het hier niet zeggen.`
+      : drawn < 3 ? 'Zand, bijna meteen onder de straat.'
+      : soft > drawn * 0.6 ? `Eerst ongeveer ${whole(drawn)} meter, vooral ${softName}, dan pas zand.` : `Een dikke laag zand vanaf ongeveer ${whole(drawn)} meter.`,
     layers, sand, range, foot,
-    sandText: sand === null ? 'Geen data' : wide ? between : range ? `Rond ${whole(sand)} m, meestal ${between}` : `Rond ${whole(sand)} m`,
-    sure: sand === null ? 'Het is een landelijk model, geen meting bij dit pand.'
-      : m ? `In deze streek begon stevig zand bij ${m.share === 80 ? 'vier van de vijf' : `${m.share}% van de`} openbare sonderingen in dat bereik (${m.soundings} nagekeken). Het is een landelijk model, geen meting bij dit pand.`
-      : 'In deze streek is het model niet met sonderingen nagekeken. Het is een landelijk model, geen meting bij dit pand.',
+    sandText: sand === null ? 'Niet te zeggen' : wide ? `Ergens ${between} m` : range ? `Rond ${whole(sand)} m, meestal ${between} m` : `Rond ${whole(sand)} m, niet nagekeken`,
+    sure: !m ? `In deze streek is het model niet met sonderingen nagekeken. ${national}`
+      : useless ? `In deze streek lagen openbare sonderingen en het model te ver uit elkaar (${m.soundings} nagekeken). ${national}`
+      : `In deze streek begon stevig zand bij ${often(m.held)} openbare sonderingen in dat bereik (${m.soundings} nagekeken). ${national}`,
     footText: foot === null ? 'Niet bekend' : `${nf.format(foot)} m onder de straat`,
     ...pilesOf(b, foot, sand),
   };

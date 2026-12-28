@@ -40,7 +40,7 @@ const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export class GroundView {
   private scene: GroundScene | null = null;
   private labels: HTMLDivElement;
-  private anchors: { el: HTMLElement; beside: boolean; at: [number, number, number]; to?: [number, number, number] }[] = [];
+  private anchors: { el: HTMLElement; beside: boolean; at: [number, number, number]; to?: [number, number, number]; is?: string; high?: number }[] = [];
   private before: { center: [number, number]; zoom: number; pitch: number; bearing: number } | null = null;
   /** which buildings come up with the block, around where the others go down, and which way the cut faces */
   private lift: { inside: Set<string>; x: number; y: number; down: number; front: XY } | null = null;
@@ -49,6 +49,8 @@ export class GroundView {
   private turn = 0;
   private leaving = 0;
   private asked = 0;
+  /** a phone (asked when the block is made, not for every frame) */
+  private small = false;
 
   constructor(private host: GroundHost, private source: GroundSource) {
     this.labels = Object.assign(document.createElement('div'), { className: 'ground-labels' });
@@ -153,7 +155,7 @@ export class GroundView {
     if (!walls.length) return;
     const [a, m] = this.front(layer, walls, id, view);
     // the block: along the front, from just before it to behind the houses
-    const small = phone();
+    const small = (this.small = phone());
     const n: XY = [Math.cos(a), Math.sin(a)], u: XY = [-n[1], n[0]];
     const of = (x: number, y: number): XY => [(x - m[0]) * u[0] + (y - m[1]) * u[1], (x - m[0]) * n[0] + (y - m[1]) * n[1]];
     let u0 = Infinity, u1 = -Infinity, face = -Infinity;
@@ -312,20 +314,25 @@ export class GroundView {
     if (!layer || !this.lift || !this.anchors.length) return;
     const up = layer.sinkScale;
     // the words belong to the front: not seen while it still comes up, nor from the side or from behind
-    const { down, front } = this.lift!, look = (map.getBearing() * Math.PI) / 180;
+    const { down, front } = this.lift, look = (map.getBearing() * Math.PI) / 180;
     const seen = -Math.sin(look) * front[0] + Math.cos(look) * front[1];
-    this.labels.style.opacity = String(Math.min(1, Math.max(0, up / down - 0.75) * 4) * Math.min(1, Math.max(0, (seen - 0.35) * 5)));
+    const opacity = (Math.round(Number(Math.min(1, Math.max(0, up / down - 0.75) * 4) * Math.min(1, Math.max(0, (seen - 0.35) * 5))) * 20) / 20).toString();
+    if (this.labels.style.opacity !== opacity) this.labels.style.opacity = opacity;
+    // nothing to put anywhere while they cannot be seen
+    if (opacity === '0') return;
     // turned so far that the block's own side comes behind them, the words beside the cut would stand on it
-    const beside = phone() ? 1 : 1 - Math.min(1, Math.max(0, (-Math.sin(look) * front[1] - Math.cos(look) * front[0]) * 8));
+    const beside = this.small ? 1 : 1 - Math.min(1, Math.max(0, (-Math.sin(look) * front[1] - Math.cos(look) * front[0]) * 8));
     for (const a of this.anchors) {
-      if (a.beside) a.el.style.opacity = String(beside);
+      if (a.beside && a.el.style.opacity !== String(beside)) a.el.style.opacity = String(beside);
       const p = layer.screenOf(a.at[0], a.at[1], a.at[2] + up);
-      a.el.hidden = !p;
+      if (a.el.hidden !== !p) a.el.hidden = !p;
       if (!p) continue;
-      a.el.style.transform = `translate(${p[0].toFixed(1)}px, ${p[1].toFixed(1)}px)`;
+      // (a whole pixel at a time, and only what changed: a phone lays the words out again for every one)
+      const at = `translate(${Math.round(p[0])}px, ${Math.round(p[1])}px)`;
+      if (a.is !== at) a.el.style.transform = a.is = at;
       if (a.to) {
-        const q = layer.screenOf(a.to[0], a.to[1], a.to[2] + up);
-        if (q) a.el.style.setProperty('--h', `${Math.max(2, q[1] - p[1]).toFixed(1)}px`);
+        const q = layer.screenOf(a.to[0], a.to[1], a.to[2] + up), high = q ? Math.max(2, Math.round(q[1] - p[1])) : 0;
+        if (q && a.high !== high) { a.high = high; a.el.style.setProperty('--h', `${high}px`); }
       }
     }
   }
@@ -341,11 +348,11 @@ export class GroundView {
     // what the panels leave free: the building panel on the right (over the foot of a phone), the layer panel folded
     const panel = document.querySelector('.bp')?.getBoundingClientRect(), head = document.querySelector('.panel .search')?.getBoundingClientRect();
     const top = (head?.bottom ?? 0) - box.top;
-    const f = small ? { x0: 6, x1: w - 6, y0: top + 10, y1: Math.min(h * 0.62, (panel?.top ?? h * 0.55) - box.top) - 8 }
+    const f = small ? { x0: 6, x1: w - 6, y0: top + 4, y1: Math.min(h * 0.62, (panel?.top ?? h * 0.55) - box.top) - 8 }
       : { x0: 20, x1: (panel?.left ?? w - 448) - box.left - 16, y0: Math.min(h * 0.2, top + 8), y1: h - 50 };
     const pitch = 77, bearing = (Math.atan2(-n[0], n[1]) * 180) / Math.PI + turn;
     const t = (pitch * Math.PI) / 180, b = (bearing * Math.PI) / 180;
-    const tall = down + 14, middle = tall / 2;
+    const tall = down + (small ? 10 : 14), middle = tall / 2;
     // metres per pixel at the block; the near end and the words beside the cut need some room
     const s = Math.max((width * (small ? 1.16 : 1.4)) / (f.x1 - f.x0), (tall * 1.12) / (f.y1 - f.y0)), focal = 1.5 * h;
     const X = ((f.x0 + f.x1) / 2 - w / 2 - (small ? 0 : 36)) * s, Y = ((f.y0 + f.y1) / 2 - h / 2) * s, Z = s * focal;

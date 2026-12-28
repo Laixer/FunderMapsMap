@@ -94,7 +94,7 @@ watch(() => [data.value?.reportsReady, view.value], () => {
 const underneath = computed(() => (data.value?.ready && !data.value.failed ? groundBuilding(data.value.analysis, data.value.inquiries, data.value.inquirySamples) : null));
 const ground = computed(() => (props.ground?.state === 'ready' && props.ground.column && underneath.value ? factsOf(props.ground.column, underneath.value, props.ground.margin) : null));
 const groundRows = computed(() => [
-  { field: 'sand', label: 'Stevige zandlaag', value: ground.value?.sandText ?? NO_DATA, empty: ground.value?.sand == null },
+  { field: 'sand', label: 'Stevig zand', value: ground.value?.sandText ?? NO_DATA, empty: ground.value?.sand == null },
   ...rows('analysis', a.value, ['groundWaterLevel', 'foundationType', 'foundationTypeReliability']),
   ...(ground.value && (ground.value.foot !== null || ground.value.piles === 'maybe') ? [{ field: 'foot', label: 'Paalpunt', value: ground.value.footText, empty: ground.value.foot === null }] : []),
 ]);
@@ -302,7 +302,7 @@ const ICON = {
 </script>
 
 <template>
-  <aside ref="root" class="bp glass" :class="{ low: view === 'ground' }" aria-label="Pandinformatie">
+  <aside ref="root" class="bp glass" :class="{ low: view === 'ground' && (props.ground?.up || props.ground?.rising) }" aria-label="Pandinformatie">
     <header>
       <!-- one row: where the building is, and its buttons; the address below has the panel's full width -->
       <div class="head-bar">

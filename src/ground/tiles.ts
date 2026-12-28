@@ -22,15 +22,16 @@ export interface GroundIndex {
   tiles: string;
   /**
    * The check against public soundings, per square of 10 x 10 km that has enough of them: its corner (RD, 10 km), the
-   * range (metres, deeper = more) around the model's firm sand that held `share` per cent of them, how many they were, and
-   * which of the model's two rules fitted best.
+   * range (metres, deeper = more) around the model's firm sand that holds most of them, how many they were, and which of
+   * the model's two rules fitted best. `held`: of the soundings kept apart from the making of the ranges, so many per cent
+   * fell inside: what the words may promise.
    */
-  share: number;
+  held: number;
   squares: [x: number, y: number, from: number, to: number, soundings: number, rule: 0 | 1][];
 }
 
 /** how far the firm sand of real soundings lay from the model's in this region, metres deeper; null = not checked here */
-export interface Margin { from: number; to: number; share: number; soundings: number; rule: 0 | 1 }
+export interface Margin { from: number; to: number; held: number; soundings: number; rule: 0 | 1 }
 
 export interface GroundTile {
   /** the upper side of the first layer, m NAP */
@@ -136,7 +137,7 @@ export class GroundSource {
   async margin(x: number, y: number): Promise<Margin | null> {
     const { index } = await this.open(), kx = Math.floor(x / 10000), ky = Math.floor(y / 10000);
     const m = index.squares.find((s) => s[0] === kx && s[1] === ky);
-    return m ? { from: m[2], to: m[3], share: index.share, soundings: m[4], rule: m[5] } : null;
+    return m ? { from: m[2], to: m[3], held: index.held, soundings: m[4], rule: m[5] } : null;
   }
 
   private async tile(kx: number, ky: number): Promise<GroundTile | null> {

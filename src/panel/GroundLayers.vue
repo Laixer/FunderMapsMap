@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// The layers under a building as a strip to scale, with their names and depths ("Ondergrond" in the building panel). On a
-// phone the strip lies down: the panel is low there, so the block of ground above it stays in sight.
+// The layers under a building as a strip to scale, with their names and depths ("Ondergrond" in the building panel).
 import { computed } from 'vue';
 import { SOIL, type GroundLayer } from '@/ground/facts';
 
@@ -27,12 +26,5 @@ li + li { border-top: 1px solid var(--line); }
 i { align-self: stretch; background: var(--light); }
 :root[data-theme="dark"] i { background: var(--dark); }
 .depth { color: var(--muted); font-variant-numeric: tabular-nums; }
-@media (max-width: 640px) {
-  .layers { flex-direction: row; height: auto; }
-  li { flex: calc(var(--s) * 100) 1 auto; display: block; min-width: 0; min-height: 0; padding: 0; font-size: 12px; }
-  li + li { border-top: 0; }
-  i { display: block; height: 12px; margin-bottom: 6px; }
-  li span { display: block; padding: 0 6px 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  li .depth { padding-bottom: 8px; font-size: 11.5px; }
-}
+@media (max-width: 640px) { .layers { height: 172px; } }
 </style>

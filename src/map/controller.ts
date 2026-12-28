@@ -2463,9 +2463,12 @@ export class MapController {
   private hushed: string[] = [];
   /** the street names, the ring, the trees, quays, shadows on a phone and the simulation go while the ground is up */
   private quietForGround(on: boolean) {
+    const small = matchMedia('(max-width: 640px)').matches;
     if (on && this.ui.sim.mode !== 'off') this.setSim('off');
     if (on && !this.hushed.length) {
-      this.hushed = this.map.getStyle().layers.filter((l) => (l.type === 'symbol' || l.id === 'selection-ring') && l.layout?.visibility !== 'none').map((l) => l.id);
+      // on a phone the finer lines of the base map as well: around the block there are streets, water and parks, no more
+      const fine = small ? /^(highway_(path|motorway)|road_|railway|tunnel|aeroway|boundary|waterway)|_(casing|subtle)$/ : /^$/;
+      this.hushed = this.map.getStyle().layers.filter((l) => (l.type === 'symbol' || l.id === 'selection-ring' || fine.test(l.id)) && l.layout?.visibility !== 'none').map((l) => l.id);
       for (const id of this.hushed) this.map.setLayoutProperty(id, 'visibility', 'none');
     } else if (!on) {
       for (const id of this.hushed) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', 'visible');
@@ -2475,7 +2478,7 @@ export class MapController {
     this.layer.showTrees(!on);
     this.layer.publicSpace.group.visible = !on;
     // the shadows are drawn again for every frame of the houses going up and down: too much for a phone
-    this.layer.shadows = on && matchMedia('(max-width: 640px)').matches ? false : this.ui.shadows;
+    this.layer.shadows = on && small ? false : this.ui.shadows;
   }
 
   // ---- UI state -------------------------------------------------------------------------------------------------------

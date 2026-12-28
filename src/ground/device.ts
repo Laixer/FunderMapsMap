@@ -3,11 +3,10 @@
 // remembered in this browser for a month.
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { softwareRenderer } from '@/engine/gpu';
+import { isSlow } from './frames';
 
 const KEY = 'fm-ground-weak';
 const MONTH = 30 * 86400_000;
-/** a frame longer than this (ms) is a missed one: under 30 a second */
-const LATE = 34;
 
 export function weakDevice(): boolean {
   // (?ground=3d draws it anyway: the checks run without a GPU)
@@ -23,12 +22,6 @@ export function weakDevice(): boolean {
 
 export function rememberWeak() {
   try { localStorage.setItem(KEY, String(Date.now())); } catch { /* private mode */ }
-}
-
-/** Is it slow? More than a third of a second's worth of frames late: `slow` is called once. The first ones, when the drawing is prepared, do not count. */
-export function isSlow(frames: number[]): boolean {
-  const seen = frames.slice(4);
-  return seen.length >= 20 && seen.filter((t) => t > LATE).length > seen.length / 3;
 }
 
 /** watches the frames while the block rises and the camera moves */
