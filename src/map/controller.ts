@@ -25,6 +25,8 @@ import { fenceExpression, fenceHolds, fenceTest, findMapset, listMapsets, loadMa
 import { loadPosition, savePosition, type Position } from '@/map/position';
 import { loadSession, session, toLogin } from '@/api/session';
 import { parseRoute, writeRoute, type Route } from '@/map/route';
+import { initialGround, type GroundBuilding, type GroundUi } from '@/ground/facts';
+import type { GroundView } from '@/ground/view';
 import { SIM_SLIDER, parseLink, simLabel, writeLink, type LinkSim } from '@/map/link';
 import { startOrbit, type Orbit } from '@/map/orbit';
 import { countAreaKm2, countAreaOutline } from '@/map/count-area';
@@ -118,6 +120,8 @@ export interface UiState {
   ask: { open: boolean; messages: AskMessage[]; busy: boolean; error: string; front: 'ask' | 'panel' };
   /** "Tijdlijn" (map/history.ts): the buildings coloured by an earlier month's classes */
   history: HistoryUi;
+  /** "Onder dit pand" (ground/view.ts), a trial: only in a build with VITE_GROUND */
+  ground: GroundUi;
   /** `valueNone`: the building has no class in the active layer (not in it, outside the area, no data) */
   tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean; facts: [string, string][] };
   info: null | {
@@ -145,7 +149,7 @@ export function initialUi(): UiState {
     status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(), simHere: false,
     filter: { conditions: [], match: 'all', chips: [], summary: '' },
     ask: { open: false, messages: [], busy: false, error: '', front: 'ask' },
-    history: initialHistory(),
+    history: initialHistory(), ground: initialGround(),
     tooltip: null, info: null, loginCard: null, away: null,
   };
 }
@@ -383,6 +387,8 @@ export class MapController {
   private historyAt: { month: string; absent: Uint8Array; absentCount: number } | null = null;
   private historyNow: ThemeResult | null = null;
   private historyFrame = 0;
+  /** "Onder dit pand", fetched the first time a building is chosen */
+  private ground: Promise<GroundView | null> | null = null;
 
   /**
    * Start the map on the basemap already restyled, so the original basemap never shows while it loads. A mapset and a
@@ -576,7 +582,7 @@ export class MapController {
       // A guest on a public map gets no information per building, as on the map before this one: the colours and the
       // legend are what is public. So no hover card, no hover mark and no pointer that says "click me".
       if (!this.isUser) return;
-      if (this.hoverFrame) return;
+      if (this.hoverFrame || this.ui.ground.on) return;
       this.hoverFrame = requestAnimationFrame(() => {
         this.hoverFrame = 0;
         if (this.flat) {
@@ -615,6 +621,8 @@ export class MapController {
       // A user's click opens the building's panel. A guest's marks the building and opens the card that says logging in
       // shows its data (renderLoginCard); a click beside the buildings takes the mark away.
       const at: [number, number] = [e.lngLat.lng, e.lngLat.lat];
+      // the houses are not where they were: nothing is chosen while the ground is up
+      if (this.ui.ground.on) return;
       if (!this.flat) {
         const hit = this.layer?.pick(e.point.x, e.point.y) ?? null;
         const block = !hit && this.blockIds.size ? this.flatAt(e.point.x, e.point.y) : null;
@@ -907,6 +915,7 @@ export class MapController {
           this.linkFeatures(entry);
           layer.setColors(entry.view, this.tileColors(entry), false);
           if (this.ui.sim.mode === 'sink') layer.setSink(entry.view, this.sinkRates(entry));
+          else if (this.ui.ground.on) void this.ground?.then((g) => g?.tileCame(entry.view!));
           // the water and the piles know this tile's buildings too, once no more tiles come in
           else if (this.ui.sim.mode !== 'off') this.scheduleSimGeometry();
           this.trySelectPending(entry);
@@ -1176,6 +1185,7 @@ export class MapController {
   setView(flat: boolean) {
     // the simulation lives in the 3D scene: the blocks have nothing to show it on
     if (flat && this.ui.sim.mode !== 'off') this.setSim('off');
+    if (flat) this.closeGround();
     store.set('fm-view', flat ? 'flat' : '3d');
     this.wantFlat = this.ui.flat = flat;
     if (flat) {
@@ -1393,6 +1403,7 @@ export class MapController {
     this.renderLoginCard();
     this.writeSelection();
     if (sel) this.frameSelection();
+    this.chooseGround();
   }
 
   /** the middle of a building's shape on our own tiles (lon, lat); null while no loaded tile holds it */
@@ -1439,6 +1450,7 @@ export class MapController {
     this.renderLoginCard();
     this.writeSelection();
     if (hit) this.frameSelection();
+    this.chooseGround();
   }
 
   /**
@@ -2066,6 +2078,7 @@ export class MapController {
   setSim(mode: SimMode, ease = true) {
     const sim = this.ui.sim;
     if (mode !== 'off' && !this.ui.simHere) return;
+    if (mode !== 'off') this.closeGround();
     // a choice made here replaces the one a link brought
     if (this.linkSim) { this.linkSim = null; this.scheduleLink(); }
     if (this.simNotice) { this.ui.notice = this.ui.notice.replace(this.simNotice, '').trim(); this.simNotice = ''; }
@@ -2353,6 +2366,58 @@ export class MapController {
   /** the chosen building's part of "Hoosbui", for its panel: none of it for a guest */
   private renderSimBuilding() {
     this.ui.sim.building = this.isUser ? this.waterOf(this.selected ? this.selected.view.tile.features[this.selected.feature].id : this.flatSelected?.id ?? null) : null;
+  }
+
+  // ---- "Onder dit pand" (ground/view.ts, a trial) ----------------------------------------------------------------------------
+  private chooseGround() {
+    // (the flag itself: only then does the bundler drop the import below from a build without it)
+    if (!import.meta.env.VITE_GROUND) return;
+    if (!this.ground) {
+      if (!this.selected && !this.flatSelected) return;
+      this.ground = import('@/ground/view').then(({ GroundView }) => new GroundView({
+        map: this.map, ui: this.ui, layer: () => (this.flat ? null : this.layer),
+        views: () => this.entryOfView.keys(),
+        chosen: () => {
+          const at = this.selectionAt();
+          if (!at) return null;
+          const s = this.selected;
+          return { id: s ? s.view.tile.features[s.feature].id : this.flatSelected!.id, at, view: s?.view ?? null, feature: s?.feature ?? -1 };
+        },
+        building: (id) => this.groundBuilding(id),
+        to3d: (id, at) => { if (this.wantFlat) this.setView(false); this.goTo({ lon: at[0], lat: at[1], zoom: 17.4, buildingId: id }); },
+        quiet: (on) => this.quietForGround(on),
+      }, import.meta.env.VITE_GROUND!)).catch((err) => { console.error(err); this.ground = null; return null; });
+    }
+    void this.ground.then((g) => g?.choose());
+  }
+
+  closeGround() {
+    if (this.ui.ground.on) void this.ground?.then((g) => g?.close());
+  }
+
+  /** what stands on the ground: a guest sees nothing of a building's own data; ?simdemo makes it up */
+  private groundBuilding(id: string): GroundBuilding {
+    const demo = (this.ui.ground.demo = this.ui.sim.demo), b = this.data.index.get(id) ?? -1;
+    if (!demo && !this.isUser) return { kind: null, water: null, tip: null };
+    const s = this.simIn(id, b);
+    // no source has the depth of a pile's foot yet; made up for a part of the made-up ones
+    return { kind: s.kind, water: s.water, tip: demo && new URLSearchParams(location.search).has('paal') && s.kind !== 'shallow' ? 17.2 : null };
+  }
+
+  private hushed: string[] = [];
+  /** the map's words, the ring, the trees, quays and the simulation go while the ground is up */
+  private quietForGround(on: boolean) {
+    if (on && this.ui.sim.mode !== 'off') this.setSim('off');
+    if (on && !this.hushed.length) {
+      this.hushed = this.map.getStyle().layers.filter((l) => (l.type === 'symbol' || l.id === 'selection-ring') && l.layout?.visibility !== 'none').map((l) => l.id);
+      for (const id of this.hushed) this.map.setLayoutProperty(id, 'visibility', 'none');
+    } else if (!on) {
+      for (const id of this.hushed) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', 'visible');
+      this.hushed = [];
+    }
+    document.documentElement.toggleAttribute('data-ground', on);
+    this.layer?.showTrees(!on);
+    if (this.layer) this.layer.publicSpace.group.visible = !on;
   }
 
   // ---- UI state -------------------------------------------------------------------------------------------------------

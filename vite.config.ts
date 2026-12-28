@@ -76,6 +76,8 @@ export default defineConfig(({ mode }) => {
   return {
     // every component is written with <script setup>: the Options API's support code is left out of the bundle
     plugins: [vue({ features: { optionsAPI: false } }), preconnect(loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_')), preloadMapPage()],
+    // a plain text in the code, so that a build without it drops "Onder dit pand" altogether
+    define: { 'import.meta.env.VITE_GROUND': JSON.stringify(process.env.VITE_GROUND ?? '') },
     resolve: {
       alias: [{ find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) }],
     },
