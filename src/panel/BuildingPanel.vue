@@ -458,15 +458,15 @@ const ICON = {
         <dl class="wide"><template v-for="r in recoveryRows" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
         <template v-if="recovery.note"><p class="section">Opmerking</p><p class="note">{{ recovery.note }}</p><button class="text" @click="note = String(recovery.note)">Lees de hele opmerking</button></template>
         <template v-if="recovery.document_file"><p class="section">Herstelbestand</p><button class="btn secondary start" :disabled="busy.document" @click="download('recovery', recovery)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICON.download" /></svg>{{ busy.document ? 'Bezig…' : 'Download document' }}</button></template>
-        <template v-if="recoverySamples.length === 1"><div class="ways"><button class="way" @click="openSample('recoverySample', recoverySamples[0])">Bekijk herstelinformatie</button></div></template>
-        <template v-else-if="recoverySamples.length > 1">
-          <p class="section">Herstelinformatie per onderdeel</p>
-          <div class="ways"><button v-for="(s, i) in recoverySamples" :key="String(s.id)" class="way" @click="openSample('recoverySample', s, `Herstel ${i + 1}`)">Herstel {{ i + 1 }}: {{ s.type ? enumLabel('RecoveryType', s.type) : 'onbekend' }}</button></div>
-        </template>
         <template v-for="r in evidence" :key="r.reference">
           <p class="section">Bewijs</p>
           <div class="ways"><button v-for="f in r.files" :key="f.id" class="way" :disabled="busy.document" @click="downloadEvidence(f)">{{ f.name }}<small>{{ f.kind }}</small></button></div>
           <p class="own-only">Alleen uw organisatie en FunderMaps kunnen het bewijs openen.</p>
+        </template>
+        <template v-if="recoverySamples.length === 1"><div class="ways"><button class="way" @click="openSample('recoverySample', recoverySamples[0])">Bekijk herstelinformatie</button></div></template>
+        <template v-else-if="recoverySamples.length > 1">
+          <p class="section">Herstelinformatie per onderdeel</p>
+          <div class="ways"><button v-for="(s, i) in recoverySamples" :key="String(s.id)" class="way" @click="openSample('recoverySample', s, `Herstel ${i + 1}`)">Herstel {{ i + 1 }}: {{ s.type ? enumLabel('RecoveryType', s.type) : 'onbekend' }}</button></div>
         </template>
         </template>
         <template v-for="r in otherRepairs" :key="r.reference">
