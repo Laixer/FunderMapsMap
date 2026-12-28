@@ -8,7 +8,7 @@ import { copyText } from '@/ui/toast';
 import { vModal } from '@/ui/modal';
 import type { UiState } from '@/map/controller';
 import { parseRoute, writeRoute } from '@/map/route';
-import { addressLabel, documentLink, loadPanel, meldenLink, pdfReport, save, type PanelData } from './data';
+import { addressLabel, documentLink, evidenceLink, loadPanel, meldenLink, pdfReport, save, type PanelData, type RepairEvidence } from './data';
 import { whyLabel } from './basis';
 import { explanationOf } from './explanation';
 import { NO_DATA, RECOVERY_SAMPLE_FIELDS, SAMPLE_GROUPS, enumLabel, raw, rows, show, type Row } from './fields';
@@ -84,7 +84,7 @@ function go(v: View) {
 watch(() => [data.value?.reportsReady, view.value], () => {
   const d = data.value;
   if (!d?.reportsReady) return;
-  if ((view.value === 'inquiry' && !d.inquiries.length) || (view.value === 'recovery' && !d.recoveries.length) || (view.value === 'incidents' && !d.incidents.length)) go('main');
+  if ((view.value === 'inquiry' && !d.inquiries.length) || (view.value === 'recovery' && !d.recoveries.length && !d.repairEvidence.length) || (view.value === 'incidents' && !d.incidents.length)) go('main');
 });
 
 const place = computed(() => data.value?.place ?? null);
@@ -184,6 +184,11 @@ const recoveryRows = computed(() => rows('recovery', recovery.value, ['documentN
 const samplesOf = (list: Row[] | undefined, key: string, id: unknown) => (list ?? []).filter((s) => s[key] === id);
 const inquirySamples = computed(() => samplesOf(data.value?.inquirySamples, 'inquiry_id', inquiry.value?.id));
 const recoverySamples = computed(() => samplesOf(data.value?.recoverySamples, 'recovery_id', recovery.value?.id));
+/** the evidence of the recovery on the screen, and that of repairs which are not among the recoveries */
+const evidence = computed(() => data.value?.repairEvidence.filter((r) => recovery.value && r.recovery_id === recovery.value.id) ?? []);
+const otherRepairs = computed(() => data.value?.repairEvidence.filter((r) => !data.value?.recoveries.some((x) => x.id === r.recovery_id)) ?? []);
+const repairCount = computed(() => (data.value?.recoveries.length ?? 0) + otherRepairs.value.length);
+const repairLine = (r: RepairEvidence) => [r.method, r.extent, r.date && new Date(`${r.date}T12:00:00`).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' })].filter(Boolean).join(', ');
 const addressOf = (s: Row) => String(s.address_id ?? s.address ?? '');
 // the address of each sample, for the buttons of a rapportage with several
 watch(inquirySamples, (list) => {
@@ -240,6 +245,16 @@ async function download(kind: 'inquiry' | 'recovery', row: Row) {
     const ext = /\.[a-z0-9]{1,5}$/i.exec(String(row.document_file ?? ''))?.[0] ?? '';
     save(link, `${String(row.document_name ?? `document-${row.id}`)}${ext}`);
   } catch { failure.value = 'Het downloaden van het document is niet gelukt. Probeer het later opnieuw.'; }
+  finally { busy.document = false; }
+}
+async function downloadEvidence(f: { id: number; name: string }) {
+  if (busy.document) return;
+  busy.document = true; failure.value = null;
+  try {
+    const link = await evidenceLink(f.id);
+    if (!link) throw new Error('no link');
+    save(link, f.name);
+  } catch { failure.value = 'Het downloaden van het bewijs is niet gelukt. Probeer het later opnieuw.'; }
   finally { busy.document = false; }
 }
 async function pdf() {
@@ -352,7 +367,7 @@ const ICON = {
           <p class="section">Rapportages</p>
           <div class="ways">
             <button class="way" :disabled="!data.inquiries.length" @click="go('inquiry')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.inquiry" /></svg>Bekijk onderzoeksinformatie<small :class="{ some: data.inquiries.length }">{{ data.reportsReady ? (data.inquiries.length ? count(data.inquiries.length, 'onderzoek', 'onderzoeken') : 'geen') : 'laden…' }}</small></button>
-            <button class="way" :disabled="!data.recoveries.length" @click="go('recovery')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.recovery" /></svg>Bekijk herstelinformatie<small :class="{ some: data.recoveries.length }">{{ data.reportsReady ? (data.recoveries.length ? count(data.recoveries.length, 'herstel', 'herstellen') : 'geen') : 'laden…' }}</small></button>
+            <button class="way" :disabled="!repairCount" @click="go('recovery')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.recovery" /></svg>Bekijk herstelinformatie<small :class="{ some: repairCount }">{{ data.reportsReady ? (repairCount ? count(repairCount, 'herstel', 'herstellen') : 'geen') : 'laden…' }}</small></button>
             <button class="way" :disabled="!data.incidents.length" @click="go('incidents')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.incidents" /></svg>Bekijk incidenten<small :class="{ some: data.incidents.length }">{{ data.reportsReady ? (data.incidents.length ? count(data.incidents.length, 'melding', 'meldingen') : 'geen') : 'laden…' }}</small></button>
           </div>
           <p class="section">Weet u meer over dit pand?</p>
@@ -432,8 +447,9 @@ const ICON = {
         </template>
       </template>
 
-      <template v-else-if="view === 'recovery' && recovery">
+      <template v-else-if="view === 'recovery' && (recovery || otherRepairs.length)">
         <h3 tabindex="-1">Herstelinformatie</h3>
+        <template v-if="recovery">
         <div v-if="data.recoveries.length > 1" class="pager">
           <button class="icon" aria-label="Vorige" :disabled="page.recovery === 0" @click="page.recovery--"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.back" /></svg></button><span>{{ page.recovery + 1 }} van {{ data.recoveries.length }}</span>
           <button class="icon" aria-label="Volgende" :disabled="page.recovery >= data.recoveries.length - 1" @click="page.recovery++"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.next" /></svg></button>
@@ -446,6 +462,18 @@ const ICON = {
         <template v-else-if="recoverySamples.length > 1">
           <p class="section">Herstelinformatie per onderdeel</p>
           <div class="ways"><button v-for="(s, i) in recoverySamples" :key="String(s.id)" class="way" @click="openSample('recoverySample', s, `Herstel ${i + 1}`)">Herstel {{ i + 1 }}: {{ s.type ? enumLabel('RecoveryType', s.type) : 'onbekend' }}</button></div>
+        </template>
+        <template v-for="r in evidence" :key="r.reference">
+          <p class="section">Bewijs</p>
+          <div class="ways"><button v-for="f in r.files" :key="f.id" class="way" :disabled="busy.document" @click="downloadEvidence(f)">{{ f.name }}<small>{{ f.kind }}</small></button></div>
+          <p class="own-only">Alleen uw organisatie en FunderMaps kunnen het bewijs openen.</p>
+        </template>
+        </template>
+        <template v-for="r in otherRepairs" :key="r.reference">
+          <p class="section">{{ r.reference }}</p>
+          <p>{{ repairLine(r) }}. Staat in het herstelregister en telt niet mee als hersteld pand.</p>
+          <div class="ways"><button v-for="f in r.files" :key="f.id" class="way" :disabled="busy.document" @click="downloadEvidence(f)">{{ f.name }}<small>{{ f.kind }}</small></button></div>
+          <p class="own-only">Alleen uw organisatie en FunderMaps kunnen het bewijs openen.</p>
         </template>
       </template>
 
@@ -559,6 +587,7 @@ nav .section:first-child { margin-top: 4px; }
 /* the arrow at the end: onwards in the panel, or out to another page */
 .way::after { content: ""; flex: none; width: 16px; height: 16px; margin-left: auto; background: var(--chevron) center / contain no-repeat; transform: rotate(-90deg); transition: translate var(--fast) ease-out; }
 .way small { margin-left: auto; padding: 2px 9px; border-radius: 99px; background: var(--raise-2); color: var(--ink-2); font-size: 12px; font-weight: 550; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.own-only { font-size: 13px; color: var(--muted); }
 .way small.some { background: var(--accent-soft); color: var(--accent-text); }
 .way:has(small)::after { margin-left: 0; }
 .way:hover:enabled, a.way:hover { background: var(--raise); }
