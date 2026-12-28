@@ -25,7 +25,9 @@ import { fenceExpression, fenceHolds, fenceTest, findMapset, listMapsets, loadMa
 import { loadPosition, savePosition, type Position } from '@/map/position';
 import { loadSession, session, toLogin } from '@/api/session';
 import { parseRoute, writeRoute, type Route } from '@/map/route';
-import { initialGround, type GroundBuilding, type GroundUi } from '@/ground/facts';
+import type { GroundBuilding } from '@/ground/facts';
+import { initialGround, type GroundUi } from '@/ground/state';
+import { GroundSource, toRd } from '@/ground/tiles';
 import type { GroundView } from '@/ground/view';
 import { SIM_SLIDER, parseLink, simLabel, writeLink, type LinkSim } from '@/map/link';
 import { startOrbit, type Orbit } from '@/map/orbit';
@@ -35,7 +37,7 @@ import { FIELDS, conditionLabel, groups, matcher, pandIn, toExpression, validCon
 import type { AskMessage } from '@/map/ask';
 import { HISTORY_SOURCE, changedCount, changedLine, drawnColor, hasHistory, initialHistory, monthLabel, monthView, parseMonths as historyMonths, repainted, type HistoryUi } from '@/map/history';
 import type { LeafTile } from '@/engine/bag3d-tileset';
-import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER } from '@/config';
+import { ALL_LAYERS, BASEMAP, BUILDINGS_3D, TILESERVER, GROUND } from '@/config';
 import { buildingsSource, modelOf, namedSources, setTileToken, tileBase, tokenIn, tokenScope, tokenSources, withTileToken } from '@/data/tile-token';
 import { CANDIDATE_SOURCE } from '@/engine/themes';
 import {
@@ -120,7 +122,7 @@ export interface UiState {
   ask: { open: boolean; messages: AskMessage[]; busy: boolean; error: string; front: 'ask' | 'panel' };
   /** "Tijdlijn" (map/history.ts): the buildings coloured by an earlier month's classes */
   history: HistoryUi;
-  /** "Onder dit pand" (ground/view.ts), a trial: only in a build with VITE_GROUND */
+  /** "Ondergrond" in the building panel (ground/facts.ts) */
   ground: GroundUi;
   /** `valueNone`: the building has no class in the active layer (not in it, outside the area, no data) */
   tooltip: null | { x: number; y: number; title: string; more: string; swatch: string; valueTitle: string; valueLabel: string; valueNone: boolean; facts: [string, string][] };
@@ -387,8 +389,13 @@ export class MapController {
   private historyAt: { month: string; absent: Uint8Array; absentCount: number } | null = null;
   private historyNow: ThemeResult | null = null;
   private historyFrame = 0;
-  /** "Onder dit pand", fetched the first time a building is chosen */
+  /** "Ondergrond": its files, the block in the 3D view (fetched when first shown), the building it is about, and the place a 2D map borrowed the 3D view for */
+  private groundSource: GroundSource | null = null;
   private ground: Promise<GroundView | null> | null = null;
+  private groundFor: string | null = null;
+  private borrowed: [number, number] | null = null;
+  /** the chosen building is on its way from the 2D map to the 3D view or back: its panel stays as it is (what it shows is not asked again) */
+  private moving = false;
 
   /**
    * Start the map on the basemap already restyled, so the original basemap never shows while it loads. A mapset and a
@@ -582,7 +589,7 @@ export class MapController {
       // A guest on a public map gets no information per building, as on the map before this one: the colours and the
       // legend are what is public. So no hover card, no hover mark and no pointer that says "click me".
       if (!this.isUser) return;
-      if (this.hoverFrame || this.ui.ground.on) return;
+      if (this.hoverFrame || this.ui.ground.up) return;
       this.hoverFrame = requestAnimationFrame(() => {
         this.hoverFrame = 0;
         if (this.flat) {
@@ -622,7 +629,7 @@ export class MapController {
       // shows its data (renderLoginCard); a click beside the buildings takes the mark away.
       const at: [number, number] = [e.lngLat.lng, e.lngLat.lat];
       // the houses are not where they were: nothing is chosen while the ground is up
-      if (this.ui.ground.on) return;
+      if (this.ui.ground.up || this.ui.ground.rising) return;
       if (!this.flat) {
         const hit = this.layer?.pick(e.point.x, e.point.y) ?? null;
         const block = !hit && this.blockIds.size ? this.flatAt(e.point.x, e.point.y) : null;
@@ -844,8 +851,9 @@ export class MapController {
     this.walking = false;
     if (this.flat) this.setFlat(false);
     for (const t of found) this.leaves.set(t.uri, t);
-    const c = this.map.getCenter();
-    const limit = tileDistance(this.map.getZoom());
+    // a 2D map that borrowed the 3D view for the ground needs the block's own houses, not the city
+    const c = this.borrowed ? { lng: this.borrowed[0], lat: this.borrowed[1] } : this.map.getCenter();
+    const limit = this.borrowed ? 60 : tileDistance(this.map.getZoom());
     const wanted = found
       .map((t) => ({ t, d: distanceTo(t.bounds, c) }))
       .filter((x) => x.d < limit)
@@ -915,7 +923,7 @@ export class MapController {
           this.linkFeatures(entry);
           layer.setColors(entry.view, this.tileColors(entry), false);
           if (this.ui.sim.mode === 'sink') layer.setSink(entry.view, this.sinkRates(entry));
-          else if (this.ui.ground.on) void this.ground?.then((g) => g?.tileCame(entry.view!));
+          else if (this.ui.ground.up) void this.ground?.then((g) => g?.tileCame(entry.view!));
           // the water and the piles know this tile's buildings too, once no more tiles come in
           else if (this.ui.sim.mode !== 'off') this.scheduleSimGeometry();
           this.trySelectPending(entry);
@@ -1185,28 +1193,33 @@ export class MapController {
   setView(flat: boolean) {
     // the simulation lives in the 3D scene: the blocks have nothing to show it on
     if (flat && this.ui.sim.mode !== 'off') this.setSim('off');
-    if (flat) this.closeGround();
+    this.borrowed = null;
+    if (flat) void this.ground?.then((g) => g?.lower());
     store.set('fm-view', flat ? 'flat' : '3d');
-    this.wantFlat = this.ui.flat = flat;
-    if (flat) {
-      // the 3D models go: nothing of them is kept in memory while the blocks are shown
-      this.walkSeq++;
-      this.walking = false;
-      this.queue.length = 0;
-      this.setHover(null);
-      for (const e of this.entries.values()) if (e.view) this.layer?.removeTile(e.view);
-      this.entries.clear();
-      this.entryOfView.clear();
-      this.setFlat(true);
-      this.updateTrees();
-      this.updatePublicSpace();
-      // a 2D map is looked at from straight above
-      this.map.easeTo({ pitch: 0, duration: 600 });
-    } else {
+    if (flat) this.toFlat();
+    else {
+      this.wantFlat = this.ui.flat = false;
       this.setFlat(false);
       if (this.map.getPitch() < 20) this.map.easeTo({ pitch: START.pitch, duration: 600 });
       void this.updateTiles();
     }
+  }
+
+  private toFlat(tilt = true) {
+    this.wantFlat = this.ui.flat = true;
+    // the 3D models go: nothing of them is kept in memory while the blocks are shown
+    this.walkSeq++;
+    this.walking = false;
+    this.queue.length = 0;
+    this.setHover(null);
+    for (const e of this.entries.values()) if (e.view) this.layer?.removeTile(e.view);
+    this.entries.clear();
+    this.entryOfView.clear();
+    this.setFlat(true);
+    this.updateTrees();
+    this.updatePublicSpace();
+    // a 2D map is looked at from straight above
+    if (tilt) this.map.easeTo({ pitch: 0, duration: 600 });
   }
 
   /** the active theme's layers as fill-extrusions on our tiles; the first layer of the theme is drawn on top */
@@ -1403,7 +1416,7 @@ export class MapController {
     this.renderLoginCard();
     this.writeSelection();
     if (sel) this.frameSelection();
-    this.chooseGround();
+    if (this.selected || this.flatSelected) void this.mayGround();
   }
 
   /** the middle of a building's shape on our own tiles (lon, lat); null while no loaded tile holds it */
@@ -1450,7 +1463,7 @@ export class MapController {
     this.renderLoginCard();
     this.writeSelection();
     if (hit) this.frameSelection();
-    this.chooseGround();
+    if (this.selected || this.flatSelected) void this.mayGround();
   }
 
   /**
@@ -1517,8 +1530,13 @@ export class MapController {
    * "Rondkijken": the camera circles once around the chosen building (around the middle of the view when none is
    * chosen), and stops when the visitor touches the map, chooses something, or asks again.
    */
-  toggleOrbit() {
+  async toggleOrbit() {
     if (this.ui.orbiting) { this.stopOrbit(); return; }
+    if (this.ui.ground.up) {
+      this.orbit = (await this.ground)?.orbit(() => { this.orbit = null; this.ui.orbiting = false; }) ?? null;
+      this.ui.orbiting = !!this.orbit;
+      return;
+    }
     const s = this.layer?.selection;
     const c: [number, number] = s ? this.layer!.toLngLat(s.x, s.y) : [this.map.getCenter().lng, this.map.getCenter().lat];
     this.ui.orbiting = true;
@@ -2078,7 +2096,7 @@ export class MapController {
   setSim(mode: SimMode, ease = true) {
     const sim = this.ui.sim;
     if (mode !== 'off' && !this.ui.simHere) return;
-    if (mode !== 'off') this.closeGround();
+    if (mode !== 'off') void this.ground?.then((g) => g?.lower());
     // a choice made here replaces the one a link brought
     if (this.linkSim) { this.linkSim = null; this.scheduleLink(); }
     if (this.simNotice) { this.ui.notice = this.ui.notice.replace(this.simNotice, '').trim(); this.simNotice = ''; }
@@ -2368,44 +2386,82 @@ export class MapController {
     this.ui.sim.building = this.isUser ? this.waterOf(this.selected ? this.selected.view.tile.features[this.selected.feature].id : this.flatSelected?.id ?? null) : null;
   }
 
-  // ---- "Onder dit pand" (ground/view.ts, a trial) ----------------------------------------------------------------------------
-  private chooseGround() {
-    // (the flag itself: only then does the bundler drop the import below from a build without it)
-    if (!import.meta.env.VITE_GROUND) return;
-    if (!this.ground) {
-      if (!this.selected && !this.flatSelected) return;
-      this.ground = import('@/ground/view').then(({ GroundView }) => new GroundView({
-        map: this.map, ui: this.ui, layer: () => (this.flat ? null : this.layer),
-        views: () => this.entryOfView.keys(),
-        chosen: () => {
-          const at = this.selectionAt();
-          if (!at) return null;
-          const s = this.selected;
-          return { id: s ? s.view.tile.features[s.feature].id : this.flatSelected!.id, at, view: s?.view ?? null, feature: s?.feature ?? -1 };
-        },
-        building: (id) => this.groundBuilding(id),
-        to3d: (id, at) => { if (this.wantFlat) this.setView(false); this.goTo({ lon: at[0], lat: at[1], zoom: 17.4, buildingId: id }); },
-        quiet: (on) => this.quietForGround(on),
-      }, import.meta.env.VITE_GROUND!)).catch((err) => { console.error(err); this.ground = null; return null; });
+  // ---- "Ondergrond" in the building panel (ground/) --------------------------------------------------------------------------
+  /** may this user see the ground? Asked once, the first time a building is chosen; never for a guest */
+  private async mayGround() {
+    const { ground } = this.ui;
+    if (ground.who !== 'wait') return;
+    const user = session.user;
+    if (!this.isUser || !user) { ground.who = 'no'; return; }
+    this.groundSource ??= new GroundSource(GROUND);
+    const { for: who } = await this.groundSource.switch();
+    ground.trial = who === 'staff';
+    ground.who = who === 'users' || (who === 'staff' && user.staff) ? 'yes' : 'no';
+  }
+
+  /**
+   * "Ondergrond" is open in the building panel (what the panel knows of the building; again when it knows more), or it is
+   * not any more (null). `wanted`: the visitor asks for the block in the 3D view, whatever this device is.
+   */
+  async showGround(b: GroundBuilding | null, wanted = false) {
+    const { ground } = this.ui, at = this.selectionAt();
+    if (!b) {
+      this.groundFor = null;
+      if (ground.state !== 'off') Object.assign(ground, { state: 'off', column: null, margin: null });
+      void this.ground?.then((g) => g?.lower());
+      return;
     }
-    void this.ground.then((g) => g?.choose());
+    if (ground.who !== 'yes' || !at || !this.groundSource) return;
+    const pand = this.selected ? this.selected.view.tile.features[this.selected.feature].id : this.flatSelected?.id ?? '', source = this.groundSource;
+    if (this.groundFor !== pand) {
+      this.groundFor = pand;
+      ground.state = 'loading';
+      try {
+        const [x, y] = toRd(...at);
+        const [column, margin, name] = await Promise.all([source.column(x, y), source.margin(x, y), source.source()]);
+        if (this.groundFor !== pand) return;
+        Object.assign(ground, { column, margin, source: name, state: column ? 'ready' : 'none' });
+      } catch (err) {
+        console.error(err);
+        if (this.groundFor === pand) { ground.state = 'failed'; this.groundFor = null; }
+        return;
+      }
+    }
+    if (ground.state !== 'ready') return;
+    this.ground ??= import('@/ground/view').then(({ GroundView }) => new GroundView({
+      map: this.map, ui: this.ui, layer: () => (this.flat ? null : this.layer), views: () => this.entryOfView.keys(),
+      chosen: () => {
+        const where = this.selectionAt(), s = this.selected;
+        return where && { id: s ? s.view.tile.features[s.feature].id : this.flatSelected!.id, at: where, view: s?.view ?? null, feature: s?.feature ?? -1 };
+      },
+      borrow3d: (to) => this.borrow3d(to),
+      quiet: (on) => this.quietForGround(on),
+    }, source)).catch((err) => { console.error(err); this.ground = null; return null; });
+    await this.ground.then((g) => (this.groundFor === pand ? g?.raise(b, wanted) : undefined));
   }
 
-  closeGround() {
-    if (this.ui.ground.on) void this.ground?.then((g) => g?.close());
-  }
-
-  /** what stands on the ground: a guest sees nothing of a building's own data; ?simdemo makes it up */
-  private groundBuilding(id: string): GroundBuilding {
-    const demo = (this.ui.ground.demo = this.ui.sim.demo), b = this.data.index.get(id) ?? -1;
-    if (!demo && !this.isUser) return { kind: null, water: null, tip: null };
-    const s = this.simIn(id, b);
-    // no source has the depth of a pile's foot yet; made up for a part of the made-up ones
-    return { kind: s.kind, water: s.water, tip: demo && new URLSearchParams(location.search).has('paal') && s.kind !== 'shallow' ? 17.2 : null };
+  /** a 2D map shows the 3D view for as long as the ground is up, with only the 3D tiles around that building; the visitor's own choice stays as it is */
+  private borrow3d(to: { id: string; at: [number, number] } | null) {
+    if (to && this.wantFlat) {
+      this.borrowed = to.at;
+      this.wantFlat = this.ui.flat = false;
+      this.moving = true;
+      this.pendingSelect = to.id;
+      this.pendingAt = to.at;
+      this.setFlat(false);
+      void this.updateTiles();
+    } else if (!to && this.borrowed) {
+      const chosen = this.selected ? { id: this.selected.view.tile.features[this.selected.feature].id, at: this.borrowed } : null;
+      this.borrowed = null;
+      if (chosen) { this.moving = true; this.pendingSelect = chosen.id; this.pendingAt = chosen.at; }
+      this.toFlat(false);
+      // (one that is not in the data is chosen once the map stands still)
+      if (chosen) { this.trySelectPendingFlat(); this.map.once('moveend', () => this.trySelectPendingFlat()); }
+    }
   }
 
   private hushed: string[] = [];
-  /** the map's words, the ring, the trees, quays and the simulation go while the ground is up */
+  /** the street names, the ring, the trees, quays, shadows on a phone and the simulation go while the ground is up */
   private quietForGround(on: boolean) {
     if (on && this.ui.sim.mode !== 'off') this.setSim('off');
     if (on && !this.hushed.length) {
@@ -2415,9 +2471,11 @@ export class MapController {
       for (const id of this.hushed) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', 'visible');
       this.hushed = [];
     }
-    document.documentElement.toggleAttribute('data-ground', on);
-    this.layer?.showTrees(!on);
-    if (this.layer) this.layer.publicSpace.group.visible = !on;
+    if (!this.layer) return;
+    this.layer.showTrees(!on);
+    this.layer.publicSpace.group.visible = !on;
+    // the shadows are drawn again for every frame of the houses going up and down: too much for a phone
+    this.layer.shadows = on && matchMedia('(max-width: 640px)').matches ? false : this.ui.shadows;
   }
 
   // ---- UI state -------------------------------------------------------------------------------------------------------
@@ -2583,6 +2641,8 @@ export class MapController {
     // What we know of a building is for a logged-in user, in the building panel. A guest on a public map gets nothing
     // of it: the building is marked, and its login card (renderLoginCard) says logging in shows the rest.
     if (!this.isUser) { this.ui.info = null; return; }
+    if (this.selected || this.flatSelected) this.moving = false;
+    else if (this.moving) return;
     let f: TileFeature | null = null, b = -1, p: Props = {}, pandId: string;
     if (this.selected) {
       f = this.selected.view.tile.features[this.selected.feature];

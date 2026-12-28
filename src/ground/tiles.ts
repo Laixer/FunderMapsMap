@@ -1,4 +1,4 @@
-// The ground from TNO's GeoTOP, as small static files (tools/ground/make-tiles.py writes them and describes the format):
+// The ground from TNO's GeoTOP, as small static files (FunderMapsWorker ops/ground/ makes them; the format is at parseTile):
 // blocks of 100 x 100 m and half a metre high, with per block the probability of each kind of soil. One file per square
 // kilometre, some 4 kB. Plain arithmetic, no three.js: the drawing is engine/ground.ts, the words are facts.ts.
 
@@ -11,19 +11,32 @@ export const CELL = 100;
 export const LAYER = 0.5;
 const NONE = 255;
 
+/** `switch.json`, the one file that is changed by hand: who sees the ground, and which set of files is in use */
+export interface GroundSwitch { for: 'off' | 'staff' | 'users'; release: string }
+
+/** `<release>/index.json`: which square kilometres there are, and how good the model's sand is per region */
 export interface GroundIndex {
   source: string;
-  /** the square kilometres there are, south-west corner in RD kilometres */
-  tiles: [number, number][];
-  /** how far the deep sand of the model lay from the firm layer of soundings in this area, for this share (%) of them */
-  margin?: { metres: number; share: number };
+  /** the box of square kilometres (RD), and a bit for each, row by row from the south-west: there is a file */
+  x: number; y: number; w: number; h: number;
+  tiles: string;
+  /**
+   * The check against public soundings, per square of 10 x 10 km that has enough of them: its corner (RD, 10 km), the
+   * range (metres, deeper = more) around the model's firm sand that held `share` per cent of them, how many they were, and
+   * which of the model's two rules fitted best.
+   */
+  share: number;
+  squares: [x: number, y: number, from: number, to: number, soundings: number, rule: 0 | 1][];
 }
+
+/** how far the firm sand of real soundings lay from the model's in this region, metres deeper; null = not checked here */
+export interface Margin { from: number; to: number; share: number; soundings: number; rule: 0 | 1 }
 
 export interface GroundTile {
   /** the upper side of the first layer, m NAP */
   top: number;
   layers: number;
-  /** per column: surface, first sand of 2 m, first such sand of the Pleistocene; layers under the top, 255 = none */
+  /** per column: the surface, and the firm sand by rule A and by rule B; layers under the top, 255 = none */
   heads: Uint8Array;
   /** fill, peat, clay, loam per column per layer, 0..15 */
   soil: Uint8Array;
@@ -33,9 +46,8 @@ export interface GroundTile {
 export interface Column {
   /** m NAP */
   surface: number;
-  /** the upper side of the first sand of at least 2 m, and of the first such sand of the Pleistocene, m NAP */
-  sand: number | null;
-  deepSand: number | null;
+  /** the upper side of the firm sand by the model's two rules (parseTile), m NAP; which fits is told per region (Margin.rule) */
+  sand: [number | null, number | null];
   /** the upper side of `soils[0]`, m NAP; every layer is half a metre */
   top: number;
   /** metres per layer */
@@ -65,6 +77,14 @@ export function toRd(lon: number, lat: number): [number, number] {
   ];
 }
 
+/**
+ * A file, unpacked (little-endian): 'GRD1'; int16 the top of the grid in half metres NAP; uint8 layers, each half a metre
+ * downwards; a 0. Then 100 x 3 uint8, per column from the south-west, row by row: the surface, and the first 2 m of sand
+ * without peat or clay close under it, by rule A (any sand) and rule B (not the loose sand of the tides), each its upper
+ * side in layers under the top (255 = none). Then per kind of soil
+ * (fill, peat, clay, loam) and per column its layers, two to a byte, the first in the high half: the probability in
+ * fifteenths. Above its surface a column repeats its top block.
+ */
 export function parseTile(b: Uint8Array): GroundTile {
   if (b.length < 308 || String.fromCharCode(...b.subarray(0, 4)) !== 'GRD1') throw new Error('not a ground file');
   const layers = b[6];
@@ -84,7 +104,8 @@ async function gunzip(raw: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
 const level = (t: GroundTile, v: number) => (v === NONE ? null : t.top - v * LAYER);
 
 export class GroundSource {
-  private index: Promise<GroundIndex> | null = null;
+  private who: Promise<GroundSwitch> | null = null;
+  private index: Promise<{ index: GroundIndex; has: Uint8Array; at: string }> | null = null;
   private tiles = new Map<string, Promise<GroundTile | null>>();
   /** bytes of ground received */
   bytes = 0;
@@ -92,32 +113,45 @@ export class GroundSource {
 
   constructor(base: string) { this.base = base; }
 
-  about(): Promise<GroundIndex> {
-    return (this.index ??= fetch(`${this.base}/index.json`).then((r) => {
-      if (!r.ok) throw new Error(`ground: ${r.status}`);
-      return r.json() as Promise<GroundIndex>;
+  /** who may see it; off when there is no switch file, or one that makes no sense (the host answers an unknown path with the page) */
+  switch(): Promise<GroundSwitch> {
+    return (this.who ??= fetch(`${this.base}/switch.json`)
+      .then(async (r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : null) as Promise<Partial<GroundSwitch> | null>)
+      .then((s) => (s && (s.for === 'staff' || s.for === 'users') && /^[\w.-]+$/.test(s.release ?? '') ? { for: s.for, release: s.release! } : { for: 'off' as const, release: '' }))
+      .catch(() => ({ for: 'off' as const, release: '' })));
+  }
+
+  private open() {
+    return (this.index ??= this.switch().then(async ({ release }) => {
+      const at = `${this.base}/${release}`, r = await fetch(`${at}/index.json`);
+      if (!release || !r.ok) throw new Error(`ground: ${r.status}`);
+      const index = (await r.json()) as GroundIndex;
+      return { index, has: Uint8Array.from(atob(index.tiles), (c) => c.charCodeAt(0)), at };
     }).catch((err) => { this.index = null; throw err; }));
   }
 
-  /** is there a file for this place (RD metres)? */
-  async covers(x: number, y: number): Promise<boolean> {
-    const kx = Math.floor(x / 1000), ky = Math.floor(y / 1000);
-    return this.about().then((a) => a.tiles.some((t) => t[0] === kx && t[1] === ky), () => false);
+  async source(): Promise<string> { return (await this.open()).index.source; }
+
+  /** what the check says about the place (RD metres) */
+  async margin(x: number, y: number): Promise<Margin | null> {
+    const { index } = await this.open(), kx = Math.floor(x / 10000), ky = Math.floor(y / 10000);
+    const m = index.squares.find((s) => s[0] === kx && s[1] === ky);
+    return m ? { from: m[2], to: m[3], share: index.share, soundings: m[4], rule: m[5] } : null;
   }
 
   private async tile(kx: number, ky: number): Promise<GroundTile | null> {
-    if (!(await this.covers(kx * 1000, ky * 1000))) return null;
+    const { index: i, has, at } = await this.open(), x = kx - i.x, y = ky - i.y, n = y * i.w + x;
+    if (x < 0 || y < 0 || x >= i.w || y >= i.h || !((has[n >> 3] >> (n & 7)) & 1)) return null;
     const key = `${kx}_${ky}`;
     let t = this.tiles.get(key);
     if (!t) {
-      t = fetch(`${this.base}/${key}.grd`)
-        .then(async (r) => {
-          if (!r.ok) throw new Error(`ground: ${r.status}`);
-          const raw = new Uint8Array(await r.arrayBuffer());
-          this.bytes += raw.length;
-          return parseTile(await gunzip(raw));
-        })
-        .catch((err) => { console.error(err); this.tiles.delete(key); return null; });
+      t = fetch(`${at}/${key}.grd`).then(async (r) => {
+        if (!r.ok) throw new Error(`ground: ${r.status}`);
+        const raw = new Uint8Array(await r.arrayBuffer());
+        this.bytes += raw.length;
+        return parseTile(await gunzip(raw));
+      });
+      t.catch(() => this.tiles.delete(key));
       this.tiles.set(key, t);
     }
     return t;
@@ -137,7 +171,7 @@ export class GroundSource {
       for (let s = 0; s < 4; s++) { const v = t.soil[(s * 100 + c) * t.layers + k]; if (v > most) { most = v; best = s; } }
       soils.push(SOILS[best]);
     }
-    return { surface, sand: level(t, t.heads[c * 3 + 1]), deepSand: level(t, t.heads[c * 3 + 2]), top: surface, step: LAYER, soils };
+    return { surface, sand: [level(t, t.heads[c * 3 + 1]), level(t, t.heads[c * 3 + 2])], top: surface, step: LAYER, soils };
   }
 
   /** the columns that hold these corners (RD metres) and the ones next to them; a column without data repeats a neighbour */

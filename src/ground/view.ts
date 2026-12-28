@@ -1,12 +1,15 @@
-// "Onder dit pand": the ground under the chosen building comes up out of the map with the houses that stand on it, and the
-// rest of the city around it goes down (map/controller.ts opens it, engine/ground.ts draws the block, facts.ts words it).
-// Only in a build with VITE_GROUND, and fetched the first time a building is chosen. A trial.
+// "Ondergrond" of the building panel in the 3D view: the ground under the chosen building comes up out of the map with the
+// houses that stand on it, and the houses close around it go down (map/controller.ts opens it, engine/ground.ts draws the
+// block, facts.ts has the words). Fetched the first time somebody who may see it opens that view.
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { BuildingLayer, TileView } from '@/engine/scene';
 import type { GroundPile, GroundScene } from '@/engine/ground';
 import type { Mode } from '@/engine/basemap';
-import { factsOf, SOIL, type GroundBuilding, type GroundFacts, type GroundUi } from './facts';
-import { GroundSource, toRd } from './tiles';
+import { startOrbit, type Orbit } from '@/map/orbit';
+import { factsOf, SOIL, type GroundBuilding, type GroundFacts } from './facts';
+import type { GroundUi } from './state';
+import { toRd, type GroundSource } from './tiles';
+import { FrameWatch, rememberWeak, weakDevice } from './device';
 import './ground.css';
 
 /** what this needs of the map's controller */
@@ -16,104 +19,92 @@ export interface GroundHost {
   layer(): BuildingLayer | null;
   views(): Iterable<TileView>;
   chosen(): { id: string; at: [number, number]; view: TileView | null; feature: number } | null;
-  building(id: string): GroundBuilding;
-  /** show the 3D view and choose this building in it */
-  to3d(id: string, at: [number, number]): void;
+  /** the 3D view for as long as the block is up, with only the buildings around it; or back to what the visitor had */
+  borrow3d(at: { id: string; at: [number, number] } | null): void;
   /** everything else of the 3D view that would stand in the way, away or back */
   quiet(on: boolean): void;
 }
 
 type XY = [number, number];
-/** the ground is drawn this far under the deep sand's upper side, and this deep when there is none */
-const UNDER_SAND = 7;
+/** the ground is drawn this far under what it has to show, and this deep when there is no sand */
+const UNDER = 7;
 const NO_SAND = 24;
 /** the houses this close to the block (metres) go down into the ground, so nothing stands in front of the cut */
 const CLEAR = 160;
+/** how deep piles go into the sand when nobody knows: the middle of the recorded ones (wood; concrete and steel) */
+const INTO_SAND = { wood: 1.5, concrete: 4 };
 
 const phone = () => matchMedia('(max-width: 640px)').matches;
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export class GroundView {
-  private source: GroundSource;
   private scene: GroundScene | null = null;
-  private asked = 0;
-  private pill: HTMLButtonElement;
   private labels: HTMLDivElement;
   private anchors: { el: HTMLElement; beside: boolean; at: [number, number, number]; to?: [number, number, number] }[] = [];
-  private pillAt: XY | null = null;
   private before: { center: [number, number]; zoom: number; pitch: number; bearing: number } | null = null;
   /** which buildings come up with the block, around where the others go down, and which way the cut faces */
   private lift: { inside: Set<string>; x: number; y: number; down: number; front: XY } | null = null;
+  /** what the block on the map was drawn from, to draw its piles and words again when more is known */
+  private drawn: { building: GroundBuilding; label: (f: GroundFacts, b: GroundBuilding) => void; look: (turn?: number) => void } | null = null;
+  private turn = 0;
   private leaving = 0;
+  private asked = 0;
 
-  constructor(private host: GroundHost, base: string) {
-    this.source = new GroundSource(base);
-    const box = host.map.getContainer();
-    this.pill = Object.assign(document.createElement('button'), { type: 'button', className: 'ground-pill', hidden: true });
-    this.pill.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16M4 13h16M4 18h16M12 3v2"/></svg><span>Onder dit pand</span>';
-    this.pill.addEventListener('click', () => void this.open());
+  constructor(private host: GroundHost, private source: GroundSource) {
     this.labels = Object.assign(document.createElement('div'), { className: 'ground-labels' });
+    // the panel says the same in words
     this.labels.setAttribute('aria-hidden', 'true');
-    box.append(this.pill, this.labels);
+    host.map.getContainer().append(this.labels);
     host.map.on('render', () => this.place());
   }
 
-  /** bytes of ground received so far */
-  get bytes() { return this.source.bytes; }
-
-  /** another building was chosen, or none */
-  async choose() {
-    const { ui } = this.host, c = this.host.chosen(), turn = ++this.asked;
-    if (ui.ground.on && !ui.ground.busy) this.close();
-    ui.ground.can = false;
-    this.pillAt = null;
-    this.pill.hidden = true;
-    if (!c) return;
-    const ok = await this.source.covers(...toRd(...c.at));
-    if (turn !== this.asked) return;
-    ui.ground.can = ok;
-    this.pillAt = ok ? c.at : null;
-    this.place();
-  }
-
-  async open() {
-    const { ui } = this.host;
+  /**
+   * The block for the chosen building. Not on a device that cannot draw it smoothly (device.ts), unless it was asked for
+   * in so many words (`wanted`): the panel's own drawing of the layers says the same.
+   */
+  async raise(b: GroundBuilding, wanted = false) {
+    const { ui } = this.host, turn = ++this.asked, still = () => turn === this.asked && ui.ground.state === 'ready';
+    if (ui.ground.up) return this.know(b);
     let c = this.host.chosen();
-    if (!c || ui.ground.busy) return;
-    ui.ground.busy = true;
-    this.pill.hidden = true;
+    if (!c || !ui.ground.column || (!wanted && weakDevice())) return;
+    ui.ground.rising = true;
     try {
-      const at = c.at, rd = toRd(...at);
-      const [column, about] = await Promise.all([this.source.column(...rd), this.source.about()]);
-      if (!column) return;
-      const b = this.host.building(c.id);
-      // without the 3D view (it could not be shown) the words and the drawing of the layers still stand
-      ui.ground.facts = factsOf(column, column.surface, b, about);
-      ui.ground.on = true;
       if (!c.view) {
-        this.host.to3d(c.id, at);
-        for (let i = 0; i < 80 && !(c = this.host.chosen())?.view; i++) await new Promise((r) => setTimeout(r, 150));
+        this.host.borrow3d(c);
+        for (let i = 0; i < 100 && still() && !(c = this.host.chosen())?.view; i++) await new Promise((r) => setTimeout(r, 150));
       }
-      if (!c?.view || !ui.ground.on) return;
-      const street = c.view.tile.features[c.feature].groundLevel ?? column.surface;
-      ui.ground.facts = factsOf(column, street, b, about);
-      await this.raise(c.view, c.feature, c.id, street, b, ui.ground.facts);
+      if (still() && c?.view) await this.build(c.view, c.feature, c.id, b, still, wanted);
     } catch (err) {
       console.error(err);
     } finally {
-      ui.ground.busy = false;
+      if (turn === this.asked) ui.ground.rising = false;
+      // it did not come: a map that was 2D goes back to that
+      if (turn === this.asked && !ui.ground.up) this.host.borrow3d(null);
     }
   }
 
-  close() {
+  /** more is known of the building (its reports came in): the piles and the words again, the block stays */
+  private know(b: GroundBuilding) {
+    const { ui } = this.host;
+    if (!this.drawn || !ui.ground.column) return;
+    this.drawn.building = b;
+    this.drawn.label(factsOf(ui.ground.column, b, ui.ground.margin), b);
+  }
+
+  /** the block goes back into the ground, and the camera to where it was */
+  lower() {
     const { ui, map } = this.host, layer = this.host.layer();
-    ui.ground.on = false;
-    ui.ground.facts = null;
+    this.asked++;
+    ui.ground.rising = false;
+    if (!ui.ground.up) { this.host.borrow3d(null); return; }
+    ui.ground.up = false;
     this.anchors = [];
     this.labels.replaceChildren();
     this.lift = null;
+    this.drawn = null;
     this.host.quiet(false);
     if (layer) {
-      layer.setSinkScale(0);
+      layer.setSinkScale(0, calm());
       // the block goes once it is back in the ground
       const t = ++this.leaving, wait = () => {
         if (t !== this.leaving) return;
@@ -122,11 +113,18 @@ export class GroundView {
         this.scene?.setBlock(null);
         layer.setGlass(0, false);
         for (const v of this.host.views()) layer.setSink(v, null);
+        this.host.borrow3d(null);
       };
       wait();
     }
-    if (this.before) { map.easeTo({ ...this.before, padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: 900, essential: true }); this.before = null; }
-    void this.choose();
+    if (this.before) { map.easeTo({ ...this.before, duration: calm() ? 0 : 900, essential: true }); this.before = null; }
+  }
+
+  /** "Rondkijken" while the block is up: around the block itself */
+  orbit(onEnd: () => void): Orbit | null {
+    if (!this.drawn) return null;
+    const look = this.drawn.look, from = this.turn;
+    return startOrbit(this.host.map, [0, 0], 28, (whole) => { if (!whole) this.turn = from; onEnd(); }, (degrees) => look(from + degrees));
   }
 
   /** a tile that came while the block is up: its houses go up or down too */
@@ -147,9 +145,10 @@ export class GroundView {
     return out;
   }
 
-  private async raise(view: TileView, feature: number, id: string, street: number, b: GroundBuilding, facts: GroundFacts) {
-    const layer = this.host.layer()!, { map } = this.host;
+  private async build(view: TileView, feature: number, id: string, b: GroundBuilding, still: () => boolean, wanted: boolean) {
+    const layer = this.host.layer()!, { ui, map } = this.host, column = ui.ground.column!;
     const { GroundScene } = await import('@/engine/ground');
+    const facts = factsOf(column, b, ui.ground.margin), street = b.street ?? column.surface;
     const model = this.modelOf(view, feature), walls = layer.footprint(view, model);
     if (!walls.length) return;
     const [a, m] = this.front(layer, walls, id, view);
@@ -162,7 +161,7 @@ export class GroundView {
     face += 0.35;
     const width = Math.min(110, Math.max(small ? 30 : 58, u1 - u0 + (small ? 10 : 24))), mid = (u0 + u1) / 2;
     const deep = Math.min(80, Math.max(small ? 24 : 34, 1.5 * (u1 - u0)));
-    const down = Math.ceil((facts.sand ?? NO_SAND - UNDER_SAND) + UNDER_SAND);
+    const down = Math.min(48, Math.ceil(Math.max(facts.sand ?? NO_SAND - UNDER, facts.foot ?? 0) + UNDER));
     const at = (s: number, t: number): XY => [m[0] + u[0] * s + n[0] * t, m[1] + u[1] * s + n[1] * t];
 
     // the houses that stand on it (almost) whole
@@ -184,26 +183,38 @@ export class GroundView {
     const corners = [A, B, at(mid - width / 2, face - deep), at(mid + width / 2, face - deep)].map(rd);
     const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
     const patch = await this.source.patch(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
-    if (!patch || !this.host.ui.ground.on) return;
+    if (!patch || !still()) return;
 
     this.scene ??= new GroundScene(layer.shared);
     this.leaving++;
     this.scene.setMode(this.host.ui.mode);
     this.scene.setBlock({
-      a: A, b: B, back: [-n[0], -n[1]], deep, down, street, water: b.water, patch,
+      a: A, b: B, back: [-n[0], -n[1]], deep, down, street, water: b.water !== null && b.water >= 0 && b.water < down ? b.water : null, patch,
       rd: [o[0] - k[0] * m[0] - k[1] * m[1], k[0], k[1], o[1] - k[2] * m[0] - k[3] * m[1], k[2], k[3]],
     });
     const from = u0 - (mid - width / 2), len = u1 - u0;
-    this.scene.setPiles(this.pilesFor(b, facts, from, len), facts.piles !== 'known', b.kind === 'concrete', small ? 0.34 : 0.42);
     if (model !== feature) layer.setSelected(view, model);
     layer.setGuest(this.scene);
     this.host.quiet(true);
     this.lift = { inside, x: m[0], y: m[1], down, front: n };
     for (const v of this.host.views()) layer.setSink(v, this.rates(v));
     layer.setGlass(0, true);
-    layer.setSinkScale(down, matchMedia('(prefers-reduced-motion: reduce)').matches);
-    this.label(facts, b, at, mid, width, face, down, from, len);
-    this.look(layer, at(mid, face), n, width, down, small);
+    const scene = this.scene;
+    const label = (f: GroundFacts, known: GroundBuilding) => {
+      scene.setPiles(this.pilesFor(known, f, from, len, down), f.piles === 'maybe', known.kind ?? 'wood', small ? 0.34 : 0.42);
+      this.label(f, known, at, mid, width, face, down, from, len);
+      map.triggerRepaint();
+    };
+    const look = (turn = small ? 12 : 20, move = false) => this.look(layer, at(mid, face), n, width, down, small, turn, move);
+    this.drawn = { building: b, label, look: (turn) => look(turn) };
+    label(facts, b);
+    ui.ground.up = true;
+    layer.setSinkScale(down, calm());
+    const c = map.getCenter();
+    this.before = { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
+    look(undefined, true);
+    // a device that turns out too slow keeps the drawing in the panel, also the next time (device.ts)
+    if (!wanted) new FrameWatch(map, () => { rememberWeak(); if (this.drawn) this.lower(); });
   }
 
   /** the building's model: the 3D tiles hold a building twice, as its flat footprint and as its model, and either can be the chosen one */
@@ -257,14 +268,14 @@ export class GroundView {
     return [angle, m];
   }
 
-  private pilesFor(b: GroundBuilding, facts: GroundFacts, from: number, len: number): GroundPile[] {
-    if (facts.piles !== 'known' && facts.piles !== 'maybe') return [];
-    // wooden piles stand in pairs under a wall, concrete ones further apart; how many there are is not known either
-    const step = b.kind === 'concrete' ? 2.6 : 1.25, n = Math.max(2, Math.round((len - 0.8) / step));
+  private pilesFor(b: GroundBuilding, f: GroundFacts, from: number, len: number, down: number): GroundPile[] {
+    if (f.piles === 'none') return [];
+    // wooden piles stand close together under a wall, concrete ones further apart; how many there are is not known either
+    const wood = b.kind !== 'concrete', step = wood ? 1.25 : 2.6, n = Math.max(2, Math.round((len - 0.8) / step));
     const head = b.kind === 'concrete' ? 0.8 : b.kind === 'charger' ? 2.5 : 1.5;
-    const reach = (facts.range ? facts.range[1] - facts.range[0] : 3) / 2;
-    const foot = facts.piles === 'known' ? b.tip! : facts.sand! + reach;
-    return Array.from({ length: n }, (_, i) => ({ along: from + 0.4 + ((len - 0.8) * (i + 0.5)) / n, head, foot, fade: facts.piles === 'known' ? 0 : 2 * reach }));
+    const doubt = f.range ? Math.min(4, (f.range[1] - f.range[0]) / 2) : 3;
+    const foot = f.piles === 'known' ? f.foot! : Math.min(down - 1, f.sand! + INTO_SAND[wood ? 'wood' : 'concrete'] + doubt);
+    return Array.from({ length: n }, (_, i) => ({ along: from + 0.4 + ((len - 0.8) * (i + 0.5)) / n, head: Math.min(head, foot - 1), foot, fade: f.piles === 'known' ? 0 : 2 * doubt }));
   }
 
   // ---- words on the block ---------------------------------------------------------------------------------------------------
@@ -287,22 +298,17 @@ export class GroundView {
     }
     if (facts.sand !== null) {
       const [r0, r1] = facts.range ?? [facts.sand, facts.sand];
-      add('sand', `<b>Zand rond ${Math.round(facts.sand)} m</b>${facts.range ? `<small>meestal ${Math.round(r0)}–${Math.round(r1)} m</small>` : ''}`, right, Math.max(0, r0), Math.min(down, r1));
+      add('beside range', facts.range ? `<b>Zand</b> ${Math.round(r0)}–${Math.round(r1)} m` : `<b>Zand</b> rond ${Math.round(facts.sand)} m`, right, Math.max(0, r0), Math.min(down, r1));
     }
-    if (b.water !== null) add('water', 'Grondwater', right, b.water);
-    if (facts.piles === 'maybe') add('piles', 'zo zou het kunnen zijn', from + len / 2, (facts.sand ?? down) * 0.55);
-    if (facts.piles === 'known') add('piles known', `${b.tip!.toLocaleString('nl-NL')} m, gemeten`, from + len / 2, (facts.sand ?? down) * 0.55);
+    if (b.water !== null && b.water >= 0 && b.water < down) add('beside water', 'Grondwater', right, b.water);
+    const middle = Math.min(down, facts.foot ?? facts.sand ?? down) * 0.55;
+    if (facts.piles === 'maybe') add('piles', 'Zo zou het kunnen zijn', from + len / 2, middle);
+    if (facts.piles === 'known') add('piles', `${facts.footText.replace(' onder de straat', '')}, uit ${b.foot!.archive ? 'archiefstukken' : 'onderzoek'}`, from + len / 2, middle);
   }
 
-  /** put the pill and the words where their places are on the screen, every frame the map draws */
+  /** put the words where their places are on the screen, every frame the map draws */
   private place() {
-    const { map, ui } = this.host;
-    if (this.pillAt && !ui.ground.on && !ui.ground.busy) {
-      const p = map.project(this.pillAt);
-      this.pill.hidden = false;
-      this.pill.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, 18px)`;
-    } else this.pill.hidden = true;
-    const layer = this.host.layer();
+    const { map } = this.host, layer = this.host.layer();
     if (!layer || !this.lift || !this.anchors.length) return;
     const up = layer.sinkScale;
     // the words belong to the front: not seen while it still comes up, nor from the side or from behind
@@ -329,11 +335,14 @@ export class GroundView {
    * middle of the free part of the map, as large as fits. The map is moved by the point on the ground it looks at; the
    * block stands above the ground and in front of that point, so it is worked out from where the camera has to be.
    */
-  private look(layer: BuildingLayer, at: XY, n: XY, width: number, down: number, small: boolean, turn = small ? 12 : 20) {
-    const { map } = this.host, c = map.getCenter(), w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
-    this.before ??= { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
-    // the card is on the right, or over the foot of a phone; the panels are away
-    const f = small ? { x0: 6, x1: w - 6, y0: 14, y1: h * 0.58 } : { x0: 20, x1: w - 410, y0: 20, y1: h - 50 };
+  private look(layer: BuildingLayer, at: XY, n: XY, width: number, down: number, small: boolean, turn: number, move: boolean) {
+    const { map } = this.host, box = map.getContainer().getBoundingClientRect(), w = box.width, h = box.height;
+    this.turn = turn;
+    // what the panels leave free: the building panel on the right (over the foot of a phone), the layer panel folded
+    const panel = document.querySelector('.bp')?.getBoundingClientRect(), head = document.querySelector('.panel .search')?.getBoundingClientRect();
+    const top = (head?.bottom ?? 0) - box.top;
+    const f = small ? { x0: 6, x1: w - 6, y0: top + 10, y1: Math.min(h * 0.62, (panel?.top ?? h * 0.55) - box.top) - 8 }
+      : { x0: 20, x1: (panel?.left ?? w - 448) - box.left - 16, y0: Math.min(h * 0.2, top + 8), y1: h - 50 };
     const pitch = 77, bearing = (Math.atan2(-n[0], n[1]) * 180) / Math.PI + turn;
     const t = (pitch * Math.PI) / 180, b = (bearing * Math.PI) / 180;
     const tall = down + 14, middle = tall / 2;
@@ -345,7 +354,8 @@ export class GroundView {
     const along = -Z * Math.sin(t) + Y * Math.cos(t) + ahead * Math.sin(t);
     const [lon, lat] = layer.toLngLat(at[0] + go[0] * along - right[0] * X, at[1] + go[1] * along - right[1] * X);
     const zoom = Math.log2((40075016.7 * Math.cos((lat * Math.PI) / 180)) / (512 * (ahead / focal)));
-    map.easeTo({ center: [lon, lat], zoom, pitch, bearing, duration: 1700, essential: true, easing: (x) => 1 - (1 - x) ** 3 });
+    if (move && !calm()) map.easeTo({ center: [lon, lat], zoom, pitch, bearing, duration: 1700, essential: true, easing: (x) => 1 - (1 - x) ** 3 });
+    else map.jumpTo({ center: [lon, lat], zoom, pitch, bearing });
   }
 }
 

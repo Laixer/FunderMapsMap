@@ -10,7 +10,9 @@ const STOP_ON = ['dragstart', 'wheel', 'touchstart', 'mousedown', 'zoomstart', '
  * Turn the map once around `center` in `seconds`. `onEnd(finished)` is called once: true after the whole turn, false
  * when it was stopped. Programmatic movement does not stop it: only the visitor's own input does.
  */
-export function startOrbit(map: MapLibreMap, center: [number, number], seconds = 24, onEnd: (finished: boolean) => void = () => {}): Orbit {
+export function startOrbit(map: MapLibreMap, center: [number, number], seconds = 24, onEnd: (finished: boolean) => void = () => {},
+  /** moves the map itself for so many degrees round, instead of turning it around `center` */
+  move?: (degrees: number) => void): Orbit {
   let running = true;
   let frame = 0;
   const from = map.getBearing();
@@ -30,7 +32,7 @@ export function startOrbit(map: MapLibreMap, center: [number, number], seconds =
   function step(now: number) {
     if (!running) return;
     const t = Math.min(1, (now - started) / (seconds * 1000));
-    map.jumpTo({ center, bearing: from + 360 * ease(t) });
+    if (move) move(360 * ease(t)); else map.jumpTo({ center, bearing: from + 360 * ease(t) });
     if (t >= 1) end(true); else frame = requestAnimationFrame(step);
   }
   if (reduced) { queueMicrotask(() => end(false)); return { stop: () => end(false), get running() { return running; } }; }

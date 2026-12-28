@@ -21,13 +21,15 @@ export interface User {
   /** given + family name, else the e-mail address */
   name: string;
   organizations: Organization[];
+  /** one of FunderMaps' own people: a trial can be for them only. It opens nothing, the API decides that itself */
+  staff: boolean;
 }
 
 interface ApiAccountHolder { name?: string | null; job_title?: string | null; email?: string | null; phone_number?: string | null; picture?: string | null }
 interface ApiOrganization { id: string; name: string; role: string; account_holder?: ApiAccountHolder | null; intake_contact?: ApiAccountHolder | null }
 interface ApiUserMe {
   id: string; email: string; given_name: string | null; family_name: string | null; job_title: string | null;
-  phone_number: string | null; organizations?: ApiOrganization[];
+  phone_number: string | null; organizations?: ApiOrganization[]; is_staff?: boolean;
 }
 
 export const session = reactive<{ ready: boolean; user: User | null }>({ ready: false, user: null });
@@ -36,7 +38,7 @@ function fromApi(u: ApiUserMe): User {
   const name = [u.given_name, u.family_name].filter(Boolean).join(' ').trim();
   return {
     id: u.id, email: u.email, givenName: u.given_name, familyName: u.family_name, jobTitle: u.job_title,
-    phoneNumber: u.phone_number, name: name || u.email,
+    phoneNumber: u.phone_number, name: name || u.email, staff: u.is_staff === true,
     organizations: (u.organizations ?? []).map((o) => {
       // without an address there is nothing to reach the person by: that organisation gets the general contact
       const person = (h: ApiAccountHolder | null | undefined): AccountHolder | null =>

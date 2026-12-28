@@ -4,7 +4,9 @@
 // the model is less sure, the colours run into each other. Built in the layer's local frame (x east, y south, z up,
 // metres); how far it is lifted is the houses' own sinking turned round (uSinkScale, scene.ts), so both move as one.
 import * as THREE from 'three';
-import type { Patch } from '@/ground/tiles';
+import { SOIL } from '@/ground/facts';
+import { SOILS, type Patch } from '@/ground/tiles';
+import { KIND_COLOR, type Kind } from '@/map/sim';
 import type { SceneGuest } from './scene';
 
 type Mode = 'light' | 'dark';
@@ -29,9 +31,10 @@ export interface GroundBlock {
 /** a pile on the front of the block: metres along it, its head and foot under the street, and over how many metres the foot fades */
 export interface GroundPile { along: number; head: number; foot: number; fade: number }
 
-const LOOK: Record<Mode, { soils: string[]; top: string; edge: string; light: number; water: string; wood: string; stone: string }> = {
-  light: { soils: ['#A79C90', '#6E4B38', '#93A189', '#B6B28C', '#E4C688'], top: '#E9E5DC', edge: '#7C7368', light: 1, water: '#2F8FE8', wood: '#A8683A', stone: '#B9BEC8' },
-  dark: { soils: ['#8C8379', '#5E4132', '#76877A', '#9B9876', '#CDAF74'], top: '#2A313B', edge: '#0E1116', light: 0.86, water: '#4DA8FF', wood: '#B0713F', stone: '#A3A9B4' },
+// the groundwater is the blue of "Wat als", the piles have the colours of the foundation types on the map
+const LOOK: Record<Mode, { soils: string[]; top: string; edge: string; water: string }> = {
+  light: { soils: SOILS.map((s) => SOIL[s].light), top: '#E9E5DC', edge: '#8F887E', water: '#3D9BFF' },
+  dark: { soils: SOILS.map((s) => SOIL[s].dark), top: '#2A313B', edge: '#1B2028', water: '#4DA8FF' },
 };
 
 const SOIL_VERTEX = /* glsl */ `
@@ -64,7 +67,6 @@ const SOIL_FRAGMENT = /* glsl */ `
   uniform vec3 uWaterColor;
   uniform float uWater;   // metres under the street, < 0 = none
   uniform float uDown;
-  uniform float uLight;
   uniform vec3 uSunDir;
   varying vec3 vCell;
   varying vec2 vAt;
@@ -94,7 +96,7 @@ const SOIL_FRAGMENT = /* glsl */ `
     float streaks = smoothstep(0.62, 0.8, noise(q * vec2(1.3, 7.0))) * mid;
     float bands = (noise(q * vec2(0.25, 3.2)) - 0.5) * mid;
     col *= 1.0 - 0.16 * dots * (ws + 0.5 * w.a) / sum;
-    col *= 1.0 - 0.3 * streaks * w.g / sum;
+    col *= 1.0 + 0.28 * streaks * w.g / sum;
     col *= 1.0 + 0.1 * bands * (w.b + w.a) / sum;
     col *= 1.0 + 0.14 * (noise(q * 2.3) - 0.5) * mid * w.r / sum;
     // below the water the ground is wet: a little darker and cooler, with the level as one thin line
@@ -108,7 +110,7 @@ const SOIL_FRAGMENT = /* glsl */ `
     col = mix(uEdge, col, smoothstep(0.1, 0.22 + px, q.y));
     col *= mix(1.0, 0.84, smoothstep(0.55, 1.0, q.y / uDown));
     float side = 0.86 + 0.18 * max(0.0, dot(normalize(vN), normalize(vec3(uSunDir.xy, 0.0))));
-    gl_FragColor = vec4(min(col * side * uLight, vec3(1.0)), 1.0);
+    gl_FragColor = vec4(min(col * side, vec3(1.0)), 1.0);
   }`;
 
 const TOP_VERTEX = /* glsl */ `
@@ -157,7 +159,6 @@ const PILE_VERTEX = /* glsl */ `
 const PILE_FRAGMENT = /* glsl */ `
   uniform vec3 uPile;
   uniform float uMaybe;
-  uniform float uLight;
   varying vec2 vAcross;
   varying vec2 vFoot;
   void main() {
@@ -173,7 +174,7 @@ const PILE_FRAGMENT = /* glsl */ `
       col = mix(col, vec3(1.0), 0.22);
     }
     if (a < 0.01) discard;
-    gl_FragColor = vec4(col * uLight, a);
+    gl_FragColor = vec4(col, a);
   }`;
 
 /** a colour as it is written: this scene's shaders write to the screen themselves, three's own conversion would darken it */
@@ -187,18 +188,17 @@ export class GroundScene implements SceneGuest {
   private soil: THREE.ShaderMaterial;
   private top: THREE.ShaderMaterial;
   private pile: THREE.ShaderMaterial;
-  private stone = false;
+  private kind: Kind = 'wood';
   private piles: THREE.Mesh | null = null;
   private block: GroundBlock | null = null;
 
   constructor(private shared: Record<string, THREE.IUniform>) {
     const v3 = () => ({ value: new THREE.Vector3() });
-    const light = { value: 1 };
     this.soil = new THREE.ShaderMaterial({
       vertexShader: SOIL_VERTEX, fragmentShader: SOIL_FRAGMENT, side: THREE.DoubleSide,
       uniforms: {
         uSinkScale: shared.uSinkScale, uSunDir: shared.uSunDir, uSoil: { value: null }, uGrid: v3(), uOrigin: v3(), uRdX: v3(), uRdY: v3(),
-        uColor: { value: LOOK.light.soils.map(vec) }, uEdge: v3(), uWaterColor: v3(), uWater: { value: -1 }, uDown: { value: 1 }, uLight: light,
+        uColor: { value: LOOK.light.soils.map(vec) }, uEdge: v3(), uWaterColor: v3(), uWater: { value: -1 }, uDown: { value: 1 },
       },
     });
     this.top = new THREE.ShaderMaterial({
@@ -207,7 +207,7 @@ export class GroundScene implements SceneGuest {
     });
     this.pile = new THREE.ShaderMaterial({
       vertexShader: PILE_VERTEX, fragmentShader: PILE_FRAGMENT, side: THREE.DoubleSide, transparent: true, depthWrite: false,
-      uniforms: { uSinkScale: shared.uSinkScale, uPile: v3(), uMaybe: { value: 1 }, uLight: light },
+      uniforms: { uSinkScale: shared.uSinkScale, uPile: v3(), uMaybe: { value: 1 } },
     });
     this.setMode('light');
   }
@@ -218,9 +218,8 @@ export class GroundScene implements SceneGuest {
     this.soil.uniforms.uColor.value = l.soils.map(vec);
     this.soil.uniforms.uEdge.value.copy(vec(l.edge));
     this.soil.uniforms.uWaterColor.value.copy(vec(l.water));
-    this.soil.uniforms.uLight.value = l.light;
     this.top.uniforms.uTop.value.copy(vec(l.top));
-    this.pile.uniforms.uPile.value.copy(vec(this.stone ? l.stone : l.wood));
+    this.pile.uniforms.uPile.value.copy(vec(KIND_COLOR[this.kind]));
   }
 
   /** the block, or null: gone */
@@ -230,7 +229,7 @@ export class GroundScene implements SceneGuest {
     this.texture?.dispose();
     this.texture = null;
     this.block = b;
-    this.setPiles([], true, false);
+    this.setPiles([], true, 'wood');
     if (!b) return;
     const { patch: p } = b;
     const t = new THREE.Data3DTexture(p.rgba, p.nx, p.ny, p.nz);
@@ -274,11 +273,11 @@ export class GroundScene implements SceneGuest {
   }
 
   /** the piles on the front, `width` metres each. `maybe`: as they could be, drawn so nobody takes them for a fact */
-  setPiles(list: GroundPile[], maybe: boolean, stone: boolean, width = 0.42) {
+  setPiles(list: GroundPile[], maybe: boolean, kind: Kind, width = 0.42) {
     if (this.piles) { this.group.remove(this.piles); this.piles.geometry.dispose(); this.piles = null; }
     const b = this.block;
     if (!b || !list.length) return;
-    this.stone = stone;
+    this.kind = kind;
     this.pile.uniforms.uMaybe.value = maybe ? 1 : 0;
     this.setMode(this.mode);
     const len = Math.hypot(b.b[0] - b.a[0], b.b[1] - b.a[1]), ux = (b.b[0] - b.a[0]) / len, uy = (b.b[1] - b.a[1]) / len;

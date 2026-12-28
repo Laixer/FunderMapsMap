@@ -1,32 +1,22 @@
-/* "Onder dit pand" (view.ts): the button at the chosen building and the words on the block, over the map */
-.ground-pill {
-  position: absolute; top: 0; left: 0; z-index: 2; display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px 0 11px; border: 1px solid var(--line); border-radius: 999px;
-  background: var(--solid); color: var(--ink); box-shadow: var(--shadow); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer;
+/* The words on the block of ground (view.ts): the map's own type, with the light edge its street names have. */
+.ground-labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; --ground-ink: #2B313A; --ground-halo: rgba(255, 255, 255, 0.92); }
+:root[data-theme="dark"] .ground-labels { --ground-ink: #DDE3EA; --ground-halo: rgba(18, 22, 28, 0.92); }
+.gl {
+  position: absolute; top: 0; left: 0; margin-top: -8px; white-space: nowrap; font-family: var(--font); font-size: 12px; font-weight: 500; line-height: 16px; color: var(--ground-ink);
+  text-shadow: 0 0 1px var(--ground-halo), 1px 0 1px var(--ground-halo), -1px 0 1px var(--ground-halo), 0 1px 1px var(--ground-halo), 0 -1px 1px var(--ground-halo), 0 0 4px var(--ground-halo);
 }
-.ground-pill svg { width: 17px; height: 17px; color: var(--accent-text); }
-.ground-pill:hover { background: var(--accent-soft); background-color: var(--solid); color: var(--accent-text); }
-@media (pointer: coarse) { .ground-pill { min-height: 44px; } }
-.ground-labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
-.gl { position: absolute; top: 0; left: 0; white-space: nowrap; font-family: var(--font); font-size: 12.5px; font-weight: 600; line-height: 1.25; }
-.gl.soil { margin-top: -8px; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
-.gl.soil.sand, .gl.soil.loam { color: #40351c; text-shadow: 0 1px 2px rgba(255, 255, 255, 0.4); }
-.gl.sand:not(.soil), .gl.water { padding-left: 16px; color: var(--ink); text-shadow: 0 0 4px var(--page), 0 0 8px var(--page), 0 0 2px var(--page); }
+.gl b { font-weight: 650; }
+.gl.beside { padding-left: 18px; }
 /* the range the sand mostly lies in: a bracket as high as the range */
-.gl.sand:not(.soil) { height: var(--h, 0); display: flex; flex-direction: column; justify-content: center; }
-.gl.sand:not(.soil)::before { content: ''; position: absolute; left: 6px; top: 0; bottom: 0; width: 5px; border: 1.5px solid currentColor; border-left: 0; border-radius: 0 3px 3px 0; }
-.gl small { display: block; font-size: 11.5px; font-weight: 500; color: var(--ink-2); }
-.gl.water { margin-top: -8px; color: #1B74C4; }
-:root[data-theme="dark"] .gl.water { color: #7CC0FF; }
-.gl.water::before { content: ''; position: absolute; left: 3px; top: 7px; width: 9px; height: 2px; background: currentColor; }
-.gl.piles { margin: -11px 0 0; padding: 2px 9px; border-radius: 999px; translate: -50% 0; background: rgba(255, 255, 255, 0.94); color: #3a2a1c; font-size: 12px; font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
-/* while the ground is up there is nothing else to look at: the panels come back with the map */
-[data-ground] :is(.panel, .status, .maplibregl-ctrl-scale) { visibility: hidden; }
+.gl.range { margin-top: 0; height: var(--h, 0); display: flex; align-items: center; gap: 4px; }
+.gl.range::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 6px; border: 1.5px solid currentColor; border-left: 0; border-radius: 0 3px 3px 0; }
+.gl.water::before { content: ""; position: absolute; left: 4px; top: 7px; width: 10px; height: 2px; border-radius: 1px; background: #3D9BFF; }
+/* what must not be taken for a fact, in the panel's own quiet chip */
+.gl.piles { margin-top: -12px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 99px; translate: -50% 0; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-s); text-shadow: none; }
 @media (max-width: 640px) {
-  [data-ground] :is(.maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-right) { visibility: hidden; }
   /* no room beside the cut: the words stand on it */
-  .gl.sand:not(.soil), .gl.water { padding: 0 14px 0 0; translate: -100% 0; text-align: right; color: #40351c; text-shadow: 0 1px 2px rgba(255, 255, 255, 0.35); }
-  .gl.sand:not(.soil)::before { left: auto; right: 4px; border: 1.5px solid currentColor; border-right: 0; border-radius: 3px 0 0 3px; }
-  .gl.sand small { color: inherit; }
-  :root .gl.water { margin-top: 3px; padding-right: 6px; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
+  .gl.beside { padding: 0 16px 0 0; translate: -100% 0; }
+  .gl.range::before { left: auto; right: 4px; border: 1.5px solid currentColor; border-right: 0; border-radius: 3px 0 0 3px; }
+  .gl.water { margin-top: 3px; padding-right: 6px; }
   .gl.water::before { display: none; }
 }

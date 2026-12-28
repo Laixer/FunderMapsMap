@@ -27,8 +27,6 @@ const AskPanel = defineAsyncComponent(() => import('@/components/AskPanel.vue'))
 const NoMapsets = defineAsyncComponent(() => import('@/components/NoMapsets.vue'));
 // a guest's card for a chosen building, and the way back from a search outside the map's area: fetched when first shown
 const LoginCard = defineAsyncComponent(() => import('@/components/LoginCard.vue'));
-/** "Onder dit pand", a trial: in a build with VITE_GROUND only */
-const GroundCard = import.meta.env.VITE_GROUND ? defineAsyncComponent(() => import('@/components/GroundCard.vue')) : null;
 const AwayNotice = defineAsyncComponent(() => import('@/components/AwayNotice.vue'));
 
 const ui = reactive(initialUi());
@@ -81,10 +79,9 @@ watch(() => !!ctl.value && !!session.user, (user) => {
        and the legend of a public map are what is public. A building a guest chooses is marked, with a card that says
        logging in shows the rest. -->
   <Transition name="bp">
-    <BuildingPanel v-if="ui.info && session.user && !ui.ground.on && !(ui.ask.open && ui.ask.front === 'ask')" :pand="ui.info.id.slice(-16)" :info="ui.info" :orbiting="ui.orbiting" :model="ui.mapset?.model || undefined" :water="ui.sim.building" @close="ctl?.select(null)" @orbit="ctl?.toggleOrbit()" />
+    <BuildingPanel v-if="ui.info && session.user && !(ui.ask.open && ui.ask.front === 'ask')" :pand="ui.info.id.slice(-16)" :info="ui.info" :orbiting="ui.orbiting" :model="ui.mapset?.model || undefined" :water="ui.sim.building" :ground="ui.ground" @ground="(b, wanted) => ctl?.showGround(b, wanted)" @close="ctl?.select(null)" @orbit="ctl?.toggleOrbit()" />
   </Transition>
-  <component :is="GroundCard" v-if="GroundCard && ui.ground.on && ui.ground.facts" :ground="ui.ground" @close="ctl?.closeGround()" />
-  <LoginCard v-if="ui.loginCard && !ui.ground.on && session.ready && !session.user" :key="ui.loginCard" :pand="ui.loginCard" @close="ctl?.closeLoginCard()" />
+  <LoginCard v-if="ui.loginCard && session.ready && !session.user" :key="ui.loginCard" :pand="ui.loginCard" @close="ctl?.closeLoginCard()" />
   <AwayNotice v-if="ui.away && ctl" :ui="ui" :ctl="ctl" />
   <!-- "Vraag de kaart": for a logged-in user, as the building panel is -->
   <AskPanel v-if="ctl && session.user && !ui.noMapsets" :ui="ui" :ctl="ctl" />

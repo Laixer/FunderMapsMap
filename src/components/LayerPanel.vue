@@ -20,7 +20,9 @@ const AreaStatistics = defineAsyncComponent(() => import('./AreaStatistics.vue')
 const props = defineProps<{ ui: UiState; ctl: MapController }>();
 const phone = () => matchMedia('(max-width: 640px)').matches;
 const collapsed = ref(phone());
-const toggle = () => { collapsed.value = !collapsed.value; };
+/** folded by the map itself for the ground (below) */
+let foldedFor = false;
+const toggle = () => { collapsed.value = !collapsed.value; foldedFor = false; };
 // more below: the foot of the list fades while there is something under it to scroll to
 const bodyEl = ref<HTMLElement | null>(null);
 const endEl = ref<HTMLElement | null>(null);
@@ -101,6 +103,12 @@ const lastOpen = computed(() => props.ui.legend.sections.at(-1)?.layer ?? props.
 // on a phone the building's panel (a guest's login card) needs the room, and a place searched for wants to be seen: the
 // layer panel folds when a building opens and after a choice in the search
 watch(() => !!props.ui.info || !!props.ui.loginCard, (open) => { if (open && phone()) collapsed.value = true; });
+// the block of ground in the 3D view needs the room too ("Ondergrond" in the building panel): folded while it is up, and
+// open again after it, unless the visitor did something with it meanwhile
+watch(() => props.ui.ground.up, (up) => {
+  if (up && !collapsed.value) { collapsed.value = true; foldedFor = true; }
+  else if (!up && foldedFor) { foldedFor = false; collapsed.value = false; }
+});
 const onPicked = () => { if (phone()) collapsed.value = true; };
 // how to use the map, in the words of this device; a guest learns that the data per building comes with a login
 const touch = matchMedia('(pointer: coarse)').matches;
