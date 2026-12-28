@@ -365,6 +365,12 @@ const ICON = {
       <template v-else-if="view === 'building'">
         <h3 tabindex="-1">Pandinformatie</h3>
         <dl class="wide"><template v-for="r in buildingRows" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
+        <section v-if="data.energyLabel" class="energy" aria-label="Energielabel">
+          <p class="section">Energielabel</p>
+          <dl class="wide"><template v-for="[k, v] in data.energyLabel.rows" :key="k"><dt>{{ k }}</dt><dd>{{ v }}</dd></template></dl>
+          <p v-for="n in data.energyLabel.notes" :key="n" class="why">{{ n }}</p>
+          <p class="stamp">{{ data.energyLabel.source }}</p>
+        </section>
       </template>
 
       <template v-else-if="view === 'location'">
@@ -589,6 +595,7 @@ a.way::after { transform: rotate(-135deg); }
 .label .words { margin: 0; }
 .weak { padding: 10px 12px; border-radius: 12px; background: var(--warn-soft); font-size: 13.5px; line-height: 1.5; }
 .stamp { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.energy { display: grid; gap: 8px; }
 /* what a letter was calculated from: closed until asked for */
 .inputs summary { display: flex; align-items: center; min-height: 36px; font-size: 13px; font-weight: 600; color: var(--accent-text); cursor: pointer; list-style: none; }
 .inputs summary::-webkit-details-marker { display: none; }

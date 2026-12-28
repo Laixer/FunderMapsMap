@@ -48,6 +48,39 @@ ok(p.errors.length === 0, 'no script errors', p.errors)
   await post('/__panel', {})
   ok(p.errors.length === 0, 'no script errors', p.errors)
 }
+// the registered energy label, on the view Pand: nothing at all unless the API gives it, else its words with the source
+{
+  const NOTE = 'Deze letter gaat over het energiegebruik. Hij staat los van de letters A tot en met E van het funderingsrisico.'
+  const source = 'Bron: EP-Online (RVO), stand 27 december 2026'
+  const energy = { rows: [['Energielabel', 'C'], ['Geregistreerd op', '10 mei 2023'], ['Geldig tot', '1 mei 2033']], notes: [NOTE], source }
+  const flats = { rows: [['Energielabels', 'A tot en met E'], ['Adressen met een geldig label', '12 van de 14'], ['Geregistreerd', '3 mei 2018 tot en met 4 juni 2024'], ['Eerste label geldig tot', '20 april 2028']], notes: [NOTE.replace('Deze letter gaat', 'Deze letters gaan').replace('Hij staat', 'Ze staan')], source }
+  const open = async (q, answer) => {
+    await post('/__panel', { energy: answer })
+    await q.goto(`${MAP}${LINK}/building?view=flat`)
+    await q.getByRole('heading', { name: 'Pandinformatie' }).waitFor({ timeout: 30000 })
+    await q.waitForTimeout(400)
+    return ((await q.locator('aside.bp').innerText()) ?? '').replace(/\s+/g, ' ')
+  }
+  for (const [what, answer] of [['not offered', null], ['an answer without its source', { ...energy, source: undefined }], ['an answer of another kind', { message: 'x' }]]) {
+    ok(!/energie|EP-Online/i.test(await open(p, answer)), `the energy label, ${what}: nothing in the panel`)
+  }
+  const said = await open(p, energy)
+  ok(said.includes('Energielabel C Geregistreerd op 10 mei 2023 Geldig tot 1 mei 2033') && said.includes(NOTE) && said.includes(source), 'the energy label: its letter, dates, what it is not, and the source', said.slice(-400))
+  ok((await p.locator('.energy .letter').count()) === 0, '…never as a coloured letter: that is the risk')
+  for (const [name, answer, opts] of [['desktop-een-label', energy, {}], ['desktop-flat', flats, {}], ['telefoon-een-label', energy, { viewport: { width: 390, height: 844 } }], ['telefoon-flat-donker', flats, { viewport: { width: 390, height: 844 }, colorScheme: 'dark' }]]) {
+    const q = await page(b, opts)
+    await login(q, `${LINK}/building?view=flat`)
+    await accept(q, 3000)
+    await open(q, answer)
+    const section = q.locator('.energy')
+    await section.scrollIntoViewIfNeeded()
+    ok(await section.evaluate((e) => e.scrollWidth <= e.clientWidth), `${name}: fits`)
+    if (process.env.E2E_SHOTS) await q.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png` })
+    await q.context().close()
+  }
+  await post('/__panel', {})
+  ok(p.errors.length === 0, 'no script errors', p.errors)
+}
 // the 3D view (a made-up tile, e2e/city3d.mjs): the chosen building and the one under the pointer have lines along their
 // edges, no other building has, and they go with the choice
 {
