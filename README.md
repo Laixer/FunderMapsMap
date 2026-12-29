@@ -26,7 +26,8 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
   the password or instead of it, the link under the form, every `sso_error`, a lookup that fails or is slow, a phone,
   axe light and dark;
 - `panel.mjs`: a building link: nothing per building for a guest (and no call that needs a login), the panel with
-  address, tab title and the facts in words for a user, and one sentence for a building outside the organisation's area;
+  address, tab title and the facts in words for a user, and one sentence for a building outside the organisation's area; the evidence of a registered repair only when the API gives
+  it, which it does for the organisation that owns the data;
 - `summary.mjs`: "In het kort" in the building panel: its sentences for every kind of answer, that they never
   contradict what stands beside them (all combinations), then its place, no
   jump while the reports load, reports that fail, a computer and a phone, light and dark;

@@ -385,6 +385,8 @@ http.createServer(async (req, res) => {
       data_collected_percentage: 12, total_building_restored_count: 14, total_incident_count: [], municipality_incident_count: [{ year: 2024, count: 6 }],
       total_report_count: [{ year: 2021, count: 7 }], municipality_report_count: [] })
     if (/^\/api\/product\/[^/]+\/subsidence\/historic$/.test(p)) return send(res, 200, Array.from({ length: 12 }, (_, i) => ({ velocity: -(i * 0.21), mark_at: new Date(Date.UTC(2023, i * 3, 1)).toISOString() })))
+    if (/^\/api\/recovery\/evidence\/\d+\/download$/.test(p)) return send(res, 200, { accessLink: `${BASE}/__evidence.pdf`, originalFilename: 'Factuur.pdf', mimeType: 'application/pdf' })
+    if (p === '/__evidence.pdf') return send(res, 200, '%PDF-1.4', 'application/pdf')
     if (/^\/api\/report\/[^/]+$/.test(p)) {
       if (panel.delay) await new Promise((r) => setTimeout(r, panel.delay))
       if (panel.fail) return send(res, 500, { message: 'Internal Server Error' })

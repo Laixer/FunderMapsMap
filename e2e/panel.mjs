@@ -48,6 +48,36 @@ ok(p.errors.length === 0, 'no script errors', p.errors)
   await post('/__panel', {})
   ok(p.errors.length === 0, 'no script errors', p.errors)
 }
+// the evidence of a registered repair: only in the answer for the organisation that owns the data; a repair of a part has no recovery
+{
+  const repairs = [{ id: 771, document_name: 'Herstelregistratie NHR-2027-0001', type: 'unknown', document_date: '2026-11-18', document_file: null, note: null, audit_status: 'done', create_date: '2027-01-08T00:00:00Z' }]
+  const evidence = [
+    { reference: 'NHR-2027-0001', recovery_id: 771, method: 'Tafelconstructie', extent: 'Hele fundering', date: '2026-11-18', files: [{ id: 1, name: 'Factuur.pdf', kind: 'Factuur' }] },
+    { reference: 'NHR-2027-0002', recovery_id: null, method: 'Gedeeltelijk herstel', extent: 'Aanbouw', date: '2026-10-02', files: [{ id: 2, name: 'Foto aanbouw.jpg', kind: 'Foto' }] },
+  ]
+  const look = async (report) => {
+    await post('/__panel', { report })
+    await p.goto(`${MAP}${LINK}?view=flat`)
+    const way = p.getByRole('button', { name: 'Bekijk herstelinformatie' })
+    await way.waitFor({ timeout: 30000 }); await p.waitForFunction(() => !document.querySelector('aside.bp')?.textContent.includes('laden…'), null, { timeout: 15000 }).catch(() => {})
+    if (await way.isDisabled()) return null
+    await way.click()
+    return text('aside.bp')
+  }
+  const theirs = await look({ recoveries: repairs, recovery_samples: [] })
+  ok(theirs?.includes('NHR-2027-0001') && !theirs.includes('BEWIJS'), 'somebody else sees the repair and no evidence', theirs)
+  const own = await look({ recoveries: repairs, recovery_samples: [], repair_evidence: evidence })
+  ok(own?.includes('BEWIJS') && own.includes('Factuur.pdf') && own.includes('Alleen uw organisatie'), 'the owner of the data gets the evidence with the repair', own)
+  ok(own?.includes('Gedeeltelijk herstel, Aanbouw, 2 oktober 2026') && own.includes('Foto aanbouw.jpg'), '…and the repair of a part, which is not among the recoveries', own)
+  if (process.env.E2E_SHOT_EVIDENCE) { await p.locator('aside.bp').screenshot({ path: process.env.E2E_SHOT_EVIDENCE }) }
+  const [asked] = await Promise.all([p.waitForRequest((r) => r.url().includes('/api/recovery/evidence/1/download'), { timeout: 10000 }).catch(() => null), p.getByRole('button', { name: /Factuur\.pdf/ }).click()])
+  ok(!!asked, 'a click asks the API for that one file')
+  const part = await look({ recoveries: [], recovery_samples: [], repair_evidence: [evidence[1]] })
+  ok(part?.includes('telt niet mee als hersteld pand') && !part.includes('NHR-2027-0001'), 'a building with a repair of a part only opens too', part)
+  ok((await look({ recoveries: [], recovery_samples: [] })) === null, 'nothing repaired: nothing to open')
+  await post('/__panel', {})
+  ok(p.errors.length === 0, 'no script errors', p.errors)
+}
 // the 3D view (a made-up tile, e2e/city3d.mjs): the chosen building and the one under the pointer have lines along their
 // edges, no other building has, and they go with the choice
 {

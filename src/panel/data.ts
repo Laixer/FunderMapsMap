@@ -39,6 +39,8 @@ export interface PanelData {
   /** the reports could not be loaded: the empty lists then say nothing */
   reportsFailed: boolean;
   inquiries: Row[]; inquirySamples: Row[]; recoveries: Row[]; recoverySamples: Row[];
+  /** the evidence of registered repairs, for the members of the organisation that owns the data; [] for everybody else */
+  repairEvidence: RepairEvidence[];
   /** incidents (our own reports of damage) and meldingen (from the public form), newest first */
   incidents: Row[];
   /** the own assessments of the user's organisations for this building (FunderMapsStudio #169); [] for most users */
@@ -48,6 +50,9 @@ export interface PanelData {
   followUps: FollowUps[];
 }
 
+/** `recovery_id` null: a repair of a part, or planned work, which is not among the building's recoveries */
+export interface RepairEvidence { reference: string; recovery_id: number | null; method: string; extent: string; date: string | null; files: { id: number; name: string; kind: string }[] }
+
 const isOutsideArea = (e: unknown) => e instanceof ApiError && e.status === 403 && (e.body as { code?: unknown } | null)?.code === 'outside_area';
 
 /** id = the 16-digit pand number */
@@ -55,7 +60,7 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   const id = `NL.IMBAG.PAND.${pand}`;
   const d = reactive<PanelData>({
     pand, ready: false, failed: false, outsideArea: false, place: null, analysis: null, statistics: undefined, subsidence: [], reportsReady: false, reportsFailed: false,
-    inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], incidents: [], assessments: [], assessmentsReady: false, followUps: [],
+    inquiries: [], inquirySamples: [], recoveries: [], recoverySamples: [], repairEvidence: [], incidents: [], assessments: [], assessmentsReady: false, followUps: [],
   });
   const alive = () => !signal.aborted;
   const first = Promise.allSettled([
@@ -70,7 +75,7 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
   void loadFollowUps(pand, signal).then((list) => { if (alive()) d.followUps = list; });
   const byDate = (a: Row, b: Row) => String(b.create_date ?? '').localeCompare(String(a.create_date ?? ''));
   Promise.allSettled([
-    api<{ incidents: Row[]; inquiries: Row[]; inquiry_samples: Row[]; recoveries: Row[]; recovery_samples: Row[] }>(`report/${id}`, { signal }),
+    api<{ incidents: Row[]; inquiries: Row[]; inquiry_samples: Row[]; recoveries: Row[]; recovery_samples: Row[]; repair_evidence?: RepairEvidence[] }>(`report/${id}`, { signal }),
     // meldingen from the public form; a failure here is "none", as in the current map app
     api<Row[]>(`incident/building/${id}?include=meldingen`, { signal }),
   ]).then(([report, meldingen]) => {
@@ -79,6 +84,7 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
     if (report.status === 'fulfilled') {
       d.inquiries = report.value.inquiries ?? []; d.inquirySamples = report.value.inquiry_samples ?? [];
       d.recoveries = report.value.recoveries ?? []; d.recoverySamples = report.value.recovery_samples ?? [];
+      d.repairEvidence = report.value.repair_evidence ?? [];
       d.incidents = (report.value.incidents ?? []).map((i) => ({ ...i, kind: 'incident' }));
     }
     if (meldingen.status === 'fulfilled' && Array.isArray(meldingen.value)) {
@@ -92,6 +98,12 @@ export function loadPanel(pand: string, signal: AbortSignal): PanelData {
 /** a short-lived link to the document of a rapportage or a recovery; null when there is none */
 export async function documentLink(kind: 'inquiry' | 'recovery', id: unknown): Promise<string | null> {
   const res = await api<{ accessLink?: string }>(`${kind}/${id}/download`);
+  return res?.accessLink || null;
+}
+
+/** a short-lived link to one piece of evidence of a registered repair */
+export async function evidenceLink(file: number): Promise<string | null> {
+  const res = await api<{ accessLink?: string }>(`recovery/evidence/${file}/download`);
   return res?.accessLink || null;
 }
 
