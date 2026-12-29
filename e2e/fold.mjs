@@ -50,7 +50,11 @@ const unfoldPanel = async (p) => { await p.getByRole('button', { name: 'Paneel i
   // the whole row is the button: its left end, its middle, its right end
   const end = async (f) => { await row(p).scrollIntoViewIfNeeded(); const r = await row(p).boundingBox(); await p.mouse.click(r.x + r.width * f, r.y + r.height / 2); await p.waitForTimeout(700); return block(p) }
   ok(isOpen(await end(0.02), 5), 'a click on the row opens it: five switches and the help text', await block(p))
-  ok(await p.evaluate(() => { const l = document.querySelector('aside.panel .settings .hint').getBoundingClientRect(), v = document.querySelector('aside.panel .body').getBoundingClientRect(); return l.bottom <= v.bottom + 1 }), '…and they come into view')
+  // (scrolled there smoothly, which takes its time on a slow machine: how far its foot is under the list's own, in px)
+  const under = () => p.evaluate(() => Math.round(document.querySelector('aside.panel .settings .hint').getBoundingClientRect().bottom - document.querySelector('aside.panel .body').getBoundingClientRect().bottom))
+  const steps = [await under()]
+  for (let i = 0; i < 25 && steps.at(-1) > 1; i++) { await p.waitForTimeout(200); steps.push(await under()) }
+  ok(steps.at(-1) <= 1, `…and they come into view (${steps.join(', ')})`)
   ok(isClosed(await end(0.5)) && isOpen(await end(0.98), 5) && isClosed(await end(0.5)), '…anywhere on the row, and a second click closes it')
   ok(same(await state(p), first), 'folding changes none of the switches', { first, now: await state(p) })
 
