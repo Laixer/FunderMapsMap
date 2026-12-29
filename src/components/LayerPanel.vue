@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Left panel: brand, address search, the mapset, its subject tabs, the layers with their classes and counts, "Tijdlijn",
-// "Wat als", "Gebiedscijfers", and the display switches.
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+// "Wat als", "Gebiedscijfers", and the display switches, folded until asked for.
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { LegendRowView, MapController, UiState } from '@/map/controller';
 import { session } from '@/api/session';
 import SearchBox from './SearchBox.vue';
@@ -102,6 +102,13 @@ const lastOpen = computed(() => props.ui.legend.sections.at(-1)?.layer ?? props.
 // layer panel folds when a building opens and after a choice in the search
 watch(() => !!props.ui.info || !!props.ui.loginCard, (open) => { if (open && phone()) collapsed.value = true; });
 const onPicked = () => { if (phone()) collapsed.value = true; };
+// "Weergave" is the last block of the list: what opens under its row is scrolled into the panel's view
+const settingsEl = ref<HTMLElement | null>(null);
+function toggleDisplay() {
+  const open = !props.ui.displayOpen;
+  props.ctl.setDisplayOpen(open);
+  if (open) void nextTick(() => settingsEl.value?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
+}
 // how to use the map, in the words of this device; a guest learns that the data per building comes with a login
 const touch = matchMedia('(pointer: coarse)').matches;
 const hint = computed(() => [
@@ -209,8 +216,12 @@ const hint = computed(() => [
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
         <span><strong>Gebiedscijfers</strong><small>Funderingen, risico en hotspots van uw gebied</small></span>
       </button>
-      <section class="settings">
-        <span class="cap">Weergave</span>
+      <!-- closed: one row; the ownership filter changes how the map reads, so the closed row says when it is on -->
+      <section ref="settingsEl" class="settings">
+        <button type="button" class="unfold" :aria-expanded="ui.displayOpen" aria-controls="display-settings" @click="toggleDisplay">
+          <span class="cap">Weergave</span><span v-if="ui.ownerOnly && !ui.displayOpen" class="state">Filter op eigendom aan</span>
+        </button>
+        <div id="display-settings" class="display" :hidden="!ui.displayOpen">
         <div class="switches">
           <label class="switch">3D-panden<input type="checkbox" :checked="!ui.flat" @change="ctl.setView(!($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
           <label class="switch" :class="{ off: ui.flat }">Bomen<input type="checkbox" :checked="ui.trees" :disabled="ui.flat" @change="ctl.setTrees(($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
@@ -219,6 +230,7 @@ const hint = computed(() => [
           <label v-if="ui.owner" class="switch">Filter op eigendom<input type="checkbox" :checked="ui.ownerOnly" @change="ctl.setOwnerOnly(($event.target as HTMLInputElement).checked)"><span class="knob"></span></label>
         </div>
         <p class="hint">{{ hint }} Zonder 3D-panden is de kaart plat (2D) en lichter voor telefoon en oudere computers.</p>
+        </div>
       </section>
       <span ref="endEl" class="end" aria-hidden="true"></span>
     </div>
@@ -358,7 +370,18 @@ button.row.focus { background: var(--accent-soft); }
 .all:hover { background: var(--raise); color: var(--ink); }
 .note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
 /* ---- how the map is drawn ---- */
-.settings { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 4px; }
+.settings { border-top: 1px solid var(--line); padding-top: 16px; }
+.settings, .display { display: grid; gap: 4px; }
+/* the row that folds the block: its caption stands where it stood without the row, and nothing of it lies over the switches */
+.unfold {
+  display: flex; align-items: center; gap: 12px; min-height: 36px; margin: -10px -8px -4px; padding: 0 8px; border: 0; border-radius: 10px;
+  background: transparent; text-align: left; cursor: pointer; transition: background var(--fast) ease-out;
+}
+.unfold:hover { background: var(--raise); }
+.unfold .cap { flex: 1; }
+.unfold::after { content: ""; flex: none; width: 14px; height: 14px; background: var(--chevron) center / contain no-repeat; transition: transform var(--slow) var(--ease); }
+.unfold[aria-expanded="true"]::after { transform: rotate(180deg); }
+.unfold .state { font-size: 12px; color: var(--muted); }
 /* one switch to a line: the name left, the switch right, as a list of settings */
 .switches { display: grid; }
 .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; cursor: pointer; font-size: 13.5px; font-weight: 500; color: var(--ink); user-select: none; }
@@ -384,10 +407,12 @@ button.row.focus { background: var(--accent-soft); }
   .layer { min-height: 44px; }
   .tabs button, .mapset { min-height: 40px; }
   .switch { min-height: 40px; }
+  .unfold { min-height: 40px; margin-top: -12px; }
 }
 /* under a finger every target is 44 px at least (WCAG 2.5.5); a small one keeps its look and gets the room around it */
 @media (pointer: coarse) {
   .layer, .tabs button, .mapset, .about summary, .switch, button.row, .empties { min-height: 44px; }
+  .unfold { min-height: 44px; margin-top: -14px; }
   button.row { align-content: center; }
   .also { min-width: 44px; }
   .area { display: flex; align-items: center; min-height: 44px; margin: -6px 0 2px; }

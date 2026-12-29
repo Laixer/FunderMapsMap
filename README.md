@@ -39,6 +39,9 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
   parts of a combined layer under theirs), no layer name twice, the count and the filter once at its head, the closing
   rows under the classes, classes without buildings folded into one line, "Tijdlijn", "Wat als" and "Gebiedscijfers"
   after it, a computer and a phone;
+- `fold.mjs`: "Weergave", the panel's last block: one row until it is opened, by mouse, finger and keyboard, as the
+  browser remembers it; folded, its switches are out of the keyboard's reach and keep their state, and the row says when
+  "Filter op eigendom" is on; a computer and a phone;
 - `bundles.mjs`: "Kaartbundel" as one choice with every mapset, and under it the subjects of the open mapset's own
   layers as tabs that stay inside it (none for a mapset of one subject, none of it for a guest), a computer and a phone;
 - `sim.mjs`: "Wat als" is not in a public mapset: not in the panel, not from a link, not from the chat, no hint, and
@@ -197,6 +200,9 @@ Never point these checks at the live tile server: it limits every caller.
 - **Where you were:** the last position is remembered as the earlier map app does it (`src/map/position.ts`): with the
   account for a user (`/api/user/metadata`, the same keys), in the browser for a guest. A building or a position in
   the address wins.
+- **"Weergave":** the display switches are the panel's last block, folded to one row until it is opened; the browser
+  remembers which. "Filter op eigendom" changes how the buildings outside the own holdings look, so the folded row says
+  when it is on.
 - **3D or 2D:** the "3D-panden" switch chooses between the 3D models and a plain 2D map: our own building tiles as
   flat shapes, seen from straight above. The choice is remembered. Without a choice a phone and a device without a GPU
   start in 2D, everything else in 3D; `?view=3d|flat` tries the other once. When the 3D source cannot be reached the

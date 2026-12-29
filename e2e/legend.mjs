@@ -91,6 +91,8 @@ await p.context().close()
 // enough for the whole panel: nothing scrolls.
 {
   const q = await page(b, { viewport: { width: 1280, height: 1100 } })
+  // "Weergave" unfolded: with the filter's chips the panel is then longer than the window, for the scroll at the end
+  await q.addInitScript(() => localStorage.setItem('fm-display', 'open'))
   await q.goto(`${MAP}/map/voorbeeld-publiek?view=flat&debug`)
   await accept(q, 15000)
   await started(q)
@@ -116,9 +118,9 @@ await p.context().close()
   await q.mouse.move(at.x + 2, at.y + 1)
   await q.waitForTimeout(600)
   ok((await focus()).row !== null, '…until the pointer moves over it')
-  await q.evaluate(() => { document.querySelector('aside.panel .body').scrollTop += 60 })
+  const moved = await q.evaluate(() => { const l = document.querySelector('aside.panel .body'), was = l.scrollTop; l.scrollTop += 60; return l.scrollTop - was })
   await q.waitForTimeout(400)
-  ok((await focus()).row === null, 'the list scrolls under the pointer: the focus goes')
+  ok(moved > 0 && (await focus()).row === null, 'the list scrolls under the pointer: the focus goes')
   ok(q.errors.length === 0, 'no script errors', q.errors)
   await q.context().close()
 }
