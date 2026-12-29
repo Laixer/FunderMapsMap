@@ -31,6 +31,8 @@
 //                           POST /__panel {analysis, report, delay, fail, outside, assessments} puts values over the panel's
 //                           analysis and reports, holds the reports back (ms) or fails them, puts the building outside the
 //                           organisation's area, gives own assessments;
+//                           POST /__ground {for, staff, release} switches "Ondergrond" on: who sees it (off, staff, users; default: there is no
+//                           switch file at all) and whether the user is one of FunderMaps' own staff; its files are made up below;
 //                           POST /__src {src} makes the tokens name these sources (null: none); POST /__sso {error,
 //                           busy} makes the next SSO start come back with ?sso_error=<error> and the next <busy>
 //                           lookups answer 429; GET /__log; POST /__reset.
@@ -38,6 +40,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { encodeTile, toTile } from './mvt.mjs'
+import { groundAnswer } from './ground-files.mjs'
 
 const [DIST, MAP_PORT, STUB_PORT] = [path.resolve(process.argv[2] ?? "dist"), Number(process.argv[3] ?? 4981), Number(process.argv[4] ?? 4997)]
 const BASE = `http://127.0.0.1:${STUB_PORT}`
@@ -46,7 +49,7 @@ let now = Date.now()
 let refuseAll = false
 /** the sources the tokens name (claim "src"), for a check; null: none, as for every mapset here */
 let namedSrc = null
-const log = { mapsetCalls: 0, issued: [], tiles: [], api: [], ask: [], ssoLookup: [], ssoStart: [], stats: [], actions: [] }
+const log = { mapsetCalls: 0, issued: [], tiles: [], api: [], ask: [], ssoLookup: [], ssoStart: [], stats: [], actions: [], ground: [] }
 /** the sso_error the next SSO start comes back with (null: it logs in); how many lookups are still refused (429) */
 let ssoFail = null
 let ssoBusy = 0
@@ -165,6 +168,9 @@ function mapset(m) {
     fence_municipality: fence ?? null, fence_district: null, fence_neighborhood: null, tile_token: token, tile_token_expires: new Date(exp).toISOString() }
 }
 const USER = { id: '11111111-1111-4111-8111-111111111111', email: 'test@example.test', name: 'Tessa Tester' }
+/** "Ondergrond": the switch (null: no file, as before the files are there), and whether the user is our own staff */
+let ground = null
+let staff = false
 const ME = { id: USER.id, email: USER.email, given_name: 'Tessa', family_name: 'Tester', job_title: null, phone_number: null, organizations: [{ id: 'o1', name: 'Gemeente Voorbeeld', role: 'reader', account_holder: null }] }
 // ---- logging in through the organisation (the API's own description: FunderMapsStudio api/src/lib/sso/): the lookup's
 // answer per e-mail domain, any other domain has none; its start address carries the domain. A slow one (1.5 s), one the
@@ -304,9 +310,10 @@ http.createServer(async (req, res) => {
   if (p === '/__actions') { follow = { write: body?.write !== false, fail: body?.fail ?? null, off: !!body?.off, organizations: body?.organizations ?? 1 }; return send(res, 200, follow) }
   if (p === '/__sso') { ssoFail = typeof body?.error === 'string' ? body.error : null; ssoBusy = Number(body?.busy ?? 0); return send(res, 200, { ssoFail, ssoBusy }) }
   if (p === '/__reset') {
-    log.mapsetCalls = 0; for (const k of ['issued', 'tiles', 'api', 'ask', 'ssoLookup', 'ssoStart', 'stats', 'actions']) log[k].length = 0
-    refuseAll = false; namedSrc = null; wide = false; contractor = false; panel = PLAIN; ssoFail = null; ssoBusy = 0; statsPortfolio = true; statsFeedback = true; follow = { write: true, fail: null, off: false, organizations: 1 }; now = Date.now(); resetFollowUps(); return send(res, 200, {})
+    log.mapsetCalls = 0; for (const k of ['issued', 'tiles', 'api', 'ask', 'ssoLookup', 'ssoStart', 'stats', 'actions', 'ground']) log[k].length = 0
+    refuseAll = false; namedSrc = null; wide = false; contractor = false; panel = PLAIN; ssoFail = null; ssoBusy = 0; statsPortfolio = true; statsFeedback = true; follow = { write: true, fail: null, off: false, organizations: 1 }; now = Date.now(); ground = null; staff = false; resetFollowUps(); return send(res, 200, {})
   }
+  if (p === '/__ground') { ground = body.for ? { for: body.for, release: body.release ?? 'v1' } : null; staff = !!body.staff; return send(res, 200, { ground, staff }) }
   if (p === '/__panel') { panel = { ...PLAIN, ...body }; return send(res, 200, panel) }
   if (p === '/__log') return send(res, 200, log)
   if (p.startsWith('/api/')) {
@@ -346,7 +353,7 @@ http.createServer(async (req, res) => {
       return send(res, 302, null, 'text/plain', { Location: back, 'Set-Cookie': 'stub=1; Path=/; SameSite=Lax' })
     }
     if (req.method === 'POST' && p === '/api/auth/sign-out') return send(res, 200, { success: true }, 'application/json', { 'Set-Cookie': 'stub=; Path=/; Max-Age=0' })
-    if (p === '/api/user/me') return user ? send(res, 200, ME) : send(res, 401, { message: 'Unauthorized' })
+    if (p === '/api/user/me') return user ? send(res, 200, { ...ME, is_staff: staff }) : send(res, 401, { message: 'Unauthorized' })
     // ---- the building panel: made-up data; what the map's tile holds of a building is the same in its panel (tileOf) ----
     let g = /^\/api\/geocoder\/building-info\/(?:NL\.IMBAG\.PAND\.)?(\d{16})$/i.exec(p)
     if (g && g[1] === ELSEWHERE.id) return send(res, 200, { building_id: `NL.IMBAG.PAND.${ELSEWHERE.id}`, building_lon: ELSEWHERE.lon, building_lat: ELSEWHERE.lat,
@@ -484,6 +491,13 @@ http.createServer(async (req, res) => {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.txt': 'text/plain', '.json': 'application/json', '.woff2': 'font/woff2', '.wasm': 'application/wasm' }
 http.createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+  // the ground files as the live host has them: a plain 404 for what is not there, never the page
+  if (p.startsWith('/ground/') && !fs.existsSync(path.join(DIST, 'ground'))) {
+    log.ground.push(p)
+    const a = !ground ? null : p === '/ground/switch.json' ? { type: 'application/json', body: JSON.stringify(ground) } : groundAnswer(p, ground)
+    res.writeHead(a ? 200 : 404, a ? { 'Content-Type': a.type } : {})
+    return res.end(a?.body)
+  }
   let f = path.join(DIST, p)
   if (!f.startsWith(DIST) || !fs.existsSync(f) || !fs.statSync(f).isFile()) f = path.join(DIST, 'index.html')
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] ?? 'application/octet-stream' })
