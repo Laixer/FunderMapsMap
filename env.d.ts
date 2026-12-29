@@ -17,6 +17,8 @@ interface ImportMetaEnv {
   readonly VITE_LOGIN_HOST?: string;
   /** the melden form's site, e.g. https://melden.fundermaps.com */
   readonly VITE_MELDEN_URL?: string;
+  /** the folder with the files of the ground (src/ground/tiles.ts) */
+  readonly VITE_GROUND?: string;
   readonly VITE_GIT_COMMIT_HASH?: string;
 }
 

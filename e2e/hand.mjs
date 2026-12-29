@@ -67,6 +67,7 @@ async function audit(p, name) {
   const r = await p.evaluate(async () => (await window.axe.run(document.querySelector('.bp'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }, resultTypes: ['violations'] })).violations.flatMap((v) => v.nodes.map((n) => `${v.id} ${n.target.join(' ')}`)))
   ok(r.length === 0, `axe: ${name}: no rule broken`, r)
 }
+await post('/__ground', { for: 'users' })
 const REASON = cases.all.explanation.override.reason
 for (const [mode, opts] of [['light', {}], ['dark', {}], ['dark phone', { viewport: { width: 390, height: 844 } }]]) {
   for (const [kase, view, wants, not] of [
@@ -76,6 +77,9 @@ for (const [mode, opts] of [['light', {}], ['dark', {}], ['dark phone', { viewpo
     ['letter', '/foundation-risk', [BY, 'Geschat door het model'], 'Toelichting'],
     ['values', '/building', ['Het bouwjaar en de grondwaterstand zijn', 'Toelichting:', 'Grondwaterstand'], 'landelijk watermodel'],
     ['letter', '/building', ['Grondwaterstand volgens landelijk watermodel'], 'met de hand'],
+    ['all', '/ground', [`Het funderingstype is ${BY}`, REASON], null],
+    ['values', '/ground', [`De grondwaterstand is ${BY}`, 'Toelichting:', 'Grondwaterstand'], 'landelijk watermodel'],
+    ['letter', '/ground', ['Grondwaterstand volgens landelijk watermodel'], 'met de hand'],
   ]) {
     const name = `${mode}, ${kase}${view}`
     await post('/__panel', { analysis: cases[kase], report: NOTHING })
@@ -83,7 +87,7 @@ for (const [mode, opts] of [['light', {}], ['dark', {}], ['dark phone', { viewpo
     await p.addInitScript((m) => localStorage.setItem('fm-mode', m), mode.split(' ')[0])
     await login(p, `/map/eigen-kaart/building/0344100000000213${view}?view=flat`)
     await accept(p, 3000)
-    await p.locator(view ? '.bp .body h3' : '.words:not(.wait)').first().waitFor({ timeout: 30000 }).catch(() => {})
+    await p.locator(view === '/ground' ? '.bp .layers' : view ? '.bp .body h3' : '.words:not(.wait)').first().waitFor({ timeout: 30000 }).catch(() => {})
     const text = (await p.locator('.bp .body').innerText().catch(() => '')).replace(/\s+/g, ' ')
     ok(wants.every((x) => text.includes(x)) && (!not || !text.includes(not)), `${name}: said, with the date`, text.slice(0, 900))
     ok(await p.evaluate(() => { const o = document.querySelector('.bp .body'); return o.scrollWidth <= o.clientWidth }), `${name}: inside the panel`)

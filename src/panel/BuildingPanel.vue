@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The building panel of a logged-in user: everything the current map app shows for a building. A main view with the
 // key facts and the ways on, and one view per subject (Pand, Locatie, Fundering, Funderingsrisico, Onderzoek, Herstel,
-// Incidenten, and Opvolging: what the user's organisation does about it); the subject is in the address
+// Ondergrond, Incidenten, and Opvolging: what the user's organisation does about it); the subject is in the address
 // (/map/<mapset>/building/<pand>/<panel>).
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { copyText } from '@/ui/toast';
@@ -20,16 +20,21 @@ import type { Kind, NewStatus } from '@/api/actions';
 import { reloadAssessments, saveAction, saveAssessment, saveStatus } from './data';
 import { byHand, placeholderOf, summaryOf } from './summary';
 import { WATER_CLASSES } from '@/map/flood';
+import { factsOf, groundBuilding, type GroundBuilding } from '@/ground/facts';
+import GroundLayers from './GroundLayers.vue';
 import StatisticsDialog from './StatisticsDialog.vue';
 import { openFigures } from '@/ui/figures';
+import { contactsOf } from '@/api/contacts';
+import { session } from '@/api/session';
+import { CONTACT_EMAIL } from '@/config';
 
 /** `model`: the model the map shows when that is another one than the one in use (which this panel always shows) */
-const props = defineProps<{ pand: string; info: NonNullable<UiState['info']>; orbiting?: boolean; model?: string; /** "Hoosbui" is on: this building's class and water */ water?: UiState['sim']['building'] }>();
-const emit = defineEmits<{ close: []; orbit: [] }>();
+const props = defineProps<{ pand: string; info: NonNullable<UiState['info']>; orbiting?: boolean; model?: string; /** "Hoosbui" is on: this building's class and water */ water?: UiState['sim']['building']; ground?: UiState['ground'] }>();
+const emit = defineEmits<{ close: []; orbit: []; /** "Ondergrond" is open, with what is known of the building; null: not any more */ ground: [building: GroundBuilding | null, wanted?: boolean] }>();
 // the address of this page as it stands (the building and where the map looks), for "Link kopiëren"
 const pageUrl = () => location.href;
 
-const VIEWS = ['building', 'location', 'foundation', 'foundation-risk', 'inquiry', 'recovery', 'incidents', 'actions'] as const;
+const VIEWS = ['building', 'location', 'foundation', 'ground', 'foundation-risk', 'inquiry', 'recovery', 'incidents', 'actions'] as const;
 type View = 'main' | (typeof VIEWS)[number];
 const asView = (p: string | null): View => ((VIEWS as readonly string[]).includes(p ?? '') ? (p as View) : 'main');
 const view = ref<View>(asView(parseRoute().panel));
@@ -84,7 +89,26 @@ watch(() => [data.value?.reportsReady, view.value], () => {
   if ((view.value === 'inquiry' && !d.inquiries.length) || (view.value === 'recovery' && !d.recoveries.length) || (view.value === 'incidents' && !d.incidents.length)) go('main');
 });
 
+// "Ondergrond": the layers under the building, here and as a block in the 3D view (map/controller.ts showGround). It is
+// told what this panel knows, and again when the reports are in; nothing is asked twice, as the analysis is a billed call.
+const underneath = computed(() => (data.value?.ready && !data.value.failed ? groundBuilding(data.value.analysis, data.value.inquiries, data.value.inquirySamples) : null));
+const ground = computed(() => (props.ground?.state === 'ready' && props.ground.column && underneath.value ? factsOf(props.ground.column, underneath.value, props.ground.margin) : null));
+const groundRows = computed(() => [
+  { field: 'sand', label: 'Stevig zand', value: ground.value?.sandText ?? NO_DATA, empty: ground.value?.sand == null },
+  ...rows('analysis', a.value, ['groundWaterLevel', 'foundationType', 'foundationTypeReliability'], waterLabel.value),
+  ...(ground.value && (ground.value.foot !== null || ground.value.piles === 'maybe') ? [{ field: 'foot', label: 'Paalpunt', value: ground.value.footText, empty: ground.value.foot === null }] : []),
+]);
+watch(() => [view.value === 'ground' && props.ground?.who === 'yes', underneath.value] as const, ([open, b], was) => {
+  if (open && b) emit('ground', b);
+  else if (!open && was?.[0]) emit('ground', null);
+  // a link to it, for who may not see it
+  if (view.value === 'ground' && props.ground?.who === 'no') go('main');
+}, { immediate: true });
+watch(() => props.ground?.who, (who) => { if (view.value === 'ground' && who === 'no') go('main'); });
+onBeforeUnmount(() => { if (view.value === 'ground') emit('ground', null); });
+
 const place = computed(() => data.value?.place ?? null);
+const areaMail = computed(() => `mailto:${(session.user && contactsOf(session.user)[0]?.email) || CONTACT_EMAIL}?subject=${encodeURIComponent('Het gebied van onze organisatie in FunderMaps')}`);
 const a = computed(() => data.value?.analysis ?? null);
 const title = computed(() => (place.value?.street ? `${place.value.street} ${place.value.building_number ?? ''}`.trim() : props.info.title));
 const postal = computed(() => {
@@ -121,11 +145,11 @@ const words = computed(() => {
   const { tile, layer } = props.info;
   return d.reportsReady && d.assessmentsReady ? { ready: true, text: summaryOf({ ...d, tile, layer }).join(' ') } : { ready: false, text: placeholderOf(d.analysis, tile, layer) };
 });
+// a level set by hand is not the national water model's
+const waterLabel = computed((): Record<string, string> => (byHand(a.value)?.fields.includes('ground_water_level') ? { groundWaterLevel: 'Grondwaterstand' } : {}));
 const buildingRows = computed(() => [
   { field: 'externalId', label: 'BAG Pand ID', value: props.pand, empty: false },
-  ...rows('analysis', a.value, ['constructionYear', 'surfaceArea', 'height', 'groundWaterLevel', 'groundLevel', 'soil'],
-    // a level set by hand is not the national water model's
-    byHand(a.value)?.fields.includes('ground_water_level') ? { groundWaterLevel: 'Grondwaterstand' } : {}),
+  ...rows('analysis', a.value, ['constructionYear', 'surfaceArea', 'height', 'groundWaterLevel', 'groundLevel', 'soil'], waterLabel.value),
 ]);
 const foundationRows = computed(() => rows('analysis', a.value, ['foundationTypeReliability', 'restorationCosts', 'velocity', 'recoveryType']));
 const RISKS = [
@@ -143,6 +167,7 @@ const handOf = (...columns: string[]) => {
 };
 const handBuilding = computed(() => handOf('construction_year', 'ground_water_level', 'ground_level'));
 const handFoundation = computed(() => handOf('foundation_type', 'recovery_type'));
+const handGround = computed(() => handOf('foundation_type', 'ground_water_level', 'ground_level'));
 /** the reason above the letters: only when a letter or its depth is one of the values */
 const handReason = computed(() => {
   const hand = byHand(a.value);
@@ -275,6 +300,7 @@ const ICON = {
   building: 'M4 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M14 9h5a1 1 0 0 1 1 1v11M3 21h18M8 8h2M8 12h2M8 16h2M17 13h.01M17 17h.01',
   location: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   foundation: 'M4 11l8-6 8 6M6 10v5h12v-5M8 15v5M12 15v5M16 15v5',
+  ground: 'M3 8l9-4.5L21 8l-9 4.5L3 8zM3 12l9 4.5L21 12M3 16l9 4.5L21 16',
   risk: 'M12 4l9 15.5H3L12 4zM12 10v4M12 17h.01',
   statistics: 'M5 20V10M12 20V4M19 20v-7',
   figures: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
@@ -293,7 +319,7 @@ const ICON = {
 </script>
 
 <template>
-  <aside ref="root" class="bp glass" aria-label="Pandinformatie">
+  <aside ref="root" class="bp glass" :class="{ low: view === 'ground' && (props.ground?.up || props.ground?.rising) }" aria-label="Pandinformatie">
     <header>
       <!-- one row: where the building is, and its buttons; the address below has the panel's full width -->
       <div class="head-bar">
@@ -323,6 +349,10 @@ const ICON = {
       <div class="skeletons"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
       <div class="skeleton list"></div>
     </div>
+    <div v-else-if="data.outsideArea" class="body">
+      <h3>Buiten het gebied van uw organisatie</h3>
+      <p class="muted">Dit pand ligt buiten het gebied van de kaart van uw organisatie. Wilt u hier ook gegevens zien? <a :href="areaMail">Neem contact op</a>.</p>
+    </div>
     <div v-else-if="data.failed" class="body">
       <h3>Geen data beschikbaar</h3>
       <p class="muted">De informatie over dit pand kon niet geladen worden. Selecteer een ander pand op de kaart.</p>
@@ -349,6 +379,7 @@ const ICON = {
             <button class="way" @click="go('building')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.building" /></svg>Pand</button>
             <button class="way" @click="go('location')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.location" /></svg>Locatie</button>
             <button class="way" @click="go('foundation')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.foundation" /></svg>Fundering</button>
+            <button v-if="props.ground?.who === 'yes'" class="way" @click="go('ground')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.ground" /></svg>Ondergrond<small v-if="props.ground.trial">proef</small></button>
             <button class="way" @click="go('foundation-risk')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.risk" /></svg>Funderingsrisico<small v-if="ownLetters" class="some">eigen oordeel: {{ ownLetters }}</small></button>
             <button v-if="followUps.length" class="way" @click="go('actions')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.actions" /></svg>Opvolging<small :class="{ some: followUpCount }">{{ followUpCount ? count(followUpCount, 'actie', 'acties') : 'geen acties' }}</small></button>
           </div>
@@ -387,6 +418,26 @@ const ICON = {
         <div class="hero plain"><div><small>Type fundering</small><strong>{{ show('analysis', 'foundationType', raw(a, 'foundationType')) }}</strong></div></div>
         <dl class="wide"><template v-for="r in foundationRows" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
         <p v-if="handFoundation" class="gate hand">{{ handFoundation.line }}<span v-if="handFoundation.reason"><b>Toelichting:</b> {{ handFoundation.reason }}</span></p>
+      </template>
+
+      <template v-else-if="view === 'ground'">
+        <h3 tabindex="-1">Ondergrond</h3>
+        <template v-if="ground">
+          <p class="words lead">{{ ground.headline }}</p>
+          <GroundLayers :layers="ground.layers" />
+          <button v-if="props.ground && !props.ground.up" class="text" :disabled="props.ground.rising" @click="emit('ground', underneath, true)">{{ props.ground.rising ? 'De grond komt omhoog…' : 'Toon in 3D op de kaart' }}</button>
+          <dl class="wide"><template v-for="r in groundRows" :key="r.field"><dt>{{ r.label }}</dt><dd :class="{ none: r.empty }">{{ r.value }}</dd></template></dl>
+          <p v-if="handGround" class="gate hand">{{ handGround.line }}<span v-if="handGround.reason"><b>Toelichting:</b> {{ handGround.reason }}</span></p>
+          <p class="why"><b>De palen</b> {{ ground.pilesText }}</p>
+          <p class="why"><b>Hoe zeker is dit?</b> {{ ground.sure }}</p>
+          <p class="stamp">Bron: {{ props.ground?.source }}</p>
+        </template>
+        <template v-else-if="props.ground?.state === 'none'">
+          <p class="words lead">Voor deze plek heeft het landelijke ondergrondmodel nog geen gegevens.</p>
+          <p class="muted">Het model is nog niet klaar voor heel Nederland. Overijssel, Drenthe, de Veluwe en het zuiden van Limburg ontbreken nog.</p>
+        </template>
+        <p v-else-if="props.ground?.state === 'failed'" class="muted">De ondergrond kon niet geladen worden. Probeer het later opnieuw.</p>
+        <div v-else class="skeletons one" aria-busy="true"><div class="skeleton"></div><div class="skeleton list"></div></div>
       </template>
 
       <template v-else-if="view === 'foundation-risk'">
@@ -495,6 +546,7 @@ const ICON = {
 </template>
 
 <style scoped>
+.muted a { color: var(--accent-text); }
 /* The building's card. 16 px to its edge, 16 px between its parts; beside MapLibre's buttons, above the scale. */
 .bp { position: absolute; z-index: 3; top: 16px; right: 64px; width: 384px; max-height: calc(100% - 72px); display: flex; flex-direction: column; overflow: hidden; }
 /* in from the side and out again (pages/MapView.vue) */
@@ -617,6 +669,8 @@ a.way::after { transform: rotate(-135deg); }
 .hand { overflow-wrap: anywhere; white-space: pre-line; }
 .hand span { display: block; margin-top: 6px; }
 .note { font-size: 13px; line-height: 1.5; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+.words.lead { margin: 0; }
+.skeletons.one { grid-template-columns: 1fr; }
 .text { justify-self: start; }
 .btn.start { justify-self: start; }
 .out { font-size: 13.5px; font-weight: 600; color: var(--accent-text); text-decoration: none; justify-self: start; }
@@ -641,6 +695,11 @@ footer .btn { min-height: 44px; }
   .bp-enter-from, .bp-leave-to { transform: translateY(24px); }
   .bp > header { position: relative; padding-top: 20px; }
   .bp > header::before { content: ""; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 99px; background: var(--line-2); }
+  /* "Ondergrond": the sheet stays low, so the block of ground stands above it */
+  .bp.low { max-height: 46%; }
+  .low .sub, .low .pand { display: none; }
+  .bp.low > header { padding-bottom: 8px; }
+  .low footer { display: none; }
   .way { min-height: 48px; }
   .back { min-height: 36px; }
   dl.wide { grid-template-columns: 1fr; }

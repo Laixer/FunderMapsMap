@@ -346,6 +346,14 @@ function treeHeight(lon: number, lat: number): number {
   return 6 + (h - Math.floor(h)) * 9;
 }
 
+/** objects of a part of the map that is fetched on its own (ground.ts), drawn with the buildings */
+export interface SceneGuest {
+  group: THREE.Group;
+  /** what reads the shadow map steps aside while it is made */
+  depthPass(on: boolean): void;
+  setMode(mode: Mode): void;
+}
+
 export interface TileView {
   tile: LoadedTile;
   meshes: THREE.Mesh[];
@@ -413,6 +421,7 @@ export class BuildingLayer implements CustomLayerInterface {
   sim: SimScene;
   /** the quay walls and bridges of the BGT (public-space.ts) */
   publicSpace: PublicSpaceScene;
+  private guest: SceneGuest | null = null;
   /** where the see-through and the sinking are heading: they glide there (about 0.8 s to 95%) */
   private glassTarget = 0;
   private sinkTarget = 0;
@@ -509,8 +518,29 @@ export class BuildingLayer implements CustomLayerInterface {
     this.treeMaterial.uniforms.uTrunk.value.copy(colorVec(TREE_COLORS[mode].trunk));
     this.sim.setMode(mode);
     this.publicSpace.setMode(mode);
+    this.guest?.setMode(mode);
     this.map?.triggerRepaint();
   }
+
+  /** a guest in the scene, or none */
+  setGuest(guest: SceneGuest | null) {
+    if (this.guest) this.scene.remove(this.guest.group);
+    this.guest = guest;
+    if (guest) this.scene.add(guest.group);
+    // the ground shows which building it is: no thick outline on top of that
+    if (this.selectedView) for (const o of [...this.selectedView.outlines, ...this.selectedView.xrays]) o.visible = !guest;
+    this.shadowAt = null;
+    this.map?.triggerRepaint();
+  }
+
+  /** the point on the screen (CSS pixels) of a place in the scene (local metres); null behind the camera */
+  screenOf(x: number, y: number, z: number): [number, number] | null {
+    const p = new THREE.Vector4(x, y, z, 1).applyMatrix4(this.mvp), canvas = this.map.getCanvas();
+    return p.w <= 0 ? null : [((p.x / p.w + 1) / 2) * canvas.clientWidth, ((1 - p.y / p.w) / 2) * canvas.clientHeight];
+  }
+
+  /** how far the scene has sunk by now, per unit of a building's rate: it glides there (setSinkScale) */
+  get sinkScale(): number { return this.shared.uSinkScale.value; }
 
   // ---- simulation ----
   /** how see-through the buildings are (0 solid … 0.75), and whether what sinks below the street is hidden */
@@ -811,6 +841,7 @@ export class BuildingLayer implements CustomLayerInterface {
     // the trees, quays and bridges cast shadows too
     for (const t of this.trees.values()) t.material = this.treeDepth;
     this.publicSpace.depthPass(true);
+    this.guest?.depthPass(true);
     this.renderer.resetState();
     this.renderer.setRenderTarget(this.shadowTarget);
     this.renderer.clear(false, true, false);
@@ -819,14 +850,15 @@ export class BuildingLayer implements CustomLayerInterface {
     for (const [m, material] of swapped) m.material = material;
     for (const t of this.trees.values()) t.material = this.treeMaterial;
     this.publicSpace.depthPass(false);
+    this.guest?.depthPass(false);
     this.ground.position.set(target.x, target.y, 0);
     this.ground.scale.set(radius, radius, 1);
     this.ground.updateMatrix();
     this.ground.matrixWorld.copy(this.ground.matrix);
     this.ground.visible = true;
     for (const view of this.views) {
-      view.outlines.forEach((o) => (o.visible = view === this.selectedView));
-      view.xrays.forEach((o) => (o.visible = view === this.selectedView));
+      view.outlines.forEach((o) => (o.visible = view === this.selectedView && !this.guest));
+      view.xrays.forEach((o) => (o.visible = view === this.selectedView && !this.guest));
     }
     for (const l of [this.outlines.selected, this.outlines.hovered]) if (l) l.visible = true;
   }

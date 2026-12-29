@@ -37,4 +37,9 @@ export const PUBLIC_MAPS = [
   { slug: 'schiedam-publiek', name: 'Schiedam' },
   { slug: 'woerden-publiek', name: 'Woerden' },
 ];
+/**
+ * The files with the ground under the buildings (src/ground/tiles.ts), beside the map on its own host. Who sees
+ * "Ondergrond" is in its switch.json: no files, or a switch that is off, and the panel is as it was.
+ */
+export const GROUND = env.VITE_GROUND ?? '/ground';
 export const COMMIT = env.VITE_GIT_COMMIT_HASH ?? 'dev';

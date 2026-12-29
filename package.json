@@ -20,18 +20,18 @@
     "@mapbox/vector-tile": "^3.0.0",
     "maplibre-gl": "^6.23.1",
     "pbf": "^5.2.1",
-    "three": "0.187.0",
+    "three": "0.188.0",
     "vue": "^3.5.48"
   },
   "devDependencies": {
-    "@maplibre/maplibre-gl-style-spec": "^27.6.0",
+    "@maplibre/maplibre-gl-style-spec": "^27.7.0",
     "@types/node": "^26.6.12",
-    "@types/three": "0.187.0",
+    "@types/three": "0.188.0",
     "@vitejs/plugin-vue": "^6.1.2",
     "axe-core": "^4.14.1",
     "playwright-core": "1.66.1",
     "typescript": "^6.0.3",
-    "vite": "^8.4.4",
-    "vue-tsc": "^3.4.3"
+    "vite": "^8.4.6",
+    "vue-tsc": "^3.4.4"
   }
 }
