@@ -76,6 +76,8 @@ export interface UiState {
   quays: boolean;
   /** the outline of the area the legend counts is drawn on the map */
   countArea: boolean;
+  /** the layer panel's last block, "Weergave", is unfolded */
+  displayOpen: boolean;
   /** buildings as plain blocks from our own tiles instead of 3D models: the visitor's choice, or the device's default */
   flat: boolean;
   /** the organisation whose buildings "Filter op eigendom" keeps, and whether it is on */
@@ -133,7 +135,7 @@ export function initialUi(): UiState {
     groups: GROUPS, group: THEMES[0].group, themeId: THEMES[0].id, layers: [],
     // no building outlines (Yorick 2026-10-22: "remove the outline on the 3d buildings, its convoluted") but those of the
     // selected and the hovered building
-    shadows: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', quays: store.get('fm-quays') !== 'off', countArea: store.get('fm-count-area') === 'on', notice: '', noMapsets: false,
+    shadows: true, clusters: false, mapset: null, mapsets: [], owner: null, ownerOnly: false, flat: false, trees: store.get('fm-trees') !== 'off', quays: store.get('fm-quays') !== 'off', countArea: store.get('fm-count-area') === 'on', displayOpen: store.get('fm-display') === 'open', notice: '', noMapsets: false,
     legend: { title: '', total: '', note: '', sections: [], message: 'Gegevens laden…', anyOff: false, focus: null },
     status: { text: 'Laden…', busy: true, quiet: false }, orbiting: false, sim: initialSim(), simHere: false,
     filter: { conditions: [], match: 'all', chips: [], summary: '' },
@@ -770,6 +772,12 @@ export class MapController {
     this.ui.countArea = on;
     store.set('fm-count-area', on ? 'on' : 'off');
     this.renderCountArea();
+  }
+
+  /** the switches of "Weergave" unfolded, or not; remembered in this browser */
+  setDisplayOpen(open: boolean) {
+    this.ui.displayOpen = open;
+    store.set('fm-display', open ? 'open' : 'closed');
   }
 
   setTrees(on: boolean) {
