@@ -30,6 +30,8 @@ buildings as vector tiles from `e2e/mvt.mjs`; the page may not reach any other h
 - `summary.mjs`: "In het kort" in the building panel: its sentences for every kind of answer, that they never
   contradict what stands beside them (all combinations), then its place, no
   jump while the reports load, reports that fail, a computer and a phone, light and dark;
+- `hand.mjs`: a letter or value FunderMaps set by hand: the panel says so with the date, in every view that shows it and in
+  "In het kort", the reason only when the API sends one, and an analysis without it reads as before; axe light and dark;
 - `ground.mjs`: "Ondergrond" in the building panel: who gets it (the host's switch), its words for every kind of building
   and of region, no second billed call, the drawing without 3D, and the block of ground in the 3D view and back;
 - `report.mjs`: the summary of a research report in the panel's research view, with its pages and its AI mark; nothing

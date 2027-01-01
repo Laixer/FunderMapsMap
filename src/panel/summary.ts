@@ -7,6 +7,7 @@
 //   established            "staat op …"                 "Dat is vastgesteld (met <the report>)."
 //   cluster, supercluster  "staat waarschijnlijk op …"  "Dat is afgeleid van onderzochte panden in de buurt."
 //   indicative             "staat vermoedelijk op …"    "Dat is geschat …"
+//   any of these, set by hand   the same first words   "Dat is met de hand vastgesteld …" or "een inschatting …"
 //   anything else, or none "staat volgens het model op …", without a sentence on what it rests on
 //
 // The API leaves out a report the user may not see, without saying so. So this never says that a building has not been
@@ -29,6 +30,20 @@ export interface SummaryInput {
   assessments: OwnAssessment[];
   /** what the map shows of the building beside this text: its own values, and the layer whose class it is shown in */
   tile?: Row; layer?: string | null;
+}
+
+/**
+ * What FunderMaps set by hand for this building, in place of the model's value (`explanation.override`); null when there is
+ * nothing, or when the API does not send it. Here, not in explanation.ts, because the PDF report takes this file alone.
+ */
+export interface ByHand { /** the columns set by hand, by their name in the analysis */ fields: string[]; /** "met de hand vastgesteld door FunderMaps op 22-12-2026" */ words: string; /** "op 22-12-2026", or '' */ on: string; /** only when the API sends one */ reason: string | null }
+export function byHand(analysis: Row | null): ByHand | null {
+  const o = (analysis?.explanation as { override?: { fields?: unknown; date?: unknown; reason?: unknown } | null } | null | undefined)?.override;
+  const fields = Array.isArray(o?.fields) ? o.fields.filter((f): f is string => typeof f === 'string') : [];
+  if (!fields.length) return null;
+  const d = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(o?.date ?? ''));
+  const on = d ? `op ${Number(d[3])}-${Number(d[2])}-${d[1]}` : '';
+  return { fields, on, words: ['met de hand vastgesteld door FunderMaps', on].filter(Boolean).join(' '), reason: typeof o?.reason === 'string' && o.reason.trim() ? o.reason.trim() : null };
 }
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -89,7 +104,8 @@ function leadingId(analysis: Row | null): number | null {
 
 /** the report the type was read from: the leading one, when the user sees it and it says this type */
 function typeReport(i: SummaryInput): Row | null {
-  if (raw(i.analysis, 'foundationTypeReliability') !== 'established' || !raw(i.analysis, 'foundationType')) return null;
+  // a type set by hand was not read from a report
+  if (byHand(i.analysis)?.fields.includes('foundation_type') || raw(i.analysis, 'foundationTypeReliability') !== 'established' || !raw(i.analysis, 'foundationType')) return null;
   const id = leadingId(i.analysis);
   const report = i.inquiries.find((r) => Number(r.id) === id);
   return report && i.inquirySamples.some((s) => Number(s.inquiry_id) === id && s.foundation_type === raw(i.analysis, 'foundationType')) ? report : null;
@@ -106,6 +122,8 @@ function foundation(i: SummaryInput, span: Span, named: Row | null, expired: boo
   const reliability = String(raw(i.analysis, 'foundationTypeReliability') ?? '');
   const sure = SURE[reliability] ?? 'volgens het model';
   const first = [upper(pand), verb, sure, words].filter(Boolean).join(' ') + '.';
+  const hand = byHand(i.analysis);
+  if (hand?.fields.includes('foundation_type')) return [first, reliability === 'established' ? `Dat is ${hand.words}.` : `Dat is een inschatting die FunderMaps${hand.on && ` ${hand.on}`} met de hand heeft vastgelegd.`];
   if (reliability === 'established') {
     if (!named) return [first, 'Dat is vastgesteld.'];
     return [first, `Dat is vastgesteld met ${reportName(named, span)}${expired && isVfo(named) ? ', dat verlopen is en voor het risico niet meer meetelt' : ''}.`];
@@ -183,6 +201,7 @@ function restsOn(source: string | null, keys: RiskKey[], i: SummaryInput, short:
   const lead = leadingId(i.analysis);
   const own = lead === null ? i.inquiries.length > 0 : i.inquiries.some((r) => Number(r.id) === lead);
   switch (source) {
+    case 'override': return byHand(i.analysis)?.words ?? 'met de hand vastgesteld door FunderMaps';
     case 'quickscan': return i.inquiries.some(isVfo) ? `overgenomen uit het ${VFO}` : '';
     case 'research': return own ? 'uit onderzoek aan dit pand zelf' : '';
     case 'cluster': return 'uit onderzoek of herstel in hetzelfde bouwblok';
